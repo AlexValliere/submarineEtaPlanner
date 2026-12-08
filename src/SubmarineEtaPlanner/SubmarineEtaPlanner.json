@@ -7,7 +7,7 @@
   "ApplicableVersion": "any",
   "RepoUrl": "https://github.com/AlexValliere/submarineEtaPlanner",
   "IconUrl": "https://alexvalliere.github.io/submarineEtaPlanner/images/icon.png",
-  "Changelog": "Version 1.2.4 updates affected forecasts automatically once SubmarineTracker finishes saving, adds a Forget action for outdated character wallets in Income → Balances, and saves frequent gil changes at most every 30 seconds. Forecast status no longer depends on warning wording, unloading waits briefly for a running calculation, unused legacy code was removed, and MessagePack and System.Data.SQLite were updated.",
+  "Changelog": "Version 1.2.5 shows the plugin version in the sidebar and explains what to do when SubmarineTracker has not recorded any submarines yet, instead of showing empty pages. Pages no longer shift each time SubmarineTracker saves while forecasts update automatically, and per-FC strategy overrides are shown with readable names on Leveling.",
   "Tags": [
     "Submarine",
     "ETA",

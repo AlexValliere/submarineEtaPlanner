@@ -28,7 +28,7 @@ public sealed partial class PlannerWindow
     private void DrawFcSetupPage()
     {
         var currentSnapshot = EnsureFleetSnapshot();
-        if (currentSnapshot is null || currentSnapshot.FreeCompanies.Count == 0)
+        if (currentSnapshot is null || DrawNoTrackedFreeCompanies(currentSnapshot))
             return;
 
         var ordered = currentSnapshot.FreeCompanies
@@ -560,10 +560,7 @@ public sealed partial class PlannerWindow
         string[] labels =
         [
             $"Inherit global ({EtaModelLabels[(int)this.configuration.Settings.EtaModel]})",
-            "Recommended",
-            "Advanced · Immediate EXP only",
-            "Advanced · Slots first, then immediate EXP",
-            "Advanced · Unlock everything, then level",
+            .. FcStrategyLabels,
         ];
         var changed = false;
         ImGui.SetNextItemWidth(Math.Min(470f * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X));

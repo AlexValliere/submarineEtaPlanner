@@ -36,12 +36,11 @@ public sealed partial class PlannerWindow
 
     private void DrawFleetNotices(EtaPlannerSnapshot currentSnapshot)
     {
-        if (this.trackerDataChanged && this.refreshTask is not { IsCompleted: false })
+        // While automatic updates run, the header status reports pending tracker data; a callout
+        // here would push the page down for a few seconds after every SubmarineTracker save.
+        if (this.trackerDataChanged && this.refreshTask is not { IsCompleted: false } && !AutomaticRefreshEnabled)
         {
-            if (AutomaticRefreshEnabled)
-                PlannerUi.Callout("tracker-change", FontAwesomeIcon.Database, "New tracker data detected", "Forecasts update automatically once SubmarineTracker finishes saving.", PlannerUi.Cyan);
-            else
-                PlannerUi.Callout("tracker-change", FontAwesomeIcon.Database, "New tracker data is available", "Refresh to synchronize ranks, returns, routes, and unlock state.", PlannerUi.Amber);
+            PlannerUi.Callout("tracker-change", FontAwesomeIcon.Database, "New tracker data is available", "Refresh to synchronize ranks, returns, routes, and unlock state.", PlannerUi.Amber);
             ImGui.Spacing();
         }
         if (!currentSnapshot.IsRunning && !currentSnapshot.IsComplete)
@@ -83,8 +82,8 @@ public sealed partial class PlannerWindow
 
     private bool DrawNoVisibleFreeCompanies(EtaPlannerSnapshot currentSnapshot)
     {
-        if (currentSnapshot.FreeCompanies.Count == 0)
-            return false;
+        if (DrawNoTrackedFreeCompanies(currentSnapshot))
+            return true;
         if (VisibleFreeCompanies(currentSnapshot).Length > 0)
             return false;
 
@@ -96,6 +95,30 @@ public sealed partial class PlannerWindow
             PlannerUi.Muted);
         if (ImGui.Button("Manage FC visibility"))
             this.currentPage = PlannerPage.FcSetup;
+        return true;
+    }
+
+    // First-run state: SubmarineTracker is available but has no FC submarines recorded yet.
+    private bool DrawNoTrackedFreeCompanies(EtaPlannerSnapshot currentSnapshot)
+    {
+        if (currentSnapshot.FreeCompanies.Count > 0)
+            return false;
+
+        PlannerUi.Callout(
+            "no-tracked-fcs",
+            FontAwesomeIcon.Ship,
+            "No submarines tracked yet",
+            "SubmarineTracker has not recorded any free company submarines. Once it does, they appear here automatically while this window is open.",
+            PlannerUi.Muted);
+        // With no FCs, snapshot warnings (such as a missing database) are the only explanation available.
+        foreach (var warning in currentSnapshot.Warnings.Distinct())
+            PlannerUi.WrappedText(warning, PlannerUi.Amber);
+        PlannerUi.WrappedText("If SubmarineTracker already lists your submarines, check the database location in Settings.", PlannerUi.Muted);
+        if (ImGui.Button("Open data source settings"))
+        {
+            this.settingsSection = SettingsSection.DataSource;
+            OpenSettings();
+        }
         return true;
     }
 

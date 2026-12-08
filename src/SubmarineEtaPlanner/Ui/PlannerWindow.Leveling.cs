@@ -83,7 +83,7 @@ public sealed partial class PlannerWindow
 
         DrawFcShortcuts(projection.State.FcIdKey);
         var overrides = this.configuration.GetFcPreferences(projection.State.FcIdKey);
-        PlannerUi.WrappedText($"Effective target R{projection.EffectiveTargetRank} · Strategy: {(overrides.StrategyOverride?.ToString() ?? EtaModelLabels[(int)this.configuration.Settings.EtaModel])}", PlannerUi.Muted);
+        PlannerUi.WrappedText($"Effective target R{projection.EffectiveTargetRank} · Strategy: {(overrides.StrategyOverride is { } strategy ? FcStrategyLabels[(int)strategy] : EtaModelLabels[(int)this.configuration.Settings.EtaModel])}", PlannerUi.Muted);
         var completion = OperationsCompletionPresentation.Create(projection);
         var voyages = projection.Submarines.Sum(submarine => submarine.VoyagesRemaining);
         var bottleneck = projection.Submarines

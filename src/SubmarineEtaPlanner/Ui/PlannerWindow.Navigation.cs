@@ -149,7 +149,9 @@ public sealed partial class PlannerWindow
             return $"Calculating · {done}/{current.FcProgress.Count} FCs processed";
         }
         if (this.trackerDataChanged) return "New tracker data detected · updating shortly";
-        if (current.FreeCompanies.Count > 0 && current.FcProgress.Count == 0)
+        if (current.FreeCompanies.Count == 0)
+            return "No submarines tracked yet";
+        if (current.FcProgress.Count == 0)
             return "No visible FCs · manage in FC Setup";
         var waiting = current.FcProgress.Count(fc => fc.Status == FcCalculationStatus.AwaitingTrackerUpdate);
         if (waiting > 0) return $"Waiting for SubmarineTracker · {waiting} FCs";

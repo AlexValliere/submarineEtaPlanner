@@ -1,6 +1,6 @@
 # Submarine ETA Planner user guide
 
-Detailed behavior, forecasting assumptions, and data handling for version 1.2.4. For installation and first steps, see the [README](../README.md).
+Detailed behavior, forecasting assumptions, and data handling for version 1.2.5. For installation and first steps, see the [README](../README.md).
 
 ## Defaults and saved settings
 
@@ -9,6 +9,10 @@ Fresh installations start with target rank 90, Recommended leveling, FC-wide fle
 **Reset defaults** asks for confirmation before loading defaults across every settings category. The reset remains staged so you can inspect each tab, adjust values, select **Save changes**, or use **Discard changes** without changing the saved configuration.
 
 ## Compact fleet workspace
+
+The installed plugin version appears at the bottom of the sidebar. When the window is narrow and the sidebar shows only icons, hover the ship icon to see it. Include this version in bug reports.
+
+Until SubmarineTracker has recorded at least one FC's submarines, each page shows **No submarines tracked yet** with any database warning. If SubmarineTracker already lists your submarines, check **Settings → Data source**.
 
 The header shows **Known recorded gil**, the combined last observed character wallets and FC chests across all visible FCs. This total stays independent of Operations search, role, sort, attention filters, and an individual FC's Income scope. Hidden FCs and unassigned characters are excluded. Click the total to open **Income → Balances** with the individual FC scope cleared. Hover it for separate wallet/chest amounts, observed-wallet and chest coverage, and freshness details. At narrow widths, the block moves below the title.
 

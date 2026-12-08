@@ -202,7 +202,7 @@ internal static class PlannerUi
 
         ImGui.Dummy(rowSize);
         if (compact)
-            Tooltip("Submarine ETA Planner");
+            Tooltip($"Submarine ETA Planner · version {Plugin.DisplayVersion}");
         else
             ImGui.TextColored(Muted, "Command deck");
     }

@@ -14,6 +14,14 @@ public sealed partial class PlannerWindow : Window
 {
     private static readonly TimeSpan TrackerDataCheckInterval = TimeSpan.FromSeconds(5);
     private static readonly string[] EtaModelLabels = ["Recommended leveling", "Custom strategy"];
+    // Indexed by FcStrategyPreset.
+    private static readonly string[] FcStrategyLabels =
+    [
+        "Recommended",
+        "Advanced · Immediate EXP only",
+        "Advanced · Slots first, then immediate EXP",
+        "Advanced · Unlock everything, then level",
+    ];
     private static readonly string[] RouteGoalLabels =
     [
         "Fastest leveling only",
@@ -289,6 +297,22 @@ public sealed partial class PlannerWindow : Window
                 PlannerUi.WrappedText("Unsaved changes", PlannerUi.Amber);
             }
         }
+
+        DrawSidebarVersion(compact);
+    }
+
+    // Pinned to the bottom of the sidebar when there is room; the compact sidebar shows it in the brand tooltip.
+    private static void DrawSidebarVersion(bool compact)
+    {
+        if (compact)
+            return;
+        var label = $"v{Plugin.DisplayVersion}";
+        var bottom = ImGui.GetWindowHeight() - ImGui.GetStyle().WindowPadding.Y - ImGui.GetTextLineHeight();
+        if (ImGui.GetCursorPosY() + ImGui.GetStyle().ItemSpacing.Y > bottom)
+            return;
+        ImGui.SetCursorPosY(bottom);
+        ImGui.TextColored(PlannerUi.Muted, label);
+        PlannerUi.Tooltip($"Submarine ETA Planner version {Plugin.DisplayVersion}");
     }
 
     private void DrawNavigationItem(PlannerPage page, FontAwesomeIcon icon, string label, bool compact)

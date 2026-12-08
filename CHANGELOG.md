@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.5
+
+- The plugin version is shown at the bottom of the sidebar, or in the ship icon's tooltip when the sidebar is compact.
+- When SubmarineTracker has not recorded any submarines yet, every page explains this and links to the database location setting, instead of showing empty lists, a misleading "No fleets match these filters", or a blank FC Setup page.
+- Pages no longer shift when SubmarineTracker saves: while automatic updates run, the header status reports pending tracker data instead of a temporary banner. The banner still appears when automatic updates are paused.
+- Fixed Leveling showing internal names such as `ImmediateExpOnly` for an FC's strategy override; it now uses the same names as FC Setup.
+
 ## 1.2.4
 
 - Forecasts update automatically while the window is open: once SubmarineTracker's data stops changing for about 10 seconds, only the affected FCs are recalculated. Automatic updates pause after a failed or cancelled refresh until the next successful one.
