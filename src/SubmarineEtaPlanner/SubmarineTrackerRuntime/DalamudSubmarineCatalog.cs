@@ -102,6 +102,9 @@ public sealed class DalamudSubmarineCatalog :
 
     public IReadOnlyList<string> GetPlannerDataWarnings() => this.plannerDataWarnings;
 
+    // Every bundled-data warning describes missing routes or unlock rules.
+    public bool IsPlannerDataComplete => this.plannerDataWarnings.Count == 0;
+
     public SubmarineBuild ResolveBuild(string buildCode, int rank)
     {
         var parts = ParseBuildCode(buildCode);

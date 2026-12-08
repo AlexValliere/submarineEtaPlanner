@@ -5,6 +5,9 @@ internal sealed class BalanceObservationCoordinator : IDisposable
     private static readonly TimeSpan PollingInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan TimestampCheckpointInterval = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan FailedSaveRetryInterval = TimeSpan.FromSeconds(30);
+    // Saves run on the game thread, so frequent gil-only changes (vendors, market board) are
+    // written at most this often. Character, FC, and logout changes still save immediately.
+    private static readonly TimeSpan GilChangeSaveInterval = TimeSpan.FromSeconds(30);
     private readonly ICurrentBalanceReader reader;
     private readonly IBalanceObservationStore store;
     private readonly ICollection<string> warnings;
@@ -12,6 +15,7 @@ internal sealed class BalanceObservationCoordinator : IDisposable
     private DateTimeOffset lastSavedAtUtc = DateTimeOffset.MinValue;
     private DateTimeOffset nextSaveAttemptAtUtc = DateTimeOffset.MinValue;
     private bool pending;
+    private bool unsavedGilChange;
     private bool disposed;
 
     public BalanceObservationCoordinator(ICurrentBalanceReader reader, IBalanceObservationStore store,
@@ -57,10 +61,11 @@ internal sealed class BalanceObservationCoordinator : IDisposable
             ObservedAtUtc = now,
             IsLive = true,
         };
-        var materialChange = previous is null || previous.Gil != current.Gil ||
+        var identityChange = previous is null ||
             previous.FreeCompanyId != current.FreeCompanyId ||
             previous.CharacterName != current.CharacterName || previous.World != current.World ||
             !previous.IsLive;
+        this.unsavedGilChange |= previous is not null && previous.Gil != current.Gil;
         var characters = Snapshot.Characters.Where(character => character.CharacterId != current.CharacterId)
             .Select(character => character.IsLive ? character with { IsLive = false } : character)
             .Append(current).OrderBy(character => character.CharacterId).ToArray();
@@ -69,13 +74,17 @@ internal sealed class BalanceObservationCoordinator : IDisposable
             chest.FreeCompanyId == read.Character.FreeCompanyId && chest.Gil is >= 0 and <= uint.MaxValue)
         {
             var previousChest = chests.FirstOrDefault(candidate => candidate.FreeCompanyId == chest.FreeCompanyId);
-            materialChange |= previousChest is null || previousChest.Gil != chest.Gil;
+            identityChange |= previousChest is null;
+            this.unsavedGilChange |= previousChest is not null && previousChest.Gil != chest.Gil;
             chests = chests.Where(candidate => candidate.FreeCompanyId != chest.FreeCompanyId)
                 .Append(chest with { ObservedAtUtc = now }).OrderBy(candidate => candidate.FreeCompanyId).ToArray();
         }
         Snapshot = new(characters, chests);
         this.pending = true;
-        if (materialChange || now - this.lastSavedAtUtc >= TimestampCheckpointInterval ||
+        var sinceLastSave = now - this.lastSavedAtUtc;
+        if (identityChange ||
+            (this.unsavedGilChange && sinceLastSave >= GilChangeSaveInterval) ||
+            sinceLastSave >= TimestampCheckpointInterval ||
             this.nextSaveAttemptAtUtc != DateTimeOffset.MinValue)
             SavePending(now);
     }
@@ -103,6 +112,7 @@ internal sealed class BalanceObservationCoordinator : IDisposable
         if (this.store.Save(Snapshot, this.warnings))
         {
             this.pending = false;
+            this.unsavedGilChange = false;
             this.lastSavedAtUtc = now;
             this.nextSaveAttemptAtUtc = DateTimeOffset.MinValue;
         }

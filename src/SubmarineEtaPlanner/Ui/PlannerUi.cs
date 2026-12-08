@@ -276,12 +276,6 @@ internal static class PlannerUi
         return (horizontalPadding + iconColumnWidth + iconLabelGap) * scale;
     }
 
-    internal static void SectionLabel(string label)
-    {
-        ImGui.TextColored(Muted, label);
-        ImGui.Spacing();
-    }
-
     internal static void MetricCard(PlannerTypography typography, string id, FontAwesomeIcon icon, string value, string label, Vector4 accent)
     {
         var scale = ImGuiHelpers.GlobalScale;

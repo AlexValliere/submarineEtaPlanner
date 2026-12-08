@@ -66,11 +66,15 @@ public sealed class EtaSimulator(
 
         var probability = Math.Clamp(settings.UnlockSuccessProbability, 0.01, 1.0);
         var trials = new List<EtaResult>(TargetProbabilitySamples);
+        var stoppedByDeadline = false;
         for (var sample = 0; sample < TargetProbabilitySamples; sample++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (sample > 0 && IsTimedOut(deadlineUtc))
+            {
+                stoppedByDeadline = true;
                 break;
+            }
 
             var random = new Random(CreateDeterministicSeed(fc, settings, sample));
             var trial = SimulateTrial(
@@ -83,7 +87,10 @@ public sealed class EtaSimulator(
                 _ => random.NextDouble() < probability);
             trials.Add(trial);
             if (!trial.IsComplete && IsTimedOut(deadlineUtc))
+            {
+                stoppedByDeadline = true;
                 break;
+            }
             if ((sample + 1) >= MinimumProbabilitySamples &&
                 (sample + 1) % 32 == 0 &&
                 ProbabilityForecastConverged(trials, now))
@@ -92,7 +99,7 @@ public sealed class EtaSimulator(
             }
         }
 
-        return AggregateProbabilityTrials(fc, settings, now, trials);
+        return AggregateProbabilityTrials(fc, settings, now, trials, stoppedByDeadline);
     }
 
     private EtaResult SimulateOptimistic(
@@ -109,13 +116,16 @@ public sealed class EtaSimulator(
         var allPlans = new List<VoyagePlan>();
         var allMilestones = new List<UnlockMilestone>();
         var warnings = new List<string>();
+        string? timeLimitReason = null;
+        var trialTimedOut = false;
 
         foreach (var sub in fc.Submarines.Where(submarine => targetIds.Contains(submarine.SubmarineId)))
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (IsTimedOut(deadlineUtc))
             {
-                warnings.Add($"Calculation time limit reached while simulating {fc.DisplayName}; results are partial.");
+                timeLimitReason = CreateTimeLimitReason(fc);
+                warnings.Add(timeLimitReason);
                 break;
             }
 
@@ -141,6 +151,7 @@ public sealed class EtaSimulator(
             allPlans.AddRange(trial.PlannedRoutes);
             allMilestones.AddRange(trial.UnlockMilestones);
             warnings.AddRange(trial.Warnings);
+            trialTimedOut |= trial.TimedOut;
         }
 
         var distinctMilestones = allMilestones.Distinct().ToArray();
@@ -161,7 +172,9 @@ public sealed class EtaSimulator(
             results,
             allPlans,
             distinctMilestones,
-            warnings);
+            warnings,
+            timeLimitReason,
+            timedOut: timeLimitReason is not null || trialTimedOut);
     }
 
     private EtaResult SimulateFleet(
@@ -194,6 +207,9 @@ public sealed class EtaSimulator(
         var finished = new HashSet<long>();
         var perSubPlans = states.Keys.ToDictionary(id => id, _ => new List<VoyagePlan>());
         var perSubWarnings = states.Keys.ToDictionary(id => id, _ => new List<string>());
+        // Explicit reasons a submarine stopped before its target; warnings stay display-only.
+        var perSubIncompleteReasons = new Dictionary<long, string>();
+        string? timeLimitReason = null;
 
         foreach (var state in states.Values)
         {
@@ -246,7 +262,8 @@ public sealed class EtaSimulator(
             cancellationToken.ThrowIfCancellationRequested();
             if (IsTimedOut(deadlineUtc))
             {
-                warnings.Add($"Calculation time limit reached while simulating {fc.DisplayName}; results are partial.");
+                timeLimitReason = CreateTimeLimitReason(fc);
+                warnings.Add(timeLimitReason);
                 break;
             }
 
@@ -313,6 +330,7 @@ public sealed class EtaSimulator(
                     var warning = $"Simulation stopped for {mutable.Source.Name} after {settings.SimulationSafetyVoyageCapPerSubmarine} voyages.";
                     warnings.Add(warning);
                     perSubWarnings[submarineId].Add(warning);
+                    perSubIncompleteReasons.TryAdd(submarineId, warning);
                     finished.Add(submarineId);
                     continue;
                 }
@@ -337,6 +355,7 @@ public sealed class EtaSimulator(
                     var warning = $"No valid route found for {mutable.Source.Name}; ETA is incomplete.";
                     warnings.Add(warning);
                     perSubWarnings[submarineId].Add(warning);
+                    perSubIncompleteReasons.TryAdd(submarineId, warning);
                     finished.Add(submarineId);
                     continue;
                 }
@@ -383,12 +402,14 @@ public sealed class EtaSimulator(
             var etaAt = state.NextAvailableAt;
             var build = firstPlan?.BuildCode ?? buildResolver.GetBuildCodeForRank(state.Source.Rank, settings);
             var subWarnings = perSubWarnings[state.Source.SubmarineId].ToList();
-            var status = state.Rank >= settings.TargetRank && subWarnings.All(w => !IsIncompleteWarning(w))
+            var incompleteReason = perSubIncompleteReasons.GetValueOrDefault(state.Source.SubmarineId);
+            var status = state.Rank >= settings.TargetRank && incompleteReason is null
                 ? CalculationStatus.Complete
                 : CalculationStatus.Partial;
             var reason = status == CalculationStatus.Complete
                 ? null
-                : CreateIncompleteReason(state.Source.Name, state.Rank, settings.TargetRank, subWarnings);
+                : incompleteReason ??
+                  $"{state.Source.Name} reached rank {state.Rank}, below target rank {settings.TargetRank}.";
 
             if (status != CalculationStatus.Complete && reason is not null && !subWarnings.Contains(reason))
                 subWarnings.Add(reason);
@@ -416,139 +437,17 @@ public sealed class EtaSimulator(
             };
         }).ToArray();
 
-        return CreateEtaResult(fc, settings, targetIds, now, results, plans, unlockState.UnlockMilestones, warnings);
-    }
-
-    private PerSubEtaResult SimulateSingleSub(
-        SubmarineState sub,
-        UnlockState unlockState,
-        EtaSettings settings,
-        DateTimeOffset now,
-        bool fleetMode,
-        DateTimeOffset? deadlineUtc,
-        CancellationToken cancellationToken,
-        Func<UnlockRule, bool> unlockSucceeded)
-    {
-        var warnings = new List<string>();
-        var plans = new List<VoyagePlan>();
-        var rank = sub.Rank;
-        var currentExp = sub.CurrentExp;
-        var nextLevelExp = sub.NextLevelExp;
-        var nextAvailable = GetStartingAvailableTime(sub, settings, now);
-        var voyageCount = 0;
-
-        if (rank >= settings.TargetRank)
-        {
-            return CreatePerSubResult(
-                sub,
-                settings,
-                now,
-                rank,
-                now,
-                0,
-                plans,
-                unlockState,
-                warnings);
-        }
-
-        if (!sub.CurrentVoyageKnown && sub.ReturnAtUtc > now)
-        {
-            var warning = $"Current voyage route is unknown for {sub.Name}.";
-            warnings.Add(warning);
-            if (settings.UnknownCurrentVoyagePolicy == UnknownCurrentVoyagePolicy.BlockSimulation)
-            {
-                return CreatePerSubResult(
-                    sub,
-                    settings,
-                    now,
-                    rank,
-                    nextAvailable,
-                    voyageCount,
-                    plans,
-                    unlockState,
-                    warnings,
-                    forcedPartialReason: warning);
-            }
-        }
-
-        var appliedCurrentVoyage = ApplyCurrentVoyageIfKnown(
-            sub,
-            unlockState,
+        return CreateEtaResult(
+            fc,
             settings,
+            targetIds,
             now,
-            rank,
-            currentExp,
-            nextLevelExp,
-            nextAvailable,
-            unlockSucceeded);
-        rank = appliedCurrentVoyage.Rank;
-        currentExp = appliedCurrentVoyage.CurrentExp;
-        nextLevelExp = appliedCurrentVoyage.NextLevelExp;
-        nextAvailable = appliedCurrentVoyage.NextAvailableAt;
-
-        while (rank < settings.TargetRank && voyageCount < settings.SimulationSafetyVoyageCapPerSubmarine)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (IsTimedOut(deadlineUtc))
-            {
-                warnings.Add($"Calculation time limit reached for {sub.Name}; ETA is partial.");
-                break;
-            }
-
-            var build = buildResolver.ResolveBuildForRank(rank, settings);
-            var tempSub = sub with { Rank = rank, CurrentExp = currentExp, NextLevelExp = nextLevelExp };
-            var route = routeSelector.SelectNextRoute(
-                tempSub,
-                unlockState,
-                build,
-                settings,
-                fleetMode,
-                deadlineUtc,
-                cancellationToken);
-            if (route.Route.Count == 0 || route.Exp == 0)
-            {
-                warnings.Add($"No valid route found for {sub.Name}; ETA is incomplete.");
-                break;
-            }
-
-            var batchCount = CalculateBatchCount(
-                route,
-                unlockState,
-                settings,
-                rank,
-                currentExp,
-                nextLevelExp,
-                voyageCount,
-                fleetMode,
-                nextAvailable,
-                null);
-            var plan = ApplyFutureVoyageBatch(
-                sub.Name,
-                sub.SubmarineId,
-                settings,
-                unlockState,
-                route,
-                build.Code,
-                sub.SubmarineId,
-                nextAvailable,
-                rank,
-                currentExp,
-                batchCount,
-                unlockSucceeded);
-
-            rank = plan.RankAfter;
-            currentExp = plan.ExpAfter;
-            nextLevelExp = rank >= settings.TargetRank ? 0 : catalog.ApplyExp(rank, currentExp, 0, settings.TargetRank).NextLevelExp;
-            nextAvailable = plan.ReturnAtUtc;
-            voyageCount += batchCount;
-
-            plans.Add(plan);
-        }
-
-        if (voyageCount >= settings.SimulationSafetyVoyageCapPerSubmarine && rank < settings.TargetRank)
-            warnings.Add($"Simulation stopped for {sub.Name} after {settings.SimulationSafetyVoyageCapPerSubmarine} voyages.");
-
-        return CreatePerSubResult(sub, settings, now, rank, nextAvailable, voyageCount, plans, unlockState, warnings);
+            results,
+            plans,
+            unlockState.UnlockMilestones,
+            warnings,
+            timeLimitReason,
+            timedOut: timeLimitReason is not null);
     }
 
     private PendingVoyage CreatePendingVoyage(
@@ -633,64 +532,6 @@ public sealed class EtaSimulator(
         };
     }
 
-    private VoyagePlan ApplyFutureVoyageBatch(
-        string submarineName,
-        long submarineId,
-        EtaSettings settings,
-        UnlockState unlockState,
-        RouteCandidate route,
-        string buildCode,
-        long unlockSubmarineId,
-        DateTimeOffset departAt,
-        int rank,
-        uint currentExp,
-        int batchCount,
-        Func<UnlockRule, bool> unlockSucceeded)
-    {
-        var perVoyageDuration = route.Duration + TimeSpan.FromMinutes(settings.CollectionDelayMinutes);
-        var returnAt = departAt + TimeSpan.FromTicks(perVoyageDuration.Ticks * batchCount);
-        var gainedExp = checked((uint)Math.Min((ulong)uint.MaxValue, (ulong)route.Exp * (ulong)batchCount));
-        var rankResult = catalog.ApplyExp(rank, currentExp, gainedExp, settings.TargetRank);
-        IReadOnlyList<uint> unlocks;
-        if (batchCount == 1)
-        {
-            unlockGraph.ReleaseRouteReservations(route.UnlockTargets, unlockState);
-            unlocks = unlockGraph.MarkRouteReturn(route.Route, unlockState, unlockSubmarineId, returnAt, unlockSucceeded);
-        }
-        else
-        {
-            unlocks = Array.Empty<uint>();
-        }
-        IReadOnlyList<string> warnings = batchCount > 1
-            ? [$"Batched {batchCount} identical voyages."]
-            : Array.Empty<string>();
-
-        return new VoyagePlan(
-            submarineId,
-            submarineName,
-            departAt,
-            returnAt,
-            buildCode,
-            route.Route,
-            gainedExp,
-            rank,
-            rankResult.Rank,
-            currentExp,
-            rankResult.CurrentExp,
-            unlocks,
-            warnings,
-            TimeSpan.FromTicks(perVoyageDuration.Ticks * batchCount),
-            route.ExpPerHour,
-            route.EtaModel,
-            route.DurationCapApplied,
-            batchCount,
-            route.Exp,
-            perVoyageDuration)
-        {
-            UnlockObjective = route.UnlockObjective,
-        };
-    }
-
     private int CalculateBatchCount(
         RouteCandidate route,
         UnlockState unlockState,
@@ -745,51 +586,6 @@ public sealed class EtaSimulator(
         return true;
     }
 
-    private PerSubEtaResult CreatePerSubResult(
-        SubmarineState sub,
-        EtaSettings settings,
-        DateTimeOffset now,
-        int rank,
-        DateTimeOffset etaAt,
-        int voyageCount,
-        IReadOnlyList<VoyagePlan> plans,
-        UnlockState unlockState,
-        IReadOnlyList<string> warnings,
-        string? forcedPartialReason = null)
-    {
-        var firstPlan = plans.FirstOrDefault();
-        var status = rank >= settings.TargetRank && forcedPartialReason is null && warnings.All(w => !IsIncompleteWarning(w))
-            ? CalculationStatus.Complete
-            : CalculationStatus.Partial;
-        var reason = status == CalculationStatus.Complete
-            ? null
-            : forcedPartialReason ?? CreateIncompleteReason(sub.Name, rank, settings.TargetRank, warnings);
-        var finalWarnings = warnings.ToList();
-        if (status != CalculationStatus.Complete && reason is not null && !finalWarnings.Contains(reason))
-            finalWarnings.Add(reason);
-
-        return new PerSubEtaResult(
-            sub.SubmarineId,
-            sub.Name,
-            sub.Rank,
-            rank,
-            etaAt,
-            etaAt - now,
-            voyageCount,
-            firstPlan?.BuildCode ?? buildResolver.GetBuildCodeForRank(sub.Rank, settings),
-            firstPlan?.Route ?? [],
-            plans.ToArray(),
-            unlockState.UnlockMilestones.Where(m => m.SubmarineId == sub.SubmarineId).ToArray(),
-            finalWarnings,
-            status,
-            reason)
-        {
-            CurrentRoute = GetCurrentRoute(sub),
-            CurrentReturnAtUtc = GetCurrentReturnAtUtc(sub),
-            CurrentVoyageUnknown = IsCurrentVoyageUnknown(sub, now),
-        };
-    }
-
     private static IReadOnlyList<uint> GetKnownCurrentRoute(SubmarineState sub)
         => sub.ManualCurrentRouteOverride.Count > 0
             ? sub.ManualCurrentRouteOverride
@@ -810,30 +606,6 @@ public sealed class EtaSimulator(
 
     private static bool IsCurrentVoyageUnknown(SubmarineState sub, DateTimeOffset now)
         => sub.ReturnAtUtc > now && !sub.CurrentVoyageKnown;
-
-    private CurrentVoyageApplication ApplyCurrentVoyageIfKnown(
-        SubmarineState sub,
-        UnlockState unlockState,
-        EtaSettings settings,
-        DateTimeOffset now,
-        int rank,
-        uint currentExp,
-        uint nextLevelExp,
-        DateTimeOffset nextAvailable,
-        Func<UnlockRule, bool> unlockSucceeded)
-    {
-        var route = GetKnownCurrentRoute(sub);
-        if (!sub.CurrentVoyageKnown || route.Count == 0)
-            return new CurrentVoyageApplication(rank, currentExp, nextLevelExp, nextAvailable);
-
-        var build = catalog.ResolveBuild(sub.BuildParts, rank) ?? buildResolver.ResolveBuildForRank(rank, settings);
-        var exp = catalog.CalculateExp(route, build, settings.GetEffectiveExpMode());
-        var rankResult = catalog.ApplyExp(rank, currentExp, exp, settings.TargetRank);
-        var returnAt = GetProjectedCollectionAt(sub, settings, now);
-        unlockGraph.MarkRouteReturn(route, unlockState, sub.SubmarineId, returnAt, unlockSucceeded);
-
-        return new CurrentVoyageApplication(rankResult.Rank, rankResult.CurrentExp, rankResult.NextLevelExp, returnAt);
-    }
 
     private static UnlockState CreateUnlockState(FcState fc) => new(
         new HashSet<uint>(fc.UnlockedPoints),
@@ -860,27 +632,15 @@ public sealed class EtaSimulator(
     private static bool IsTimedOut(DateTimeOffset? deadlineUtc)
         => deadlineUtc is not null && DateTimeOffset.UtcNow >= deadlineUtc.Value;
 
-    private static bool IsIncompleteWarning(string warning)
-        => warning.Contains("partial", StringComparison.OrdinalIgnoreCase) ||
-           warning.Contains("incomplete", StringComparison.OrdinalIgnoreCase) ||
-           warning.Contains("stopped", StringComparison.OrdinalIgnoreCase) ||
-           warning.Contains("No valid route", StringComparison.OrdinalIgnoreCase);
-
-    private static string CreateIncompleteReason(
-        string submarineName,
-        int finalRank,
-        int targetRank,
-        IReadOnlyList<string> warnings)
-    {
-        var warning = warnings.FirstOrDefault(IsIncompleteWarning);
-        return warning ?? $"{submarineName} reached rank {finalRank}, below target rank {targetRank}.";
-    }
+    private static string CreateTimeLimitReason(FcState fc)
+        => $"Calculation time limit reached while simulating {fc.DisplayName}; results are partial.";
 
     private EtaResult AggregateProbabilityTrials(
         FcState fc,
         EtaSettings settings,
         DateTimeOffset now,
-        IReadOnlyList<EtaResult> trials)
+        IReadOnlyList<EtaResult> trials,
+        bool stoppedByDeadline)
     {
         if (trials.Count == 0)
             throw new InvalidOperationException($"No probability samples were produced for {fc.DisplayName}.");
@@ -951,6 +711,8 @@ public sealed class EtaSimulator(
             CompletionForecast = fcForecast,
             ActiveUnlockAttempts = GetActiveUnlockAttempts(fc, settings, now),
             ProbabilitySampleCount = completed.Length,
+            TimedOut = status != CalculationStatus.Complete &&
+                       (stoppedByDeadline || trials.Any(trial => trial.TimedOut)),
         };
     }
 
@@ -1086,7 +848,9 @@ public sealed class EtaSimulator(
         IReadOnlyList<PerSubEtaResult> results,
         IEnumerable<VoyagePlan> plans,
         IEnumerable<UnlockMilestone> milestones,
-        IEnumerable<string> warnings)
+        IEnumerable<string> warnings,
+        string? fcIncompleteReason = null,
+        bool timedOut = false)
     {
         var resultArray = results.ToArray();
         var targetResults = resultArray.Where(result => result.IncludedInLevelingTarget).ToArray();
@@ -1099,7 +863,7 @@ public sealed class EtaSimulator(
         var reason = status == CalculationStatus.Complete
             ? null
             : targetResults.FirstOrDefault(result => !result.IsComplete)?.IncompleteReason ??
-              warningArray.FirstOrDefault(IsIncompleteWarning) ??
+              fcIncompleteReason ??
               "Calculation stopped before all leveling submarines reached the target rank.";
 
         return new EtaResult(
@@ -1115,7 +879,10 @@ public sealed class EtaSimulator(
             milestones.ToArray(),
             warningArray,
             status,
-            reason);
+            reason)
+        {
+            TimedOut = timedOut && status != CalculationStatus.Complete,
+        };
     }
 
     private EtaResult CreateNoTargetResult(FcState fc, EtaSettings settings, DateTimeOffset now)
@@ -1213,10 +980,4 @@ public sealed class EtaSimulator(
         bool IsCurrentVoyage,
         IReadOnlyList<uint> ReservedUnlockTargets,
         UnlockObjective? UnlockObjective);
-
-    private sealed record CurrentVoyageApplication(
-        int Rank,
-        uint CurrentExp,
-        uint NextLevelExp,
-        DateTimeOffset NextAvailableAt);
 }

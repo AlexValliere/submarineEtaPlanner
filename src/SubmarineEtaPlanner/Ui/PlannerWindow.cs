@@ -36,11 +36,12 @@ public sealed partial class PlannerWindow : Window
     private readonly Func<IReadOnlyList<CharacterFuelObservation>> getFuelObservations;
     private readonly Action<ulong> forgetFuelObservation;
     private readonly Func<GilBalanceSnapshot> getGilBalances;
+    private readonly Action<ulong> forgetWalletObservation;
     private readonly Func<SubmarineTrackerDependencyState> getSubmarineTrackerState;
     private readonly Action<bool> openSubmarineTrackerInstaller;
-    private readonly ResultsViewState viewState = new();
     private readonly HashSet<string> expandedSubmarines = [];
     private readonly ConcurrentQueue<EtaPlannerSnapshot> refreshProgress = new();
+    private readonly TrackerDataSettleGate trackerDataSettleGate = new();
 
     private EtaPlannerSnapshot? snapshot;
     private EtaPlannerSnapshot? refreshBaseSnapshot;
@@ -69,6 +70,7 @@ public sealed partial class PlannerWindow : Window
         Func<IReadOnlyList<CharacterFuelObservation>> getFuelObservations,
         Action<ulong> forgetFuelObservation,
         Func<GilBalanceSnapshot> getGilBalances,
+        Action<ulong> forgetWalletObservation,
         Func<SubmarineTrackerDependencyState> getSubmarineTrackerState,
         Action<bool> openSubmarineTrackerInstaller)
         : base("Submarine ETA Planner###SubmarineEtaPlanner", ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
@@ -85,6 +87,7 @@ public sealed partial class PlannerWindow : Window
         this.getFuelObservations = getFuelObservations ?? throw new ArgumentNullException(nameof(getFuelObservations));
         this.forgetFuelObservation = forgetFuelObservation ?? throw new ArgumentNullException(nameof(forgetFuelObservation));
         this.getGilBalances = getGilBalances ?? throw new ArgumentNullException(nameof(getGilBalances));
+        this.forgetWalletObservation = forgetWalletObservation ?? throw new ArgumentNullException(nameof(forgetWalletObservation));
         this.getSubmarineTrackerState = getSubmarineTrackerState;
         this.openSubmarineTrackerInstaller = openSubmarineTrackerInstaller;
         this.draftSettings = CloneSettings(configuration.Settings);
@@ -142,23 +145,39 @@ public sealed partial class PlannerWindow : Window
         QueueRefresh();
     }
 
-    public void CancelRefresh() => this.refreshCancellation?.Cancel();
-
-    public void InvalidateSnapshot()
+    /// <summary>
+    /// Cancels any running calculation and waits up to <paramref name="timeout"/> for it to finish,
+    /// so it does not keep using plugin services after unload. Returns false if it is still running.
+    /// </summary>
+    public bool StopRefresh(TimeSpan timeout)
     {
-        if (!IsOpen)
+        this.pendingRefreshMode = null;
+        this.refreshCancellation?.Cancel();
+        var task = this.refreshTask;
+        bool stopped;
+        try
         {
-            this.snapshot = null;
-            return;
+            stopped = task is null || task.Wait(timeout);
+        }
+        catch (AggregateException)
+        {
+            // A cancelled or failed calculation has finished, which is all unloading needs.
+            stopped = true;
         }
 
-        QueueRefresh();
+        if (stopped)
+        {
+            this.refreshCancellation?.Dispose();
+            this.refreshCancellation = null;
+        }
+        return stopped;
     }
 
     public override void Draw()
     {
         ApplyRefreshProgressUpdates();
         CompleteRefreshIfReady();
+        RefreshWhenTrackerDataSettles();
 
         var available = ImGui.GetContentRegionAvail();
         var compact = available.X < 920f * ImGuiHelpers.GlobalScale;
@@ -299,22 +318,6 @@ public sealed partial class PlannerWindow : Window
         PlannerPage.FcSetup => "Free company setup",
         PlannerPage.Settings => "Settings",
         _ => "Submarine ETA Planner",
-    };
-
-    private string GetPageSubtitle() => this.currentPage switch
-    {
-        PlannerPage.Operations => "Actions first, then every known return across the fleet.",
-        PlannerPage.Leveling => "Every leveling FC and submarine in one progression view.",
-        PlannerPage.Unlocks => "FC-wide destination progress and sector discovery paths.",
-        PlannerPage.Income => this.configuration.IncomeDisplayMode switch
-        {
-            IncomeDisplayMode.Projection => "Estimated gross NPC salvage value at your current farming pace.",
-            IncomeDisplayMode.Balances => "Character wallets and FC chest gil, shown separately.",
-            _ => "Gross NPC salvage value from recorded SubmarineTracker returns.",
-        },
-        PlannerPage.FcSetup => "Visibility, favorites, targets, strategies, submarine roles, and pinned farming routes.",
-        PlannerPage.Settings => "Global simulation, route, data, build, and display preferences.",
-        _ => string.Empty,
     };
 
     private void ApplyDraftSettings()
@@ -505,6 +508,26 @@ public sealed partial class PlannerWindow : Window
             QueueRefresh(ForecastRefreshMode.Incremental);
     }
 
+    // While the window is open, new tracker data refreshes only the changed FCs once
+    // SubmarineTracker stops writing. A failed or user-cancelled refresh leaves its notice
+    // in place and waits for a manual refresh instead of retrying in a loop.
+    private bool AutomaticRefreshEnabled => string.IsNullOrWhiteSpace(this.lastError);
+
+    private void RefreshWhenTrackerDataSettles()
+    {
+        if (this.snapshot is null || this.refreshTask is { IsCompleted: false } || !AutomaticRefreshEnabled)
+            return;
+
+        CheckForTrackerDataChanges();
+        if (!this.trackerDataChanged ||
+            !this.trackerDataSettleGate.IsSettled(DateTimeOffset.UtcNow) ||
+            !this.getSubmarineTrackerState().IsAvailable)
+            return;
+
+        Plugin.Log.Information("SubmarineTracker data changed; refreshing affected forecasts.");
+        QueueRefresh(ForecastRefreshMode.Incremental);
+    }
+
     private static ForecastRefreshMode StrongerRefreshMode(
         ForecastRefreshMode? pending,
         ForecastRefreshMode requested)
@@ -526,6 +549,7 @@ public sealed partial class PlannerWindow : Window
         try
         {
             var current = this.plannerService.GetDataFingerprint(this.configuration.Settings);
+            this.trackerDataSettleGate.Observe(current, now);
             this.trackerDataChanged = this.snapshotDataFingerprint is null ||
                                       current != this.snapshotDataFingerprint ||
                                       HasCrossedVoyageReturnBoundary(this.snapshot, now);
@@ -589,21 +613,6 @@ public sealed partial class PlannerWindow : Window
 
     private string FormatPoint(uint point) => this.catalog.PointName(point);
 
-    private void DrawRoute(IReadOnlyList<uint> route)
-    {
-        var routeText = FormatRoute(route);
-        ImGui.TextColored(PlannerUi.Cyan, routeText);
-        if (route.Count == 0 || !ImGui.IsItemHovered())
-            return;
-
-        PlannerUi.BeginTooltip();
-        ImGui.TextColored(PlannerUi.Teal, "Full route");
-        ImGui.Separator();
-        for (var index = 0; index < route.Count; index++)
-            ImGui.TextUnformatted($"{index + 1}. {FormatPoint(route[index])}");
-        PlannerUi.EndTooltip();
-    }
-
     private void DrawCompactRoute(IReadOnlyList<uint> route, Vector4? color = null)
     {
         var routeColor = route.Count == 0 ? PlannerUi.Muted : color ?? PlannerUi.Cyan;
@@ -618,9 +627,6 @@ public sealed partial class PlannerWindow : Window
             ImGui.TextUnformatted($"{index + 1}. {FormatPoint(route[index])}");
         PlannerUi.EndTooltip();
     }
-
-    private static string FormatElapsed(TimeSpan elapsed)
-        => elapsed.TotalSeconds < 1 ? string.Empty : $"({elapsed:mm\\:ss})";
 
     private static string FormatMilestoneKind(UnlockMilestoneKind kind) => kind switch
     {

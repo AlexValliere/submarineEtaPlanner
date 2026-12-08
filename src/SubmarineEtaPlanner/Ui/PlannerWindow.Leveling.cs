@@ -73,8 +73,6 @@ public sealed partial class PlannerWindow
     {
         ImGui.Spacing();
         DrawFavoriteControl(projection.State.FcIdKey);
-        if (this.viewState.ExpansionOverride is { } expansion)
-            ImGui.SetNextItemOpen(expansion, ImGuiCond.Always);
         var open = DrawAlignedOperationsHeader(
             $"leveling-fc-{projection.State.FcIdKey}",
             headerContext,

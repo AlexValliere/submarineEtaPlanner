@@ -85,6 +85,12 @@ public interface IRouteSearchDiagnostics
 public interface IPlannerDataDiagnostics
 {
     IReadOnlyList<string> GetPlannerDataWarnings();
+
+    /// <summary>
+    /// False when missing or outdated planner data leaves forecasts incomplete.
+    /// Warnings alone are informational and do not change forecast status.
+    /// </summary>
+    bool IsPlannerDataComplete => true;
 }
 
 public interface IEtaSimulator

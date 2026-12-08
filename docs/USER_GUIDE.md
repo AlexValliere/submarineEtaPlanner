@@ -1,6 +1,6 @@
 # Submarine ETA Planner user guide
 
-Detailed behavior, forecasting assumptions, and data handling for version 1.2.3. For installation and first steps, see the [README](../README.md).
+Detailed behavior, forecasting assumptions, and data handling for version 1.2.4. For installation and first steps, see the [README](../README.md).
 
 ## Defaults and saved settings
 
@@ -38,7 +38,7 @@ Forecasts run one visible FC at a time so a difficult fleet cannot consume the e
 
 The **Limits → Per-FC time limit** setting bounds each FC independently. If an FC reaches that limit, its partial or previous result remains visible and calculation continues with the next FC. Probability sampling stops early after at least 64 trials when the P10, P50, and P90 estimates have stabilized; uncertain forecasts may continue up to 256 trials.
 
-When SubmarineTracker's database changes, the planner compares a semantic fingerprint for each FC and recalculates only changed fleets. Unchanged complete forecasts appear immediately as **Up to date**. An FC with a voyage that has just returned is held as **Waiting for SubmarineTracker** until the tracker records its new rank and unlock outcome. The cache is memory-only, so reloading the plugin starts a full forecast. The header **Refresh** action and `/seta refresh` also intentionally perform a full recalculation.
+While the window is open, the planner checks SubmarineTracker's database every few seconds. Once it has stopped changing for about 10 seconds, the planner compares a semantic fingerprint for each FC and recalculates only changed fleets automatically. Automatic updates pause after a failed or cancelled refresh until the next successful refresh. Unchanged complete forecasts appear immediately as **Up to date**. An FC with a voyage that has just returned is held as **Waiting for SubmarineTracker** until the tracker records its new rank and unlock outcome. The cache is memory-only, so reloading the plugin starts a full forecast. The header **Refresh** action and `/seta refresh` also intentionally perform a full recalculation.
 
 ## Recorded income
 
@@ -88,13 +88,15 @@ The projection assumes current ranks, builds, routes, and collection delays cont
 
 ## Character wallets and FC chest gil
 
-Open **Income → Balances** to see character wallets and FC chest gil separately, with a combined recorded total for each visible FC. Expand an FC for a three-column table: character or source, gil, and last observed. **FC chest** uses the same row layout as the characters. Favorites, FC visibility, and selected FC scope apply to this view.
+Open **Income → Balances** to see character wallets and FC chest gil separately, with a combined recorded total for each visible FC. Expand an FC for a table of each character or source, its gil, and when it was last observed. **FC chest** uses the same row layout as the characters. Favorites, FC visibility, and selected FC scope apply to this view.
 
 Wallet gil is observed while a character is logged in. FC chest gil is recorded only when its chest is open and ready, with a valid matching FC identity. Log into each character and open each FC chest at least once to populate the view. After switching characters or closing a chest, its last recorded amount and timestamp remain available. This uses the same local observation pattern as fuel tracking; AutoRetainer is not required.
 
 An unobserved amount displays **—**, while a recorded empty wallet or chest displays **0**. Known recorded totals include only observed amounts, and partial coverage is identified. Coverage describes recorded characters, not the FC's full membership. Unassigned characters are shown separately and excluded from FC totals. Retainer gil, salvage income, and projected earnings are excluded from these balances.
 
 Snapshots may have been recorded at different times. Transfers between characters and the FC chest can temporarily make their combined recorded total inaccurate until the affected balances are observed again. Use the individual observation times when assessing freshness. Opening the planner or recalculating forecasts does not make an offline balance current.
+
+To remove an outdated wallet, such as an alt that left the FC, select **Forget** on its row and confirm. This deletes only the planner's local snapshot and performs no game action; the wallet is recorded again if that character logs in. The character currently logged in cannot be forgotten.
 
 Balances are stored locally in `gil-balances.json` in the plugin configuration directory. Each character is identified by its content ID and each chest by its numeric FC ID, so observing several characters in one FC does not count the chest more than once. No balances are uploaded.
 

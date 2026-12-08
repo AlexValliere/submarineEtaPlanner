@@ -7,7 +7,7 @@
   "ApplicableVersion": "any",
   "RepoUrl": "https://github.com/AlexValliere/submarineEtaPlanner",
   "IconUrl": "https://alexvalliere.github.io/submarineEtaPlanner/images/icon.png",
-  "Changelog": "Version 1.2.3 fixes character wallets remaining unassigned when the game provides an FC ID but no FC name. The next valid home-world observation repairs the association automatically. Existing world, character-tag, and FC-ID checks remain in place; saved balances and diagnostic support are preserved.",
+  "Changelog": "Version 1.2.4 updates affected forecasts automatically once SubmarineTracker finishes saving, adds a Forget action for outdated character wallets in Income → Balances, and saves frequent gil changes at most every 30 seconds. Forecast status no longer depends on warning wording, unloading waits briefly for a running calculation, unused legacy code was removed, and MessagePack and System.Data.SQLite were updated.",
   "Tags": [
     "Submarine",
     "ETA",

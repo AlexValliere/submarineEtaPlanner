@@ -16,6 +16,8 @@ namespace SubmarineEtaPlanner;
 public sealed class Plugin : IDalamudPlugin
 {
     private const string CommandName = "/seta";
+    // Unloading waits this long for a cancelled calculation so it stops using plugin services.
+    private static readonly TimeSpan RefreshStopTimeout = TimeSpan.FromSeconds(2);
 
     public string Name => "Submarine ETA Planner";
 
@@ -104,6 +106,7 @@ public sealed class Plugin : IDalamudPlugin
             () => this.fuelObservationCoordinator.Observations,
             characterId => this.fuelObservationCoordinator.ForgetObservation(characterId),
             () => this.balanceObservationCoordinator.Snapshot,
+            characterId => this.balanceObservationCoordinator.ForgetCharacter(characterId),
             GetSubmarineTrackerState,
             OpenSubmarineTrackerInstaller);
         this.windowSystem.AddWindow(this.plannerWindow);
@@ -128,7 +131,9 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.UiBuilder.Draw -= Draw;
         PluginInterface.UiBuilder.OpenConfigUi -= OpenConfigUi;
         PluginInterface.UiBuilder.OpenMainUi -= OpenMainUi;
-        this.plannerWindow.CancelRefresh();
+        if (!this.plannerWindow.StopRefresh(RefreshStopTimeout))
+            Log.Warning("A submarine ETA calculation did not stop within {TimeoutSeconds} s of unloading.",
+                RefreshStopTimeout.TotalSeconds);
         this.windowSystem.RemoveAllWindows();
         this.typography.Dispose();
         this.fuelObservationCoordinator.Dispose();

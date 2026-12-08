@@ -12,8 +12,6 @@ public sealed class Configuration : IPluginConfiguration
 
     public bool WindowOpen { get; set; } = true;
 
-    public FcResultFilter ResultsFilter { get; set; } = FcResultFilter.Leveling;
-
     public Dictionary<string, FcPreferences> FreeCompanyPreferences { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     public OperationsView OperationsView { get; set; } = OperationsView.AllFleets;
@@ -123,7 +121,6 @@ public sealed class Configuration : IPluginConfiguration
         if (IncomeDisplayMode != normalizedIncomeMode) { IncomeDisplayMode = normalizedIncomeMode; changed = true; }
         var normalizedProjectionHorizon = IncomeProjectionPreferences.Normalize(IncomeProjectionHorizon);
         if (IncomeProjectionHorizon != normalizedProjectionHorizon) { IncomeProjectionHorizon = normalizedProjectionHorizon; changed = true; }
-        if (!Enum.IsDefined(ResultsFilter)) { ResultsFilter = FcResultFilter.Leveling; changed = true; }
         foreach (var key in FreeCompanyPreferences.Keys.ToArray())
         {
             var preferences = FreeCompanyPreferences[key];

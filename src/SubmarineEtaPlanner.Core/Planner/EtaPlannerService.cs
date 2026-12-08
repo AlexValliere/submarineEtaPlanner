@@ -60,6 +60,12 @@ public sealed class EtaPlannerService(
         var fcStates = trackedFcStates
             .Where(fc => !request.HiddenFreeCompanyIds.Contains(fc.FcIdKey))
             .ToArray();
+        // Data gaps that make the snapshot partial come from explicit flags, never from warning wording.
+        var incompleteDataReason = dataDiagnostics is { IsPlannerDataComplete: false }
+            ? dataDiagnostics.GetPlannerDataWarnings().FirstOrDefault() ?? "Bundled planner data is incomplete."
+            : fcStates.FirstOrDefault(fc => !fc.UnlockDataKnown) is { } missingUnlockData
+                ? SubmarineTrackerStateReader.FormatMissingUnlockDataWarning(missingUnlockData.FreeCompanyTag)
+                : null;
         var settingsFingerprint = CalculationSettingsFingerprint.Create(settings);
         var calculationOverrides = fcStates.ToDictionary(
             fc => fc.FcIdKey,
@@ -163,7 +169,7 @@ public sealed class EtaPlannerService(
                          !hasIncompleteProgress &&
                          resultArray.Length == fcStates.Length &&
                          resultArray.All(result => result.IsComplete) &&
-                         warnings.All(warning => !IsIncompleteWarning(warning))
+                         incompleteDataReason is null
                 ? CalculationStatus.Complete
                 : CalculationStatus.Partial;
             var reason = isRunning || status == CalculationStatus.Complete
@@ -171,7 +177,7 @@ public sealed class EtaPlannerService(
                 : progressArray.FirstOrDefault(item => item.Status == FcCalculationStatus.AwaitingTrackerUpdate)?.Message ??
                   progressArray.FirstOrDefault(item => item.Status is FcCalculationStatus.TimedOut or FcCalculationStatus.Failed)?.Message ??
                   resultArray.FirstOrDefault(result => !result.IsComplete)?.IncompleteReason ??
-                  warnings.FirstOrDefault(IsIncompleteWarning) ??
+                  incompleteDataReason ??
                   "Calculation stopped before every visible FC completed.";
             var routeMetrics = routeSearchDiagnostics?.GetRouteSearchMetrics() ?? new RouteSearchMetrics(0, 0, 0);
             return new EtaPlannerSnapshot(
@@ -244,9 +250,7 @@ public sealed class EtaPlannerService(
                     cancellationToken);
                 calculatedCount++;
                 results[fc.FcIdKey] = result;
-                var timedOut = !result.IsComplete &&
-                               (IsTimedOut(deadlineUtc) ||
-                                result.Warnings.Any(warning => warning.Contains("time limit", StringComparison.OrdinalIgnoreCase)));
+                var timedOut = !result.IsComplete && (IsTimedOut(deadlineUtc) || result.TimedOut);
                 var calculationStatus = timedOut
                     ? FcCalculationStatus.TimedOut
                     : result.IsComplete ? FcCalculationStatus.Complete : FcCalculationStatus.Partial;
@@ -363,11 +367,6 @@ public sealed class EtaPlannerService(
 
     private static bool IsTimedOut(DateTimeOffset? deadlineUtc)
         => deadlineUtc is not null && DateTimeOffset.UtcNow >= deadlineUtc.Value;
-
-    private static bool IsIncompleteWarning(string warning)
-        => warning.Contains("partial", StringComparison.OrdinalIgnoreCase) ||
-           warning.Contains("incomplete", StringComparison.OrdinalIgnoreCase) ||
-           warning.Contains("stopped", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsReadyNow(FcState fc, int targetRank)
         => fc.Submarines.Count > 0 && fc.Submarines.All(submarine => submarine.Rank >= targetRank);
