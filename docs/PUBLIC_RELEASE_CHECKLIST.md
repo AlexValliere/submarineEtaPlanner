@@ -24,6 +24,8 @@
 - [ ] Verify an empty FC name does not block association when the character is on its home world with an FC tag and nonzero FC ID. Confirm a previously unassigned wallet moves into the FC total without resetting balances.
 - [ ] With the window open, collect or send a submarine and verify the affected FC updates automatically about 10 seconds after SubmarineTracker saves, without a full recalculation. Confirm a cancelled refresh pauses automatic updates until the next manual refresh.
 - [ ] Forget an offline wallet in Income → Balances (FC and unassigned tables): confirm the modal, verify it leaves the totals and `gil-balances.json`, and that the logged-in character shows **Logged in** instead of **Forget**.
+- [ ] Confirm the sidebar shows the released version (for example `v1.2.4`) and that the compact sidebar's ship-icon tooltip includes it.
+- [ ] With an empty or missing SubmarineTracker database, verify Operations, Leveling, Unlocks, Income, and FC Setup show **No submarines tracked yet** (with the database warning) instead of empty lists.
 - [ ] Unload the plugin during a long multi-FC calculation and verify it unloads within about 2 seconds without errors in the plugin log.
 - [ ] Check the Known recorded gil header at minimum window size and 150% scaling. Verify Operations filters do not change its total, hidden FCs are excluded, and clicking it clears an individual Income FC scope before opening Balances. Confirm wallet/chest tooltip values and unknown/zero/partial states agree with the Balances view.
 

@@ -21,6 +21,11 @@ public sealed class Plugin : IDalamudPlugin
 
     public string Name => "Submarine ETA Planner";
 
+    /// <summary>The release version shown in the window, e.g. "1.2.4", taken from the assembly version.</summary>
+    internal static string DisplayVersion { get; } = typeof(Plugin).Assembly.GetName().Version is { } version
+        ? $"{version.Major}.{version.Minor}.{Math.Max(0, version.Build)}"
+        : "unknown";
+
     [PluginService]
     internal static IDalamudPluginInterface PluginInterface { get; private set; } = null!;
 
