@@ -38,7 +38,10 @@ public sealed partial class PlannerWindow
     {
         if (this.trackerDataChanged && this.refreshTask is not { IsCompleted: false })
         {
-            PlannerUi.Callout("tracker-change", FontAwesomeIcon.Database, "New tracker data is available", "Refresh to synchronize ranks, returns, routes, and unlock state.", PlannerUi.Amber);
+            if (AutomaticRefreshEnabled)
+                PlannerUi.Callout("tracker-change", FontAwesomeIcon.Database, "New tracker data detected", "Forecasts update automatically once SubmarineTracker finishes saving.", PlannerUi.Cyan);
+            else
+                PlannerUi.Callout("tracker-change", FontAwesomeIcon.Database, "New tracker data is available", "Refresh to synchronize ranks, returns, routes, and unlock state.", PlannerUi.Amber);
             ImGui.Spacing();
         }
         if (!currentSnapshot.IsRunning && !currentSnapshot.IsComplete)

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.4
+
+- Forecasts update automatically while the window is open: once SubmarineTracker's data stops changing for about 10 seconds, only the affected FCs are recalculated. Automatic updates pause after a failed or cancelled refresh until the next successful one.
+- Added **Forget** to wallet rows in Income → Balances to remove an outdated character wallet, such as an alt that left the FC. Only the local snapshot is deleted; the wallet is recorded again if that character logs in.
+- Frequent wallet and FC chest gil changes are now saved at most every 30 seconds instead of on every change. Character, FC, and logout changes are still saved immediately.
+- Forecast status now comes from explicit calculation results, so rewording a warning can no longer change whether a forecast is shown as complete, partial, or timed out.
+- Unloading the plugin now waits up to 2 seconds for a running calculation to stop.
+- Removed unused legacy dashboard code and updated MessagePack to 3.1.12 and System.Data.SQLite to 2.0.5.
+
 ## 1.2.3
 
 - Fixed character wallets remaining unassigned when the game provides an FC ID and character tag but leaves the FC name empty.

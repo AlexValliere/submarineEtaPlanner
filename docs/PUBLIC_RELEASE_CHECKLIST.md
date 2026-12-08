@@ -22,6 +22,9 @@
 - [ ] Check Income Balances with several characters in one FC, an FC change, an unobserved and an empty chest, chest closure, logout/reload persistence, partial coverage, and the aligned FC chest row. Verify a closed chest does not acquire a new observation timestamp.
 - [ ] Run `/seta balance-debug` on an associated and an unassigned character. Verify the character and observation time, failed association check, and world/FC values are printed in chat and the plugin log; logout should clear the current diagnostic sample.
 - [ ] Verify an empty FC name does not block association when the character is on its home world with an FC tag and nonzero FC ID. Confirm a previously unassigned wallet moves into the FC total without resetting balances.
+- [ ] With the window open, collect or send a submarine and verify the affected FC updates automatically about 10 seconds after SubmarineTracker saves, without a full recalculation. Confirm a cancelled refresh pauses automatic updates until the next manual refresh.
+- [ ] Forget an offline wallet in Income → Balances (FC and unassigned tables): confirm the modal, verify it leaves the totals and `gil-balances.json`, and that the logged-in character shows **Logged in** instead of **Forget**.
+- [ ] Unload the plugin during a long multi-FC calculation and verify it unloads within about 2 seconds without errors in the plugin log.
 - [ ] Check the Known recorded gil header at minimum window size and 150% scaling. Verify Operations filters do not change its total, hidden FCs are excluded, and clicking it clears an individual Income FC scope before opening Balances. Confirm wallet/chest tooltip values and unknown/zero/partial states agree with the Balances view.
 
 ## Publishing

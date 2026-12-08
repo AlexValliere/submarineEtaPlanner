@@ -138,7 +138,6 @@ public sealed partial class PlannerWindow
     {
         ImGui.Spacing();
         DrawFavoriteControl(fc.State.FcIdKey);
-        if (this.viewState.ExpansionOverride is { } expansion) ImGui.SetNextItemOpen(expansion, ImGuiCond.Always);
         var progress = CurrentVoyageProgressFormatter.CreateForFc(fc.State.Submarines, this.catalog, now);
         var open = DrawCompactOperationsHeader(fc, presentation, progress, fuel, layout);
         if (!open) return;

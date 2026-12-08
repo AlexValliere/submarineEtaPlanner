@@ -114,13 +114,6 @@ public enum UnlockMilestoneKind
     MapUnlocked,
 }
 
-public enum FcResultFilter
-{
-    Leveling,
-    All,
-    Ready,
-}
-
 public enum TimeoutResultBehavior
 {
     KeepLastComplete,
@@ -262,8 +255,6 @@ public sealed record SalvageVoyageRecord(
 public sealed record SubmarineBuildParts(ushort Hull, ushort Stern, ushort Bow, ushort Bridge)
 {
     public static SubmarineBuildParts Empty { get; } = new(0, 0, 0, 0);
-
-    public string ToPartCode() => $"{Hull}/{Stern}/{Bow}/{Bridge}";
 }
 
 public sealed record UnlockState(
@@ -404,6 +395,9 @@ public sealed record EtaResult(
     public IReadOnlyList<UnlockAttemptForecast> ActiveUnlockAttempts { get; init; } = [];
 
     public int ProbabilitySampleCount { get; init; }
+
+    /// <summary>True when the calculation deadline cut this forecast short.</summary>
+    public bool TimedOut { get; init; }
 }
 
 public sealed record EtaSettings
@@ -552,44 +546,6 @@ public sealed record CalculationMetrics(
 
 public sealed class ResultsViewState
 {
-    public bool? ExpansionOverride { get; private set; }
-
-    public void ExpandAll() => ExpansionOverride = true;
-
-    public void CollapseAll() => ExpansionOverride = false;
-
-    public void ClearExpansionOverride() => ExpansionOverride = null;
-
-    public static bool IsReady(EtaResult result, int targetRank)
-        => result.PerSubResults.Count > 0 && result.PerSubResults.All(sub => sub.StartingRank >= targetRank);
-
-    public static bool IsReady(FcState fc, int targetRank)
-        => fc.Submarines.Count > 0 && fc.Submarines.All(submarine => submarine.Rank >= targetRank);
-
-    public static bool ShouldInclude(EtaResult result, int targetRank, FcResultFilter filter)
-        => filter switch
-        {
-            FcResultFilter.Leveling => !IsReady(result, targetRank),
-            FcResultFilter.Ready => IsReady(result, targetRank),
-            _ => true,
-        };
-
-    public static string SelectCollapsedStatus(
-        string resultStatus,
-        FcCalculationStatus? calculationStatus,
-        string calculationStatusText)
-        => calculationStatus is
-            FcCalculationStatus.Queued or
-            FcCalculationStatus.Calculating or
-            FcCalculationStatus.AwaitingTrackerUpdate or
-            FcCalculationStatus.TimedOut or
-            FcCalculationStatus.Failed
-                ? calculationStatusText
-                : resultStatus;
-
-    public static string FormatCollapsedHeaderStatus(string status, long recordedSalvageGil)
-        => $"{status} • Salvage {FormatCompactGil(recordedSalvageGil)} gil";
-
     public static string FormatCompactGil(long gil)
         => gil switch
         {

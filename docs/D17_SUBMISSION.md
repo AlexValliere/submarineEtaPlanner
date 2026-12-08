@@ -10,7 +10,7 @@ repository = "https://github.com/AlexValliere/submarineEtaPlanner.git"
 commit = "<exact-public-release-commit>"
 owners = ["AlexValliere"]
 project_path = "src/SubmarineEtaPlanner"
-changelog = "Version 1.2.3 fixes wallet-to-FC matching when the game provides an FC ID but leaves the FC name empty, and automatically repairs previously unassigned wallets on the next valid home-world observation."
+changelog = "Version 1.2.4 updates affected forecasts automatically once SubmarineTracker finishes saving, adds a Forget action for outdated wallets in Income → Balances, and reduces disk writes from frequent gil changes. It also makes forecast status independent of warning wording, waits briefly for a running calculation on unload, removes unused code, and updates MessagePack and System.Data.SQLite."
 ```
 
 Copy `images/icon.png` to the D17 submission's `images/icon.png`. The current icon is 512×512 and AI-generated; either replace it with a genuinely human-created icon or keep the disclosure below.

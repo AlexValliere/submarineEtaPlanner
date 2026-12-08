@@ -19,32 +19,6 @@ public sealed class RouteUnlockGraph(ISubmarineCatalog catalog)
         return path.ToArray();
     }
 
-    public IReadOnlyList<uint> GetNextUnlockCandidates(
-        IReadOnlySet<uint> unlockedPoints,
-        int rank,
-        bool prioritizeSubSlots)
-    {
-        var state = new UnlockState(
-            new HashSet<uint>(unlockedPoints),
-            new HashSet<uint>(unlockedPoints),
-            [],
-            [])
-        {
-            KnownSubmarineSlots = prioritizeSubSlots ? 1 : 4,
-        };
-        var settings = EtaSettings.CreateDefault() with
-        {
-            EtaModel = EtaModel.ExactRouteSearch,
-            RouteGoal = RouteGoal.UnlockEverythingThenLevel,
-            PrioritizeSubSlots = prioritizeSubSlots,
-        };
-
-        return GetReachableRules(state, settings, rank, int.MaxValue, fleetMode: false)
-            .Select(rule => rule.SourcePoint)
-            .Distinct()
-            .ToArray();
-    }
-
     public UnlockObjective? GetNextObjective(
         UnlockState state,
         EtaSettings settings,
@@ -77,8 +51,6 @@ public sealed class RouteUnlockGraph(ISubmarineCatalog catalog)
         return new UnlockObjective(rule.SourcePoint, rule.UnlocksPoint, kind);
     }
 
-    public bool IsPointUnlocked(uint point, UnlockState state) => state.UnlockedPoints.Contains(point);
-
     public IReadOnlyList<uint> ReserveRoute(IReadOnlyList<uint> route, UnlockState state)
     {
         foreach (var point in route.Where(point => !state.ExploredPoints.Contains(point)))
@@ -109,14 +81,6 @@ public sealed class RouteUnlockGraph(ISubmarineCatalog catalog)
             state.PendingUnlockPoints.Remove(target);
         }
     }
-
-    public IReadOnlyList<uint> MarkRouteUnlocks(
-        IReadOnlyList<uint> route,
-        UnlockState state,
-        int rank,
-        long submarineId,
-        DateTimeOffset returnAtUtc)
-        => MarkRouteReturn(route, state, submarineId, returnAtUtc);
 
     public IReadOnlyList<uint> MarkRouteReturn(
         IReadOnlyList<uint> route,

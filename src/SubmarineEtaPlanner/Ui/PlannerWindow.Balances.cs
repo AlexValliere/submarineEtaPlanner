@@ -15,7 +15,12 @@ public sealed partial class PlannerWindow
             + (Balance.HasAnyObservation && IsPartial ? " · partial" : string.Empty);
     }
 
-    private sealed record BalanceTableRow(string Source, long? Gil, DateTimeOffset? ObservedAtUtc, bool IsLive = false);
+    private sealed record BalanceTableRow(string Source, long? Gil, DateTimeOffset? ObservedAtUtc, bool IsLive = false,
+        ulong? CharacterId = null);
+
+    private const string ForgetWalletPopupId = "Forget recorded wallet?###forget-wallet-observation";
+    private ulong? pendingForgottenWalletCharacterId;
+    private bool openForgetWalletModal;
 
     private void DrawGilBalances(EtaPlannerSnapshot currentSnapshot)
     {
@@ -72,6 +77,48 @@ public sealed partial class PlannerWindow
         }
         ImGui.Spacing();
         PlannerUi.WrappedText("Last observed snapshots; balances may have changed. Wallets update while logged in; FC chest gil updates when the chest is open and ready. Totals combine observations taken at different times.", PlannerUi.Muted);
+
+        // Opened here rather than inside the table so the popup ID matches the modal's ID stack.
+        if (this.openForgetWalletModal)
+        {
+            ImGui.OpenPopup(ForgetWalletPopupId);
+            this.openForgetWalletModal = false;
+        }
+        DrawForgetWalletModal(observations);
+    }
+
+    private void DrawForgetWalletModal(GilBalanceSnapshot observations)
+    {
+        if (!ImGui.BeginPopupModal(ForgetWalletPopupId, ImGuiWindowFlags.AlwaysAutoResize))
+            return;
+
+        var observation = this.pendingForgottenWalletCharacterId is { } characterId
+            ? observations.Characters.FirstOrDefault(character => character.CharacterId == characterId)
+            : null;
+        var character = observation is null ? "this character" : CharacterBalanceRow(observation).Source;
+        var loggedIn = observation?.IsLive == true;
+        ImGui.TextUnformatted($"Forget the recorded wallet for {character}?");
+        ImGui.TextColored(PlannerUi.Muted, "This deletes only Submarine ETA Planner’s local snapshot and performs no game action.");
+        ImGui.TextColored(loggedIn ? PlannerUi.Amber : PlannerUi.Muted, loggedIn
+            ? "This character is logged in. Switch characters first, or the wallet is recorded again immediately."
+            : "The wallet is recorded again the next time this character logs in.");
+        ImGui.Spacing();
+        ImGui.BeginDisabled(loggedIn);
+        if (PlannerUi.IconButtonWithText("confirm-forget-wallet", FontAwesomeIcon.Trash, "Forget"))
+        {
+            if (this.pendingForgottenWalletCharacterId is { } pending)
+                this.forgetWalletObservation(pending);
+            this.pendingForgottenWalletCharacterId = null;
+            ImGui.CloseCurrentPopup();
+        }
+        ImGui.EndDisabled();
+        ImGui.SameLine();
+        if (PlannerUi.IconButtonWithText("cancel-forget-wallet", FontAwesomeIcon.Times, "Cancel"))
+        {
+            this.pendingForgottenWalletCharacterId = null;
+            ImGui.CloseCurrentPopup();
+        }
+        ImGui.EndPopup();
     }
 
     private void DrawGilBalanceSummary(IReadOnlyList<BalanceFleet> fleets, int wallets, int chests, int observedFleets)
@@ -168,18 +215,24 @@ public sealed partial class PlannerWindow
     private static BalanceTableRow CharacterBalanceRow(CharacterGilObservation observation)
         => new(string.IsNullOrWhiteSpace(observation.World)
                 ? observation.CharacterName : $"{observation.CharacterName} @ {observation.World}",
-            observation.Gil, observation.ObservedAtUtc, observation.IsLive);
+            observation.Gil, observation.ObservedAtUtc, observation.IsLive, observation.CharacterId);
 
-    private static void DrawGilBalanceTable(string id, IReadOnlyList<BalanceTableRow> rows)
+    private void DrawGilBalanceTable(string id, IReadOnlyList<BalanceTableRow> rows)
     {
-        var layout = CalculateResponsiveTableLayout(ImGui.GetContentRegionAvail().X,
-            new ResponsiveTableColumn("Character / source", rows.Select(row => row.Source), 150, 310, Flexible: true, FillRemaining: true),
-            new ResponsiveTableColumn("Gil", rows.Select(row => FormatBalanceGil(row.Gil)), 100, 170),
-            new ResponsiveTableColumn("Last observed", rows.Select(FormatBalanceObservation), 150, 230));
+        ResponsiveTableColumn[] columns =
+        [
+            new("Character / source", rows.Select(row => row.Source), 150, 310, Flexible: true, FillRemaining: true),
+            new("Gil", rows.Select(row => FormatBalanceGil(row.Gil)), 100, 170),
+            new("Last observed", rows.Select(FormatBalanceObservation), 150, 230),
+        ];
+        var forgettable = rows.Any(row => row.CharacterId is not null);
+        if (forgettable)
+            columns = [.. columns, new("##forget", ["Forget", "Logged in"], 70, 110)];
+        var layout = CalculateResponsiveTableLayout(ImGui.GetContentRegionAvail().X, columns);
         var flags = ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.NoSavedSettings | ImGuiTableFlags.SizingFixedFit;
         if (layout.RequiresHorizontalScroll)
             flags |= ImGuiTableFlags.ScrollX;
-        if (!ImGui.BeginTable($"gil-balances-{id}", 3, flags,
+        if (!ImGui.BeginTable($"gil-balances-{id}", columns.Length, flags,
             new Vector2(-1, CalculateTableHeight(rows.Count, layout.RequiresHorizontalScroll)),
             layout.RequiresHorizontalScroll ? layout.InnerWidth : 0f))
             return;
@@ -197,8 +250,29 @@ public sealed partial class PlannerWindow
             DrawTableText(FormatBalanceObservation(row));
             if (row.ObservedAtUtc is { } observedAt)
                 PlannerUi.Tooltip(observedAt.LocalDateTime.ToString("F") + (row.IsLive ? " · current character" : string.Empty));
+            if (forgettable)
+                DrawForgetWalletCell(row);
         }
         ImGui.EndTable();
+    }
+
+    private void DrawForgetWalletCell(BalanceTableRow row)
+    {
+        ImGui.TableNextColumn();
+        if (row.CharacterId is not { } characterId)
+            return;
+        if (row.IsLive)
+        {
+            ImGui.TextColored(PlannerUi.Muted, "Logged in");
+            PlannerUi.Tooltip("Switch characters before forgetting this wallet; it is recorded while you are logged in.");
+            return;
+        }
+        if (ImGui.SmallButton($"Forget##forget-wallet-{characterId}"))
+        {
+            this.pendingForgottenWalletCharacterId = characterId;
+            this.openForgetWalletModal = true;
+        }
+        PlannerUi.Tooltip("Remove this character's locally recorded wallet, for example an alt that left the FC.");
     }
 
     private static string FormatBalanceObservation(BalanceTableRow row)

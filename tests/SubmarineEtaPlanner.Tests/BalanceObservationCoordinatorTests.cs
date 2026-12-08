@@ -100,14 +100,142 @@ public sealed class BalanceObservationCoordinatorTests
         using var coordinator = new BalanceObservationCoordinator(reader, store, []);
         coordinator.Tick(Now);
         store.SaveSucceeds = false;
-        reader.Current = Read(1, 10, 200);
+        reader.Current = Read(1, 20, 100);
         coordinator.Tick(Now.AddSeconds(1));
         store.SaveSucceeds = true;
         coordinator.Tick(Now.AddSeconds(30));
         Assert.Equal(2, store.SaveCount);
         coordinator.Tick(Now.AddSeconds(31));
         Assert.Equal(3, store.SaveCount);
-        Assert.Equal(200, Assert.Single(store.Saved!.Characters).Gil);
+        Assert.Equal((ulong)20, Assert.Single(store.Saved!.Characters).FreeCompanyId);
+    }
+
+    [Fact]
+    public void RapidGilChangesAreCoalescedIntoOneSavePerInterval()
+    {
+        var reader = new FakeReader { Current = Read(1, 10, 100) };
+        var store = new FakeStore();
+        using var coordinator = new BalanceObservationCoordinator(reader, store, []);
+        coordinator.Tick(Now);
+        reader.Current = Read(1, 10, 200);
+        coordinator.Tick(Now.AddSeconds(1));
+        reader.Current = Read(1, 10, 300);
+        coordinator.Tick(Now.AddSeconds(2));
+        coordinator.Tick(Now.AddSeconds(29));
+
+        Assert.Equal(1, store.SaveCount);
+        Assert.Equal(300, Assert.Single(coordinator.Snapshot.Characters).Gil);
+
+        coordinator.Tick(Now.AddSeconds(30));
+        Assert.Equal(2, store.SaveCount);
+        Assert.Equal(300, Assert.Single(store.Saved!.Characters).Gil);
+    }
+
+    [Fact]
+    public void FirstGilChangeAfterAQuietPeriodSavesImmediately()
+    {
+        var reader = new FakeReader { Current = Read(1, 10, 100) };
+        var store = new FakeStore();
+        using var coordinator = new BalanceObservationCoordinator(reader, store, []);
+        coordinator.Tick(Now);
+        reader.Current = Read(1, 10, 250);
+        coordinator.Tick(Now.AddMinutes(1));
+
+        Assert.Equal(2, store.SaveCount);
+        Assert.Equal(250, Assert.Single(store.Saved!.Characters).Gil);
+    }
+
+    [Fact]
+    public void CoalescedChestGilChangeIsSavedAfterTheInterval()
+    {
+        var reader = new FakeReader { Current = Read(1, 10, 100, new(10, 500, Now)) };
+        var store = new FakeStore();
+        using var coordinator = new BalanceObservationCoordinator(reader, store, []);
+        coordinator.Tick(Now);
+        reader.Current = Read(1, 10, 100, new(10, 700, Now));
+        coordinator.Tick(Now.AddSeconds(5));
+        Assert.Equal(1, store.SaveCount);
+
+        coordinator.Tick(Now.AddSeconds(30));
+        Assert.Equal(2, store.SaveCount);
+        Assert.Equal(700, Assert.Single(store.Saved!.Chests).Gil);
+    }
+
+    [Fact]
+    public void LogoutAndCharacterSwitchFlushCoalescedGilChanges()
+    {
+        var reader = new FakeReader { Current = Read(1, 10, 100) };
+        var store = new FakeStore();
+        using var coordinator = new BalanceObservationCoordinator(reader, store, []);
+        coordinator.Tick(Now);
+        reader.Current = Read(1, 10, 150);
+        coordinator.Tick(Now.AddSeconds(1));
+        reader.Current = Read(2, 10, 900);
+        coordinator.Tick(Now.AddSeconds(2));
+        Assert.Equal(2, store.SaveCount);
+        Assert.Contains(store.Saved!.Characters, character => character.CharacterId == 1 && character.Gil == 150);
+
+        reader.Current = Read(2, 10, 950);
+        coordinator.Tick(Now.AddSeconds(3));
+        reader.Current = null;
+        coordinator.Tick(Now.AddSeconds(4));
+        Assert.Equal(3, store.SaveCount);
+        Assert.Contains(store.Saved!.Characters, character => character.CharacterId == 2 && character.Gil == 950);
+    }
+
+    [Fact]
+    public void ForgettingAWalletRemovesItAndSavesImmediately()
+    {
+        var reader = new FakeReader { Current = Read(1, 10, 100, new(10, 500, Now)) };
+        var store = new FakeStore();
+        using var coordinator = new BalanceObservationCoordinator(reader, store, []);
+        coordinator.Tick(Now);
+        reader.Current = Read(2, 10, 200);
+        coordinator.Tick(Now.AddSeconds(1));
+        var saves = store.SaveCount;
+
+        Assert.True(coordinator.ForgetCharacter(1));
+
+        Assert.Equal(saves + 1, store.SaveCount);
+        Assert.Equal((ulong)2, Assert.Single(coordinator.Snapshot.Characters).CharacterId);
+        Assert.Equal((ulong)2, Assert.Single(store.Saved!.Characters).CharacterId);
+        // The FC chest is not a wallet and survives.
+        Assert.Equal(500, Assert.Single(store.Saved.Chests).Gil);
+    }
+
+    [Fact]
+    public void ForgettingAnUnknownWalletChangesNothing()
+    {
+        var reader = new FakeReader { Current = Read(1, 10, 100) };
+        var store = new FakeStore();
+        using var coordinator = new BalanceObservationCoordinator(reader, store, []);
+        coordinator.Tick(Now);
+        var saves = store.SaveCount;
+
+        Assert.False(coordinator.ForgetCharacter(0));
+        Assert.False(coordinator.ForgetCharacter(99));
+
+        Assert.Equal(saves, store.SaveCount);
+        Assert.Single(coordinator.Snapshot.Characters);
+    }
+
+    [Fact]
+    public void AForgottenWalletIsRecordedAgainWhenTheCharacterLogsIn()
+    {
+        var reader = new FakeReader { Current = Read(1, 10, 100) };
+        var store = new FakeStore();
+        using var coordinator = new BalanceObservationCoordinator(reader, store, []);
+        coordinator.Tick(Now);
+        reader.Current = Read(2, 10, 200);
+        coordinator.Tick(Now.AddSeconds(1));
+        Assert.True(coordinator.ForgetCharacter(1));
+        var saves = store.SaveCount;
+
+        reader.Current = Read(1, 10, 300);
+        coordinator.Tick(Now.AddSeconds(2));
+
+        Assert.Equal(saves + 1, store.SaveCount);
+        Assert.Contains(store.Saved!.Characters, character => character.CharacterId == 1 && character.Gil == 300);
     }
 
     [Fact]

@@ -66,6 +66,9 @@ public sealed class SubmarineTrackerStateReader(ISalvageValueCatalog? salvageVal
         }
     }
 
+    public static string FormatMissingUnlockDataWarning(string freeCompanyTag)
+        => $"Unlock data is missing for {freeCompanyTag}; its leveling ETA is incomplete.";
+
     public string ResolveDatabasePath(EtaSettings settings)
     {
         if (!string.IsNullOrWhiteSpace(settings.SubmarineTrackerDatabasePathOverride))
@@ -95,7 +98,7 @@ public sealed class SubmarineTrackerStateReader(ISalvageValueCatalog? salvageVal
             var explored = DecodeDictionaryKeys((byte[])reader["ExploredSectors"], fcWarnings, "ExploredSectors");
             var unlockDataKnown = unlocked.Count > 0;
             if (!unlockDataKnown)
-                fcWarnings.Add($"Unlock data is missing for {reader.GetString(1)}; its leveling ETA is incomplete.");
+                fcWarnings.Add(FormatMissingUnlockDataWarning(reader.GetString(1)));
 
             fcs.Add(new FcState(
                 fcId,
