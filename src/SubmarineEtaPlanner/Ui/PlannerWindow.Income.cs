@@ -17,9 +17,10 @@ public sealed partial class PlannerWindow
 
         if (this.configuration.IncomeDisplayMode != IncomeDisplayMode.Balances)
             DrawFleetNotices(currentSnapshot);
-        if (DrawNoVisibleFreeCompanies(currentSnapshot))
-            return;
         DrawIncomeTabs();
+        // A character wallet can be managed even when there are no visible fleets.
+        if (this.configuration.IncomeDisplayMode != IncomeDisplayMode.Balances && DrawNoVisibleFreeCompanies(currentSnapshot))
+            return;
         switch (this.configuration.IncomeDisplayMode)
         {
             case IncomeDisplayMode.History:

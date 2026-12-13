@@ -1,6 +1,6 @@
 namespace SubmarineEtaPlanner;
 
-/// <summary>The last known wallets and chests for the complete visible-FC scope.</summary>
+/// <summary>The included wallets and chests for the requested FC scope.</summary>
 public sealed record GilBalanceOverview(
     long? WalletGil,
     long? ChestGil,
@@ -13,10 +13,13 @@ public sealed record GilBalanceOverview(
     DateTimeOffset? OldestObservationAtUtc,
     bool ScopeKnown)
 {
+    public int IncludedUnassignedCount { get; init; }
+
     public static GilBalanceOverview Create(
         IEnumerable<ulong?> visibleFcIds,
         GilBalanceSnapshot snapshot,
-        bool scopeKnown = true)
+        bool scopeKnown = true,
+        bool includeUnassigned = true)
     {
         ArgumentNullException.ThrowIfNull(visibleFcIds);
         ArgumentNullException.ThrowIfNull(snapshot);
@@ -31,11 +34,17 @@ public sealed record GilBalanceOverview(
         var normalized = GilBalanceCalculator.Normalize(snapshot);
         // Normalize before filtering: a character whose latest observation moved
         // to a hidden FC must not leave its previous wallet in the visible total.
-        var characters = normalized.Characters
-            .Where(character => character.FreeCompanyId is > 0 && knownIds.Contains(character.FreeCompanyId.Value))
+        var inScope = normalized.Characters
+            .Where(character => character.FreeCompanyId is > 0
+                ? knownIds.Contains(character.FreeCompanyId.Value)
+                : includeUnassigned)
             .ToArray();
+        var characters = inScope.Where(character => character.IsIncludedInTotals()).ToArray();
         var chests = normalized.Chests.Where(chest => knownIds.Contains(chest.FreeCompanyId)).ToArray();
-        var walletFcIds = characters.Select(character => character.FreeCompanyId!.Value).ToHashSet();
+        // An intentionally excluded wallet is still observed. Only missing observations
+        // should prompt the user to log in again, and unassigned wallets never cover an FC.
+        var walletFcIds = inScope.Where(character => character.FreeCompanyId is > 0)
+            .Select(character => character.FreeCompanyId!.Value).ToHashSet();
         var observedFcIds = walletFcIds.Concat(chests.Select(chest => chest.FreeCompanyId)).ToHashSet();
         long? wallets = characters.Length == 0 ? null : characters.Sum(character => character.Gil);
         long? chestGil = chests.Length == 0 ? null : chests.Sum(chest => chest.Gil);
@@ -45,6 +54,9 @@ public sealed record GilBalanceOverview(
         return new(wallets, chestGil, recorded, visibleCount, observedFcIds.Count,
             characters.Length, chests.Length,
             visibleCount > 0 && (walletFcIds.Count < visibleCount || chests.Length < visibleCount),
-            times.Length == 0 ? null : times.Min(), true);
+            times.Length == 0 ? null : times.Min(), true)
+        {
+            IncludedUnassignedCount = characters.Count(character => character.FreeCompanyId is null or 0),
+        };
     }
 }

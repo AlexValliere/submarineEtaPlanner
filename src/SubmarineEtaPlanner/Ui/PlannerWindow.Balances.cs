@@ -8,13 +8,18 @@ public sealed partial class PlannerWindow
 {
     private sealed record BalanceFleet(FcState State, FcGilBalance Balance)
     {
-        public bool IsPartial => Balance.WalletGil is null || Balance.ChestGil is null;
+        public bool IsPartial => Balance.Characters.Count == 0 || Balance.ChestGil is null;
+        public string WalletTotal => Balance.Characters.Count > 0 && Balance.IncludedWalletCount == 0
+            ? "Excluded" : FormatBalanceGil(Balance.WalletGil);
         public string RecordedTotal => FormatBalanceGil(Balance.RecordedGil);
-        public string? TotalWarning => Balance.HasAnyObservation && IsPartial ? "Partial" : null;
+        public string? TotalWarning => Balance.RecordedGil is not null && IsPartial ? "Partial" : null;
     }
 
-    private sealed record BalanceTableRow(string Source, long? Gil, DateTimeOffset? ObservedAtUtc, bool IsLive = false,
-        ulong? CharacterId = null);
+    private sealed record BalanceTableRow(string Source, long? Gil, DateTimeOffset? ObservedAtUtc,
+        CharacterGilObservation? Wallet = null)
+    {
+        public bool IsLive => Wallet?.IsLive == true;
+    }
 
     private const string ForgetWalletPopupId = "Forget recorded wallet?###forget-wallet-observation";
     private ulong? pendingForgottenWalletCharacterId;
@@ -29,48 +34,46 @@ public sealed partial class PlannerWindow
             .ThenBy(fc => fc.DisplayName, StringComparer.OrdinalIgnoreCase)
             .Select(fc => new BalanceFleet(fc, GilBalanceCalculator.ForFreeCompany(fc.GameFreeCompanyId, observations)))
             .ToArray();
-        var observedWallets = fleets.Sum(fc => fc.Balance.Characters.Count);
-        var observedChests = fleets.Count(fc => fc.Balance.Chest is not null);
-        var observedFleets = fleets.Count(fc => fc.Balance.HasAnyObservation);
+        var overview = this.incomeFcScope is null
+            ? GetHeaderBalanceOverview()
+            : GilBalanceOverview.Create(fleets.Select(fc => fc.State.GameFreeCompanyId), observations, includeUnassigned: false);
 
         if (this.getBalanceStorageStatus().Notice("Wallet and chest records") is { } notice)
             PlannerUi.WrappedText(notice, PlannerUi.Amber);
-        DrawGilBalanceSummary(fleets, observedWallets, observedChests, observedFleets);
+        DrawGilBalanceSummary(overview);
         if (IncomeDisclosure("balance-method", "When balances update", this.showBalanceMethod))
             this.showBalanceMethod = !this.showBalanceMethod;
         if (this.showBalanceMethod)
-            PlannerUi.WrappedText("Wallets update while logged in. FC chests update when open and ready. Totals combine observations from different times and exclude unknown amounts. Wallet counts cover only characters observed by this plugin.", PlannerUi.Muted);
+            PlannerUi.WrappedText("Log in on each character to record its wallet. Use Include to choose which wallets count. FC chests update when open and ready. After a transfer, check both balances again to update the total.", PlannerUi.Muted);
 
-        if (observedFleets == 0)
-        {
-            ImGui.Spacing();
-            PlannerUi.Callout("balances-empty", FontAwesomeIcon.Coins, "No FC balances observed yet",
-                "Log in on your FC characters and open each FC chest to record its gil. Last observed values remain available after switching characters.",
-                PlannerUi.Muted);
-        }
-
-        if (fleets.Length > 0)
-        {
-            var layout = CalculateBalanceHeaderLayout(fleets, ImGui.GetContentRegionAvail().X - FavoriteControlWidth);
-            DrawCompactFcHeaderLegend(layout, ["FC tag", "World", "Wallets", "FC chest", "Recorded total"], rightAlignFrom: 2);
-            foreach (var fc in fleets)
-                DrawGilBalanceFleet(fc, layout);
-        }
-
-        // Characters associated with another known FC are never reclassified as unassigned:
-        // that FC may be hidden or absent from the current tracker snapshot.
         if (this.incomeFcScope is null)
         {
             var unassigned = GilBalanceCalculator.UnassignedCharacters(observations);
             if (unassigned.Count > 0)
             {
                 ImGui.Spacing();
-                if (ImGui.CollapsingHeader($"{unassigned.Count} unassigned character{(unassigned.Count == 1 ? string.Empty : "s")}##balance-unassigned"))
+                var label = $"Unassigned wallets · {overview.IncludedUnassignedCount} of {unassigned.Count} included";
+                if (ImGui.CollapsingHeader($"{label}###balance-unassigned", ImGuiTreeNodeFlags.DefaultOpen))
                 {
-                    PlannerUi.WrappedText("No confirmed FC association. These wallets are excluded from FC totals.", PlannerUi.Muted);
+                    PlannerUi.WrappedText("Include characters without a confirmed FC in your overall balance. These wallets stay separate from FC totals.", PlannerUi.Muted);
                     DrawGilBalanceTable("unassigned", unassigned.Select(CharacterBalanceRow).ToArray());
                 }
             }
+            else if (fleets.Length == 0)
+                PlannerUi.WrappedText("Log in on a character without an FC to add its wallet, or show an FC in FC Setup.", PlannerUi.Muted);
+        }
+
+        if (fleets.Length > 0)
+        {
+            if (overview.ObservedFcCount == 0)
+                PlannerUi.Callout("balances-empty", FontAwesomeIcon.Coins, "No FC balances observed yet",
+                    "Log in on your FC characters and open each FC chest to record its gil. Last observed values remain available after switching characters.",
+                    PlannerUi.Muted);
+            ImGui.Spacing();
+            var layout = CalculateBalanceHeaderLayout(fleets, ImGui.GetContentRegionAvail().X - FavoriteControlWidth);
+            DrawCompactFcHeaderLegend(layout, ["FC tag", "World", "Wallets", "FC chest", "Recorded total"], rightAlignFrom: 2);
+            foreach (var fc in fleets)
+                DrawGilBalanceFleet(fc, layout);
         }
 
         // Opened here rather than inside the table so the popup ID matches the modal's ID stack.
@@ -93,7 +96,7 @@ public sealed partial class PlannerWindow
         var character = observation is null ? "this character" : CharacterBalanceRow(observation).Source;
         var loggedIn = observation?.IsLive == true;
         ImGui.TextUnformatted($"Forget the recorded wallet for {character}?");
-        ImGui.TextColored(PlannerUi.Muted, "This deletes only Submarine ETA Planner’s local snapshot and performs no game action.");
+        ImGui.TextColored(PlannerUi.Muted, "This deletes the local snapshot and its Include setting. In-game gil is unchanged.");
         ImGui.TextColored(loggedIn ? PlannerUi.Amber : PlannerUi.Muted, loggedIn
             ? "This character is logged in. Switch characters first, or the wallet is recorded again immediately."
             : "The wallet is recorded again the next time this character logs in.");
@@ -119,33 +122,24 @@ public sealed partial class PlannerWindow
         ImGui.EndPopup();
     }
 
-    private void DrawGilBalanceSummary(IReadOnlyList<BalanceFleet> fleets, int wallets, int chests, int observedFleets)
+    private void DrawGilBalanceSummary(GilBalanceOverview overview)
     {
-        var walletGil = SumKnownBalances(fleets.Select(fc => fc.Balance.WalletGil));
-        var chestGil = SumKnownBalances(fleets.Select(fc => fc.Balance.ChestGil));
-        var totalGil = SumKnownBalances(fleets.Select(fc => fc.Balance.RecordedGil));
-        var partial = observedFleets < fleets.Count || fleets.Any(fc => fc.IsPartial);
+        var fcCount = overview.VisibleFcCount;
         DrawIncomeCards("gil-balance-summary",
             new(FontAwesomeIcon.Coins, PlannerUi.Green, "Character wallets",
-                FormatBalanceGil(walletGil, compact: true), $"{wallets} observed"),
+                FormatBalanceGil(overview.WalletGil, compact: true), $"{overview.ObservedWalletCount} included"),
             new(FontAwesomeIcon.Building, PlannerUi.Teal, "FC chests",
-                FormatBalanceGil(chestGil, compact: true), $"{chests} / {fleets.Count} observed"),
-            new(FontAwesomeIcon.Coins, partial ? PlannerUi.Amber : PlannerUi.Cyan, "Recorded total",
-                FormatBalanceGil(totalGil, compact: true), $"{fleets.Count} FC{(fleets.Count == 1 ? "" : "s")}",
-                partial ? "· Partial coverage" : null));
-    }
-
-    private static long? SumKnownBalances(IEnumerable<long?> values)
-    {
-        var known = values.Where(value => value.HasValue).ToArray();
-        return known.Length == 0 ? null : known.Sum(value => value!.Value);
+                FormatBalanceGil(overview.ChestGil, compact: true), fcCount == 0 ? "No visible FCs" : $"{overview.ObservedChestCount} / {fcCount} observed"),
+            new(FontAwesomeIcon.Coins, overview.IsPartial ? PlannerUi.Amber : PlannerUi.Cyan, "Recorded total",
+                FormatBalanceGil(overview.RecordedGil, compact: true), PlannerUi.FormatBalanceScope(overview),
+                overview.IsPartial ? "· Partial coverage" : null));
     }
 
     private static CompactFcHeaderLayout CalculateBalanceHeaderLayout(IReadOnlyList<BalanceFleet> fleets, float availableWidth)
         => CalculateCompactFcHeaderLayout(
             [MeasureHeaderColumn(fleets.Select(fc => fc.State.FreeCompanyTag), "FC tag", 70f, 135f),
              MeasureHeaderColumn(fleets.Select(fc => fc.State.World), "World", 90f, 150f),
-             MeasureHeaderColumn(fleets.Select(fc => FormatBalanceGil(fc.Balance.WalletGil)), "Wallets", 100f, 170f),
+             MeasureHeaderColumn(fleets.Select(fc => fc.WalletTotal), "Wallets", 100f, 170f),
              MeasureHeaderColumn(fleets.Select(fc => FormatBalanceGil(fc.Balance.ChestGil)), "FC chest", 100f, 170f),
              MeasureHeaderColumn(fleets.Select(fc => fc.TotalWarning is { } warning
                  ? $"{warning}  {fc.RecordedTotal}" : fc.RecordedTotal), "Recorded total", 130f, 210f)],
@@ -157,17 +151,17 @@ public sealed partial class PlannerWindow
         var balance = fleet.Balance;
         var open = DrawIncomeFcHeader(fc.FcIdKey, $"balance-fc-{fc.FcIdKey}", fc.FreeCompanyTag, fc.World,
             layout, out var origin);
-        DrawCompactFcHeaderCell(origin, layout, 2, FormatBalanceGil(balance.WalletGil),
+        DrawCompactFcHeaderCell(origin, layout, 2, fleet.WalletTotal,
             balance.WalletGil is null ? PlannerUi.Muted : PlannerTheme.Text, rightAligned: true);
         DrawCompactFcHeaderCell(origin, layout, 3, FormatBalanceGil(balance.ChestGil),
             balance.ChestGil is null ? PlannerUi.Muted : PlannerTheme.Text, rightAligned: true);
         DrawCompactFcHeaderCell(origin, layout, 4, fleet.RecordedTotal,
-            !balance.HasAnyObservation ? PlannerUi.Muted : PlannerTheme.Text, rightAligned: true, warning: fleet.TotalWarning);
+            balance.RecordedGil is null ? PlannerUi.Muted : PlannerTheme.Text, rightAligned: true, warning: fleet.TotalWarning);
         if (ImGui.IsItemHovered())
         {
             PlannerUi.BeginTooltip();
             PlannerUi.WrappedText(fc.DisplayName, PlannerUi.Teal);
-            PlannerUi.WrappedText($"Character wallets: {FormatBalanceGil(balance.WalletGil)} gil · {balance.Characters.Count} observed");
+            PlannerUi.WrappedText($"Character wallets · {balance.IncludedWalletCount} of {balance.Characters.Count} included · {FormatBalanceGil(balance.WalletGil)} gil");
             PlannerUi.WrappedText($"FC chest: {FormatBalanceGil(balance.ChestGil)} gil");
             PlannerUi.WrappedText("Recorded total combines last observed balances. Unknown amounts and unobserved characters are excluded.", PlannerUi.Muted);
             PlannerUi.EndTooltip();
@@ -192,42 +186,68 @@ public sealed partial class PlannerWindow
     private static BalanceTableRow CharacterBalanceRow(CharacterGilObservation observation)
         => new(string.IsNullOrWhiteSpace(observation.World)
                 ? observation.CharacterName : $"{observation.CharacterName} @ {observation.World}",
-            observation.Gil, observation.ObservedAtUtc, observation.IsLive, observation.CharacterId);
+            observation.Gil, observation.ObservedAtUtc, observation);
 
     private void DrawGilBalanceTable(string id, IReadOnlyList<BalanceTableRow> rows)
     {
-        ResponsiveTableColumn[] columns =
+        var hasWallets = rows.Any(row => row.Wallet is not null);
+        List<ResponsiveTableColumn> columns =
         [
             new("Character / source", rows.Select(row => row.Source), 150, 310, Flexible: true, FillRemaining: true),
             new("Gil", rows.Select(row => FormatBalanceGil(row.Gil)), 100, 170),
-            new("Last observed", rows.Select(FormatBalanceObservation), 150, 230),
         ];
-        var forgettable = rows.Any(row => row.CharacterId is not null);
-        if (forgettable)
-            columns = [.. columns, new("##forget", ["Forget", "Logged in"], 70, 110)];
-        if (!BeginIncomeDetailTable($"gil-balances-{id}", rows.Count, 1..2, columns)) return;
+        if (hasWallets)
+            columns.Add(new("Include", [], 60, 90));
+        columns.Add(new("Last observed", rows.Select(FormatBalanceObservation), 150, 230));
+        if (hasWallets)
+            columns.Add(new("##forget", ["Forget", "Logged in"], 70, 110));
+        if (!BeginIncomeDetailTable($"gil-balances-{id}", rows.Count, 1..2, columns.ToArray())) return;
 
         foreach (var row in rows)
         {
             ImGui.TableNextRow();
-            DrawTableText(row.Source);
+            ImGui.TableNextColumn();
+            if (row.Wallet is not null) ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted(row.Source);
             PlannerUi.Tooltip(row.Source);
-            if (row.Gil is null) ImGui.PushStyleColor(ImGuiCol.Text, PlannerUi.Muted);
+            var muted = row.Gil is null || row.Wallet?.IsIncludedInTotals() == false;
+            if (muted) ImGui.PushStyleColor(ImGuiCol.Text, PlannerUi.Muted);
             DrawTableText(FormatBalanceGil(row.Gil), rightAligned: true);
-            if (row.Gil is null) ImGui.PopStyleColor();
+            if (muted) ImGui.PopStyleColor();
+            if (hasWallets)
+                DrawIncludeWalletCell(row.Wallet);
             DrawTableText(FormatBalanceObservation(row));
             if (row.ObservedAtUtc is { } observedAt)
                 PlannerUi.Tooltip(observedAt.LocalDateTime.ToString("F") + (row.IsLive ? " · current character" : string.Empty));
-            if (forgettable)
+            if (hasWallets)
                 DrawForgetWalletCell(row);
         }
         ImGui.EndTable();
     }
 
+    private void DrawIncludeWalletCell(CharacterGilObservation? wallet)
+    {
+        ImGui.TableNextColumn();
+        if (wallet is null)
+            return;
+
+        var included = wallet.IsIncludedInTotals();
+        var blocked = this.getBalanceStorageStatus().WritesBlocked;
+        ImGui.BeginDisabled(blocked);
+        if (ImGui.Checkbox($"##include-wallet-{wallet.CharacterId}", ref included))
+            this.setWalletIncluded(wallet.CharacterId, included);
+        ImGui.EndDisabled();
+        PlannerUi.Tooltip(blocked
+            ? "Restore access to the balance file and reload the plugin to change this choice."
+            : included
+            ? "Uncheck to exclude this wallet from totals. Its gil will still update when you log in."
+            : "Check to count this wallet in your balance. Your choice is saved automatically.");
+    }
+
     private void DrawForgetWalletCell(BalanceTableRow row)
     {
         ImGui.TableNextColumn();
-        if (row.CharacterId is not { } characterId)
+        if (row.Wallet is not { } wallet)
             return;
         if (row.IsLive)
         {
@@ -235,9 +255,9 @@ public sealed partial class PlannerWindow
             PlannerUi.Tooltip("Switch characters before forgetting this wallet; it is recorded while you are logged in.");
             return;
         }
-        if (ImGui.SmallButton($"Forget##forget-wallet-{characterId}"))
+        if (ImGui.SmallButton($"Forget##forget-wallet-{wallet.CharacterId}"))
         {
-            this.pendingForgottenWalletCharacterId = characterId;
+            this.pendingForgottenWalletCharacterId = wallet.CharacterId;
             this.openForgetWalletModal = true;
         }
         PlannerUi.Tooltip("Remove this character's locally recorded wallet, for example an alt that left the FC.");

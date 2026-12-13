@@ -122,6 +122,7 @@ public sealed class Plugin : IDalamudPlugin
             characterId => this.fuelObservationCoordinator.ForgetObservation(characterId),
             () => this.balanceObservationCoordinator.Snapshot,
             () => this.balanceObservationCoordinator.StorageStatus,
+            (characterId, included) => this.balanceObservationCoordinator.SetWalletIncluded(characterId, included),
             characterId => this.balanceObservationCoordinator.ForgetCharacter(characterId),
             GetSubmarineTrackerState,
             OpenSubmarineTrackerInstaller);

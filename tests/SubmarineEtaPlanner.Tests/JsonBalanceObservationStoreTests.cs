@@ -27,6 +27,29 @@ public sealed class JsonBalanceObservationStoreTests
     }
 
     [Fact]
+    public void WalletChoicesRoundTripAlongsideLegacyRecordsWithoutAChoice()
+    {
+        using var directory = new TempDirectory();
+        File.WriteAllText(directory.Path, """
+            {"Version":1,"Characters":[{"CharacterId":1,"FreeCompanyId":10,"CharacterName":"One",
+              "World":"Cerberus","Gil":100,"ObservedAtUtc":"2026-10-26T10:00:00Z","IsLive":false}],"Chests":[]}
+            """);
+        var warnings = new List<string>();
+        var store = new JsonBalanceObservationStore(directory.Path);
+        var legacy = Assert.Single(store.Load(warnings).Characters);
+        Assert.Null(legacy.IncludeInTotals);
+
+        var snapshot = new GilBalanceSnapshot([
+            legacy,
+            new(2, 0, "Two", "Cerberus", 200, Now, false) { IncludeInTotals = true },
+            new(3, 10, "Three", "Cerberus", 300, Now, false) { IncludeInTotals = false },
+        ], []);
+        Assert.True(store.Save(snapshot, warnings));
+        Assert.Equal(snapshot.Characters, store.Load(warnings).Characters);
+        Assert.Empty(warnings);
+    }
+
+    [Fact]
     public void ReadLockPreservesTheExistingFileUntilReload()
     {
         using var directory = new TempDirectory();

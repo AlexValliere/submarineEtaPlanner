@@ -7,7 +7,7 @@
   "ApplicableVersion": "any",
   "RepoUrl": "https://github.com/AlexValliere/submarineEtaPlanner",
   "IconUrl": "https://alexvalliere.github.io/submarineEtaPlanner/images/icon.png",
-  "Changelog": "Version 1.2.17 strengthens checks for forecasts, saved settings, fleet filters and income history. The fuel dialog rechecks that the selected character is offline before removing a stored count. Release checks now verify the packaged route data and installer files.",
+  "Changelog": "Version 1.2.18 lets you choose which character wallets count in Income → Balances. Check Include under Unassigned wallets to count a character without an FC in your overall balance. Uncheck any wallet to exclude it while keeping its recorded gil.",
   "Tags": [
     "Submarine",
     "ETA",

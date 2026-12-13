@@ -192,6 +192,65 @@ public sealed class BalanceObservationCoordinatorTests
     }
 
     [Fact]
+    public void LiveWalletChoiceSavesImmediatelyAndSurvivesPollingLogoutAndFcChanges()
+    {
+        var reader = new FakeReader { Current = Read(1, 0, 100) };
+        var store = new FakeStore();
+        using var coordinator = new BalanceObservationCoordinator(reader, store, []);
+        coordinator.Tick(Now);
+        var original = Assert.Single(coordinator.Snapshot.Characters);
+
+        Assert.True(coordinator.SetWalletIncluded(1, true));
+        Assert.False(coordinator.SetWalletIncluded(1, true));
+        Assert.Equal(2, store.SaveCount);
+        Assert.Null(original.IncludeInTotals);
+        Assert.Equal(original with { IncludeInTotals = true }, Assert.Single(store.Saved!.Characters));
+
+        reader.Current = Read(1, 0, 200);
+        coordinator.Tick(Now.AddSeconds(1));
+        reader.Current = null;
+        coordinator.Tick(Now.AddSeconds(2));
+        var offline = Assert.Single(coordinator.Snapshot.Characters);
+        Assert.True(offline.IncludeInTotals);
+        Assert.False(offline.IsLive);
+        Assert.Equal(200, offline.Gil);
+
+        reader.Current = Read(1, 10, 300);
+        coordinator.Tick(Now.AddSeconds(3));
+        var joined = Assert.Single(store.Saved.Characters);
+        Assert.True(joined.IncludeInTotals);
+        Assert.Equal(10UL, joined.FreeCompanyId);
+        Assert.Equal(300, joined.Gil);
+    }
+
+    [Fact]
+    public void OfflineExclusionRetriesWithoutChangingOtherWalletsOrChest()
+    {
+        var store = new FakeStore
+        {
+            Loaded = new([Read(1, 10, 100).Character, Read(2, 10, 200).Character], [new(10, 500, Now)]),
+            SaveSucceeds = false,
+        };
+        var reader = new FakeReader();
+        using var coordinator = new BalanceObservationCoordinator(reader, store, []);
+        var previous = coordinator.Snapshot;
+
+        Assert.True(coordinator.SetWalletIncluded(1, false));
+        Assert.Equal(previous.Characters[0] with { IncludeInTotals = false }, coordinator.Snapshot.Characters[0]);
+        var retry = Assert.IsType<DateTimeOffset>(coordinator.StorageStatus.RetryAtUtc);
+
+        store.SaveSucceeds = true;
+        reader.Current = Read(1, 10, 250);
+        coordinator.Tick(retry);
+        Assert.Equal(2, store.SaveCount);
+        Assert.False(store.Saved!.Characters[0].IncludeInTotals);
+        Assert.Equal(250, store.Saved.Characters[0].Gil);
+        Assert.Equal(previous.Characters[1], store.Saved.Characters[1]);
+        Assert.Equal(previous.Chests, store.Saved.Chests);
+        Assert.Null(coordinator.StorageStatus.RetryAtUtc);
+    }
+
+    [Fact]
     public void ForgettingAWalletRemovesItAndSavesImmediately()
     {
         var reader = new FakeReader { Current = Read(1, 10, 100, new(10, 500, Now)) };
@@ -244,6 +303,7 @@ public sealed class BalanceObservationCoordinatorTests
         coordinator.Tick(Now);
         reader.Current = null;
         coordinator.Tick(Now.AddMinutes(1));
+        Assert.False(coordinator.SetWalletIncluded(1, false));
         Assert.False(coordinator.ForgetCharacter(1));
         Assert.Null(coordinator.StorageStatus.RetryAtUtc);
         coordinator.Dispose();
@@ -251,7 +311,7 @@ public sealed class BalanceObservationCoordinatorTests
     }
 
     [Fact]
-    public void ForgettingAnUnknownWalletChangesNothing()
+    public void EditingAnUnknownWalletChangesNothing()
     {
         var reader = new FakeReader { Current = Read(1, 10, 100) };
         var store = new FakeStore();
@@ -259,6 +319,8 @@ public sealed class BalanceObservationCoordinatorTests
         coordinator.Tick(Now);
         var saves = store.SaveCount;
 
+        Assert.False(coordinator.SetWalletIncluded(0, true));
+        Assert.False(coordinator.SetWalletIncluded(99, true));
         Assert.False(coordinator.ForgetCharacter(0));
         Assert.False(coordinator.ForgetCharacter(99));
 
@@ -275,6 +337,7 @@ public sealed class BalanceObservationCoordinatorTests
         coordinator.Tick(Now);
         reader.Current = Read(2, 10, 200);
         coordinator.Tick(Now.AddSeconds(1));
+        Assert.True(coordinator.SetWalletIncluded(1, false));
         Assert.True(coordinator.ForgetCharacter(1));
         var saves = store.SaveCount;
 
@@ -282,7 +345,8 @@ public sealed class BalanceObservationCoordinatorTests
         coordinator.Tick(Now.AddSeconds(2));
 
         Assert.Equal(saves + 1, store.SaveCount);
-        Assert.Contains(store.Saved!.Characters, character => character.CharacterId == 1 && character.Gil == 300);
+        Assert.Contains(store.Saved!.Characters, character => character.CharacterId == 1 &&
+            character.Gil == 300 && character.IncludeInTotals is null);
     }
 
     [Fact]
