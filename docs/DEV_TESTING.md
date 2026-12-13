@@ -47,7 +47,8 @@ The dev build includes the following changes on top of P1. Use `/setadev` for th
 
 | Area | What to check in the dev window |
 | --- | --- |
-| Operations → Agenda | Look for **Ready now** and the upcoming window. Expand a submarine to see its current and next routes. Change the window, time format and search. Confirm simultaneous arrivals stay separate and an arrival moves to the top group when due. Try compact rows and 150% scaling. |
+| Operations → Agenda | Check **Ready now** and the upcoming window. Expand a submarine to see its current and next routes. Change the window, time format and search. Confirm simultaneous arrivals stay separate and an arrival moves to the top group when due. **Soon** marks returns within one hour. |
+| Agenda layout | At 100% and 150% scaling, compare single-digit and double-digit minutes in both row densities. Collapsed rows should have equal heights. Scroll a long list and check the headings stay aligned. A narrower window stacks fields consistently. Only opening a row should add space for route details. |
 | Operations → Shopping list | Pick 1, 3, 6 or 12 months. Compare the total with the same period in each included FC's fuel details. Check that changing the search or role filter updates the scope and that hidden FCs stay out. Each FC keeps its own reserve and surplus. |
 | Check stock | If a departure happened after the last offline count, open **Check stock** and **Update stock**. Confirm the FC name and world. Use **Enter manual count** to preview a correction, then discard it or save a verified count. A fresh observation or a saved manual count should clear the warning. |
 | Mixed assignments | In FC Setup, try Farming or Paused below the target rank. Current voyages should stay visible in Operations. In a mixed fleet, Leveling should show the assignment and exclude that submarine from target estimates. |

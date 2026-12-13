@@ -16,14 +16,34 @@ internal readonly record struct ReturnSlotLayout(int Columns, int Rows, float Wi
     }
 }
 
-internal readonly record struct AgendaRowLayout(float TimeWidth, float IdentityWidth, bool Stacked)
+/// <summary>One grid per viewport. Text length never changes an individual return's hit area.</summary>
+internal readonly record struct AgendaRowLayout(float Gutter, float Width, int Lines, float Height)
 {
-    public static AgendaRowLayout Measure(float width, float longestTime, float gap, float scale)
+    public static AgendaRowLayout Measure(float width, float lineHeight, float paddingY, float scale)
     {
-        var remaining = width - longestTime - gap;
-        return remaining >= 200f * scale
-            ? new(longestTime, remaining, false)
-            : new(Math.Max(1f, width), Math.Max(1f, width), true);
+        var gutter = lineHeight + 4f * scale;
+        var content = Math.Max(1f, width - gutter);
+        var logicalWidth = content / Math.Max(scale, lineHeight / 18f);
+        var lines = logicalWidth >= 700f ? 1 : logicalWidth >= 405f ? 2 : 3;
+        var height = lines * lineHeight + (lines - 1) * 2f * scale + paddingY;
+        return new(gutter, content, lines, MathF.Ceiling(height));
+    }
+
+    // Field pairs are time left/local time, FC/world and submarine/role. At medium
+    // widths stack each pair. The smallest windows get one pair per line.
+    public (float Offset, float Width, int Line) Cell(int field)
+    {
+        ReadOnlySpan<float> edges = Lines switch
+        {
+            1 => [0, .18f, .38f, .49f, .65f, .855f, 1],
+            2 => [0, .35f, .64f, 1],
+            _ => [0, .48f, 1],
+        };
+        var column = Lines switch { 1 => field, 2 => field / 2, _ => field % 2 };
+        var line = Lines switch { 1 => 0, 2 => field % 2, _ => field / 2 };
+        var start = MathF.Floor(Width * edges[column]);
+        var end = MathF.Floor(Width * edges[column + 1]);
+        return (Gutter + start, end - start, line);
     }
 }
 
@@ -66,13 +86,13 @@ internal readonly record struct OperationsReturn(
             returns.Where(item => !item.Submarine.IsReturnDue).ToArray());
     }
 
-    public string AgendaTimeLabel(OperationsTimeMode mode, DateTimeOffset now, TimeZoneInfo zone)
+    public (string Primary, string Secondary) AgendaTimes(OperationsTimeMode mode, DateTimeOffset now, TimeZoneInfo zone)
     {
-        if (ReturnAtUtc is not { } at) return StateLabel;
-        if (Submarine.IsReturnDue) return $"{StateLabel} · {TimeZoneInfo.ConvertTime(at, zone):d MMM HH:mm}";
-        var left = TimeLeftLabel(now);
-        var local = LocalReturnLabel(now, zone);
-        return mode == OperationsTimeMode.LocalReturn ? $"Soon · {local} · {left}" : $"Soon · {left} · {local}";
+        var left = IsWithin(now, TimeSpan.FromHours(1)) ? $"Soon · {TimeLeftLabel(now)}" : TimeLeftLabel(now);
+        var local = Submarine.IsReturnDue && ReturnAtUtc is { } at
+            ? TimeZoneInfo.ConvertTime(at, zone).ToString("d MMM HH:mm", CultureInfo.InvariantCulture)
+            : LocalReturnLabel(now, zone);
+        return mode == OperationsTimeMode.LocalReturn ? (local, left) : (left, local);
     }
 
     public string TimeLeftLabel(DateTimeOffset now)

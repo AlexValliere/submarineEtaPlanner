@@ -93,18 +93,20 @@ public sealed partial class PlannerWindow
             }
             return;
         }
+        using var rowSpacing = PlannerTheme.OperationsRows(
+            this.operationsLayout != OperationsLayout.Shopping && this.configuration.Settings.CompactOperationsRows);
+        if (this.operationsLayout == OperationsLayout.Agenda)
+        {
+            DrawReturnAgenda(filtered, fuel, now, returnWindow);
+            return;
+        }
         // Keep the search and counters available while scrolling. Let the whole page
         // scroll instead when notices or a large UI scale leave too little room.
         var separateList = ImGui.GetContentRegionAvail().Y - ImGui.GetScrollY() >= 5 * ImGui.GetFrameHeightWithSpacing();
         if (!separateList || ImGui.BeginChild($"operation-list-{this.operationsLayout}", new Vector2(-1, -1), false))
         {
             if (this.operationsLayout == OperationsLayout.Shopping) DrawFuelShoppingList(filtered, fuel, now);
-            else
-            {
-                using var rowSpacing = PlannerTheme.OperationsRows(this.configuration.Settings.CompactOperationsRows);
-                if (this.operationsLayout == OperationsLayout.Agenda) DrawReturnAgenda(filtered, fuel, now, returnWindow);
-                else DrawOperationsFleetList(filtered, fuel, now, returnWindow);
-            }
+            else DrawOperationsFleetList(filtered, fuel, now, returnWindow);
         }
         if (separateList) ImGui.EndChild();
     }
@@ -145,69 +147,6 @@ public sealed partial class PlannerWindow
         DrawCompactFcHeaderLegend(layout, ["FC tag", "World", "Role", "Ranks", ReturnColumnTitle, "Fuel"]);
         foreach (var fc in fleets)
             DrawOperationsFleetGroup(fc, fuel[fc.State.FcIdKey], now, returnWindow, headers[fc.State.FcIdKey], layout);
-    }
-
-    private void DrawReturnAgenda(IReadOnlyList<FcOperationalProjection> fleets,
-        IReadOnlyDictionary<string, FleetFuelPresentation> fuel, DateTimeOffset now, TimeSpan returnWindow)
-    {
-        var (ready, upcoming) = OperationsReturn.Agenda(fleets, now, returnWindow);
-        DrawGroup("Ready now", ready, PlannerUi.Amber, "No returns to collect or check.");
-        ImGui.Spacing();
-        DrawGroup($"Next {returnWindow.TotalHours:0}h", upcoming, PlannerUi.Cyan, "No upcoming returns in this window.");
-
-        void DrawGroup(string heading, OperationsReturn[] arrivals, Vector4 color, string empty)
-        {
-            using (this.typography.Heading()) PlannerUi.WrappedText($"{heading} · {arrivals.Length}", color);
-            ImGui.Separator();
-            if (arrivals.Length == 0)
-            {
-                PlannerUi.WrappedText(empty, PlannerUi.Muted);
-                return;
-            }
-
-            var times = arrivals.Select(row => row.AgendaTimeLabel(this.configuration.OperationsTimeMode,
-                now, TimeZoneInfo.Local)).ToArray();
-            var lineHeight = ImGui.GetTextLineHeight();
-            var indent = lineHeight + ImGui.GetStyle().ItemInnerSpacing.X;
-            var gap = ImGui.GetStyle().ItemSpacing.X;
-            var layout = AgendaRowLayout.Measure(ImGui.GetContentRegionAvail().X - indent,
-                times.Max(time => ImGui.CalcTextSize(time).X), gap, ImGuiHelpers.GlobalScale);
-            for (var index = 0; index < arrivals.Length; index++)
-            {
-                var arrival = arrivals[index];
-                var sub = arrival.Submarine;
-                var key = $"agenda:{arrival.Fleet.FcIdKey}:{sub.SubmarineId}";
-                var identity = $"{arrival.Fleet.DisplayName} · {sub.Name} · {sub.AssignmentLabel}" +
-                    (sub.State == OperationalState.Syncing ? " · Syncing" : "");
-                var timeHeight = ImGui.CalcTextSize(times[index], false, layout.TimeWidth).Y;
-                var nameHeight = ImGui.CalcTextSize(identity, false, layout.IdentityWidth).Y;
-                var height = layout.Stacked ? timeHeight + nameHeight : Math.Max(timeHeight, nameHeight);
-                var start = ImGui.GetCursorScreenPos();
-                if (ImGui.Selectable($"##{key}", false, ImGuiSelectableFlags.None, new Vector2(0, height)))
-                {
-                    if (!this.expandedSubmarines.Add(key)) this.expandedSubmarines.Remove(key);
-                }
-                var expanded = this.expandedSubmarines.Contains(key);
-                if (ImGui.IsItemHovered())
-                    PlannerUi.Tooltip($"{arrival.ReturnAtUtc?.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}\n" +
-                        (expanded ? "Hide routes" : "Show current and next routes"));
-
-                var after = ImGui.GetCursorScreenPos();
-                PlannerUi.DrawDisclosureArrow(start, lineHeight, expanded);
-                ImGui.SetCursorScreenPos(start + new Vector2(indent, 0));
-                PlannerUi.WrappedText(times[index], color);
-                ImGui.SetCursorScreenPos(start + (layout.Stacked
-                    ? new Vector2(indent, timeHeight)
-                    : new Vector2(indent + layout.TimeWidth + gap, 0)));
-                PlannerUi.WrappedText(identity);
-                ImGui.SetCursorScreenPos(after);
-                if (!expanded) continue;
-                ImGui.Indent(indent);
-                DrawOperationsRouteDetails(arrival, fuel[arrival.Fleet.FcIdKey]);
-                ImGui.Unindent(indent);
-                ImGui.Separator();
-            }
-        }
     }
 
     private void DrawOperationsRouteDetails(OperationsReturn arrival, FleetFuelPresentation fuel)

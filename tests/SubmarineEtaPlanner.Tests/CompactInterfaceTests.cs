@@ -422,17 +422,19 @@ public sealed class CompactInterfaceTests
         Assert.Empty(upcoming.Ready);
         Assert.Equal([("01", 1L), ("01", 2L), ("02", 1L)],
             upcoming.Upcoming.Select(row => (row.Fleet.FcIdKey, row.Submarine.SubmarineId)));
-        Assert.Equal("Soon · <1m · Today 12:00",
-            upcoming.Upcoming[0].AgendaTimeLabel(OperationsTimeMode.TimeLeft, before, TimeZoneInfo.Utc));
-        Assert.Equal("Soon · Today 12:00 · <1m",
-            upcoming.Upcoming[0].AgendaTimeLabel(OperationsTimeMode.LocalReturn, before, TimeZoneInfo.Utc));
+        Assert.Equal(("Soon · <1m", "Today 12:00"),
+            upcoming.Upcoming[0].AgendaTimes(OperationsTimeMode.TimeLeft, before, TimeZoneInfo.Utc));
+        Assert.Equal(("Today 12:00", "Soon · <1m"),
+            upcoming.Upcoming[0].AgendaTimes(OperationsTimeMode.LocalReturn, before, TimeZoneInfo.Utc));
 
         var ready = OperationsReturn.Agenda(Project(Now), Now, ReturnWindow);
         Assert.Empty(ready.Upcoming);
         Assert.Equal(upcoming.Upcoming.Select(row => (row.Fleet.FcIdKey, row.Submarine.SubmarineId)),
             ready.Ready.Select(row => (row.Fleet.FcIdKey, row.Submarine.SubmarineId)));
         Assert.Equal(EffectiveSubmarineRole.Paused, ready.Ready[1].Submarine.EffectiveRole);
-        Assert.StartsWith("Check workshop", ready.Ready[2].AgendaTimeLabel(OperationsTimeMode.TimeLeft, Now, TimeZoneInfo.Utc));
+        Assert.Equal("Ready", ready.Ready[0].AgendaTimes(OperationsTimeMode.TimeLeft, Now, TimeZoneInfo.Utc).Primary);
+        Assert.Equal("Check workshop", ready.Ready[2].AgendaTimes(OperationsTimeMode.TimeLeft, Now, TimeZoneInfo.Utc).Primary);
+        Assert.Equal("Check workshop", ready.Ready[2].AgendaTimes(OperationsTimeMode.LocalReturn, Now, TimeZoneInfo.Utc).Secondary);
     }
 
     [Fact]
@@ -450,16 +452,52 @@ public sealed class CompactInterfaceTests
     }
 
     [Theory]
-    [InlineData(1f)]
-    [InlineData(1.5f)]
-    public void AgendaWrapsIdentityBelowTimeInNarrowWindows(float scale)
+    [InlineData(1530, 1.5f, 1)]
+    [InlineData(1270, 1f, 1)]
+    [InlineData(780, 1f, 1)]
+    [InlineData(780, 1.5f, 2)]
+    [InlineData(530, 1f, 2)]
+    [InlineData(340, 1f, 3)]
+    [InlineData(340, 1.5f, 3)]
+    public void AgendaKeepsEveryFieldInTheSameGridForBothDensities(float width, float scale, int lines)
     {
-        var narrow = AgendaRowLayout.Measure(360 * scale, 240 * scale, 12 * scale, scale);
-        Assert.True(narrow.Stacked);
-        Assert.Equal(360 * scale, narrow.IdentityWidth);
-        var wide = AgendaRowLayout.Measure(600 * scale, 240 * scale, 12 * scale, scale);
-        Assert.False(wide.Stacked);
-        Assert.Equal(600 * scale, wide.TimeWidth + wide.IdentityWidth + 12 * scale);
+        var lineHeight = 17.5f * scale;
+        var compact = AgendaRowLayout.Measure(width, lineHeight, 2f * scale, scale);
+        var regular = AgendaRowLayout.Measure(width, lineHeight, 4f * scale, scale);
+        Assert.Equal(lines, compact.Lines);
+        Assert.True(compact.Height >= lines * lineHeight);
+        Assert.True(regular.Height > compact.Height);
+        var cells = Enumerable.Range(0, 6).Select(compact.Cell).ToArray();
+        Assert.Equal(cells, Enumerable.Range(0, 6).Select(regular.Cell).ToArray());
+        for (var line = 0; line < lines; line++)
+        {
+            var row = cells.Where(cell => cell.Line == line).ToArray();
+            Assert.Equal(6 / lines, row.Length);
+            var x = compact.Gutter;
+            foreach (var cell in row)
+            {
+                Assert.Equal(x, cell.Offset);
+                Assert.True(cell.Width > 0);
+                x += cell.Width;
+            }
+            Assert.InRange(x, width - 1f, width);
+        }
+    }
+
+    [Fact]
+    public void AgendaSeparatesBothClocksAndOnlyMarksReturnsWithinOneHourAsSoon()
+    {
+        var now = new DateTimeOffset(2026, 12, 13, 13, 35, 0, TimeSpan.Zero);
+        var sub = Sub(1, OperationalState.Underway);
+        var fc = Fleet([sub], [now.AddHours(1)]).State;
+        (string, string) Times(int minutes) => new OperationsReturn(fc, sub, now.AddMinutes(minutes))
+            .AgendaTimes(OperationsTimeMode.TimeLeft, now, TimeZoneInfo.Utc);
+        Assert.Equal(("Soon · 1h 0m", "Today 14:35"), Times(60));
+        Assert.Equal(("1h 1m", "Today 14:36"), Times(61));
+        Assert.Equal(("14h 56m", "Tomorrow 04:31"), Times(14 * 60 + 56));
+        Assert.Equal(("14h 58m", "Tomorrow 04:33"), Times(14 * 60 + 58));
+        Assert.Equal(("15h 2m", "Tomorrow 04:37"), Times(15 * 60 + 2));
+        Assert.Equal(("15h 4m", "Tomorrow 04:39"), Times(15 * 60 + 4));
     }
 
     [Fact]
