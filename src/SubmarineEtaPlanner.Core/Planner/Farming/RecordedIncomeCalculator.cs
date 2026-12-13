@@ -22,7 +22,7 @@ public static class RecordedVoyageMetricsCalculator
 public static class IncomeMetricsCalculator
 {
     public static IncomeFcMetrics Calculate(FcState fc, DateTimeOffset now, TimeSpan? period)
-        => CalculateCore(fc, now, period, catalog: null, operationalCatalog: null);
+        => CalculateCore(fc, now, period, catalog: null, operationalCatalog: null, out _);
 
     public static IncomeFcMetrics Calculate(
         FcState fc,
@@ -31,7 +31,7 @@ public static class IncomeMetricsCalculator
         ISubmarineCatalog catalog)
     {
         ArgumentNullException.ThrowIfNull(catalog);
-        return CalculateCore(fc, now, period, catalog, catalog as IRouteOperationalCatalog);
+        return CalculateCore(fc, now, period, catalog, catalog as IRouteOperationalCatalog, out _);
     }
 
     public static IncomeFcMetrics Calculate(
@@ -43,29 +43,49 @@ public static class IncomeMetricsCalculator
     {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(operationalCatalog);
-        return CalculateCore(fc, now, period, catalog, operationalCatalog);
+        return CalculateCore(fc, now, period, catalog, operationalCatalog, out _);
     }
+
+    // History displays salvage and current builds. Only the full calculator needs per-route fuel data.
+    internal static IncomeFcMetrics CalculateForHistory(
+        FcState fc, DateTimeOffset now, TimeSpan? period, ISubmarineCatalog catalog, out DateTimeOffset? nextReturn)
+        => CalculateCore(fc, now, period, catalog, null, out nextReturn, includeResources: false);
 
     private static IncomeFcMetrics CalculateCore(
         FcState fc,
         DateTimeOffset now,
         TimeSpan? period,
         ISubmarineCatalog? catalog,
-        IRouteOperationalCatalog? operationalCatalog)
+        IRouteOperationalCatalog? operationalCatalog,
+        out DateTimeOffset? nextReturn,
+        bool includeResources = true)
     {
         var windowStart = period is null ? (DateTimeOffset?)null : now - period.Value;
+        DateTimeOffset? nextSalvage = null;
         var submarines = fc.Submarines.Select(submarine =>
         {
             var currentBuild = catalog is null
                 ? CurrentBuildPresentation.NotResolved
                 : CurrentBuildPresentation.Create(catalog.ResolveBuild(submarine.BuildParts, submarine.Rank));
-            var voyages = submarine.Salvage.Voyages
-                .Where(voyage => voyage.Items.Count > 0 &&
-                                 voyage.ReturnAtUtc <= now &&
-                                 (windowStart is null || voyage.ReturnAtUtc >= windowStart))
-                .OrderBy(voyage => voyage.ReturnAtUtc)
-                .ToArray();
-            var recordedVoyages = submarine.VoyageHistory
+            DateTimeOffset? first = null, last = null;
+            long gil = 0;
+            var count = 0;
+            foreach (var voyage in submarine.Salvage.Voyages)
+            {
+                if (voyage.Items.Count == 0) continue;
+                var returned = voyage.ReturnAtUtc;
+                if (returned > now)
+                {
+                    if (nextSalvage is null || returned < nextSalvage) nextSalvage = returned;
+                    continue;
+                }
+                if (returned < windowStart) continue;
+                if (first is null || returned < first) first = returned;
+                if (last is null || returned > last) last = returned;
+                gil = checked(gil + voyage.GrossNpcGil);
+                count++;
+            }
+            RecordedVoyageMetrics[] recordedVoyages = !includeResources ? [] : submarine.VoyageHistory
                 .Where(observation => observation.ReturnAtUtc <= now &&
                                       (windowStart is null || observation.ReturnAtUtc >= windowStart))
                 .OrderBy(observation => observation.ReturnAtUtc)
@@ -78,17 +98,14 @@ public static class IncomeMetricsCalculator
                     : RecordedVoyageMetricsCalculator.Calculate(observation, operationalCatalog))
                 .ToArray();
             var recordedResources = AggregateRecordedResources(recordedVoyages);
-            var first = voyages.FirstOrDefault()?.ReturnAtUtc;
-            var last = voyages.LastOrDefault()?.ReturnAtUtc;
             var coveredDays = CalculateAveragingDays(first, now, windowStart);
-            var gil = voyages.Sum(voyage => voyage.GrossNpcGil);
             var recordedAverageGilPerDay = coveredDays <= 0 ? 0 : gil / coveredDays;
             return new IncomeSubmarineMetrics(
                 submarine.SubmarineId,
                 submarine.Name,
                 gil,
-                voyages.Length,
-                voyages.Length == 0 ? 0 : gil / (double)voyages.Length,
+                count,
+                count == 0 ? 0 : gil / (double)count,
                 coveredDays,
                 recordedAverageGilPerDay,
                 first,
@@ -105,6 +122,7 @@ public static class IncomeMetricsCalculator
                 GrossGilByRouteSignature = recordedResources.GrossGilByRouteSignature,
             };
         }).ToArray();
+        nextReturn = nextSalvage;
         var fcFirst = submarines.Where(item => item.FirstReturnAtUtc is not null).Select(item => item.FirstReturnAtUtc).Min();
         var fcLast = submarines.Where(item => item.LastReturnAtUtc is not null).Select(item => item.LastReturnAtUtc).Max();
         var fcCoveredDays = CalculateAveragingDays(fcFirst, now, windowStart);
@@ -137,6 +155,8 @@ public static class IncomeMetricsCalculator
         IEnumerable<RecordedVoyageMetrics> voyages)
     {
         var recordedVoyages = voyages.ToArray();
+        if (recordedVoyages.Length == 0)
+            return RecordedResourceAggregate.Empty;
         var knownFuelVoyages = recordedVoyages
             .Where(voyage => voyage.FuelKnown && voyage.CeruleumTanks is not null)
             .ToArray();
@@ -165,7 +185,7 @@ public static class IncomeMetricsCalculator
             grossGilByRouteSignature);
     }
 
-    private static double CalculateAveragingDays(
+    internal static double CalculateAveragingDays(
         DateTimeOffset? firstReturnAtUtc,
         DateTimeOffset now,
         DateTimeOffset? windowStart)
@@ -208,5 +228,9 @@ public static class IncomeMetricsCalculator
         int TotalRecordedTanks,
         double? AverageTanksPerVoyage,
         double? GrossGilPerTank,
-        IReadOnlyDictionary<SectorSetSignature, long> GrossGilByRouteSignature);
+        IReadOnlyDictionary<SectorSetSignature, long> GrossGilByRouteSignature)
+    {
+        public static readonly RecordedResourceAggregate Empty = new(
+            0, 0, 0, null, null, System.Collections.ObjectModel.ReadOnlyDictionary<SectorSetSignature, long>.Empty);
+    }
 }

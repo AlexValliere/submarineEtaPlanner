@@ -8,6 +8,8 @@ namespace SubmarineEtaPlanner.Ui;
 
 public sealed partial class PlannerWindow
 {
+    private readonly IncomeHistoryCache incomeHistoryCache = new();
+
     private void DrawIncomePage()
     {
         var currentSnapshot = EnsureFleetSnapshot();
@@ -73,9 +75,7 @@ public sealed partial class PlannerWindow
         var projections = filteredProjections.ToDictionary(item => item.State.FcIdKey);
         var includedFcIds = projections.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var metrics = IncomeMetricsOrdering.Order(
-            currentSnapshot.FreeCompanies
-            .Where(fc => includedFcIds.Contains(fc.FcIdKey))
-            .Select(fc => IncomeMetricsCalculator.Calculate(fc, now, period, this.catalog)),
+            this.incomeHistoryCache.Get(currentSnapshot.FreeCompanies, includedFcIds, period, now, this.catalog),
             this.configuration.IncomeSort,
             metric => this.configuration.GetFcPreferences(metric.FcIdKey).Favorite);
 

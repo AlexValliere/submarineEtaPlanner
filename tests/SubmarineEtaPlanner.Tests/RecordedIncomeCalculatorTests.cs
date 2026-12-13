@@ -1,4 +1,5 @@
 using SubmarineEtaPlanner.Planner;
+using SubmarineEtaPlanner.SubmarineTrackerCompat;
 using Xunit;
 
 namespace SubmarineEtaPlanner.Tests;
@@ -6,6 +7,99 @@ namespace SubmarineEtaPlanner.Tests;
 public sealed class RecordedIncomeCalculatorTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.UnixEpoch.AddDays(1_000);
+
+    [Fact]
+    public void HistoryReusesTotalsWhileUpdatingAveragesAndBuildsWithoutRouteBreakdowns()
+    {
+        var catalog = new CompatSubmarineCatalog();
+        var cache = new IncomeHistoryCache();
+        var sub = CreateSubmarine(1, "Established", (1, 200), (2, 400), (10, 0)) with
+        {
+            BuildParts = new SubmarineBuildParts(3, 4, 1, 2),
+            VoyageHistory = [new VoyageObservation("01", null, 1, Now.AddDays(-1), [1], 100, 1, 2, 3, [])],
+        };
+        FcState[] snapshot = [CreateFc(1, sub, CreateSubmarine(2, "New", (0, 300)), CreateSubmarine(3, "Empty"))];
+        var scope = new HashSet<string> { "01" };
+        var original = Assert.Single(cache.Get(snapshot, scope, null, Now, catalog));
+        var later = Now.AddDays(1.5);
+        var current = Assert.Single(cache.Get(snapshot, scope, null, later, catalog));
+        var full = IncomeMetricsCalculator.Calculate(snapshot[0], later, null, catalog);
+
+        Assert.Equal(1, cache.BuildCount);
+        Assert.Equal(2, original.CoveredDays);
+        Assert.Equal(3.5, current.CoveredDays);
+        Assert.Equal(900 / 3.5, current.RecordedAverageGilPerDay);
+        Assert.Equal(IncomeMetricsCalculator.Summarize([full], later, null),
+            IncomeMetricsCalculator.Summarize([current], later, null));
+        Assert.True(current.Submarines[0].CurrentBuild.IsAvailable);
+        Assert.Single(full.Submarines[0].RecordedVoyages);
+        Assert.Empty(current.Submarines[0].RecordedVoyages);
+        Assert.Empty(current.GrossGilByRouteSignature);
+        foreach (var (expected, actual) in full.Submarines.Zip(current.Submarines))
+        {
+            Assert.Equal(expected.CurrentBuild, actual.CurrentBuild);
+            Assert.Equal(expected.FirstReturnAtUtc, actual.FirstReturnAtUtc);
+            Assert.Equal(expected.LastReturnAtUtc, actual.LastReturnAtUtc);
+            Assert.Equal(expected.CoveredDays, actual.CoveredDays);
+            Assert.Equal(expected.RecordedAverageGilPerDay, actual.RecordedAverageGilPerDay);
+        }
+    }
+
+    [Theory]
+    [InlineData(7)]
+    [InlineData(30)]
+    [InlineData(90)]
+    [InlineData(365)]
+    public void HistoryExpiresOnlyAfterInclusiveBoundaryAndIncludesNewSalvageAtReturn(int days)
+    {
+        var cache = new IncomeHistoryCache();
+        var catalog = new CompatSubmarineCatalog();
+        var period = TimeSpan.FromDays(days);
+        FcState[] snapshot =
+        [
+            CreateFc(1, CreateSubmarine(1, "Future", (-2, 40), (-1, 20))),
+            CreateFc(2, CreateSubmarine(2, "Old", (days, 10))),
+        ];
+        var scope = new HashSet<string> { "01", "02" };
+        long Gross(DateTimeOffset now) => cache.Get(snapshot, scope, period, now, catalog).Sum(fc => fc.GrossGil);
+
+        Assert.Equal(10, Gross(Now.AddTicks(-1)));
+        Assert.Equal(10, Gross(Now));
+        Assert.Equal(1, cache.BuildCount);
+        Assert.Equal(0, Gross(Now.AddTicks(1)));
+        Assert.Equal(0, Gross(Now.AddDays(1).AddTicks(-1)));
+        Assert.Equal(2, cache.BuildCount);
+        Assert.Equal(20, Gross(Now.AddDays(1)));
+        Assert.Equal(3, cache.BuildCount);
+        Assert.Equal(0, Gross(Now.AddDays(1).AddTicks(-1)));
+        Assert.Equal(4, cache.BuildCount);
+    }
+
+    [Fact]
+    public void HistoryTracksScopePeriodSnapshotCatalogAndFutureLifetimeReturns()
+    {
+        var cache = new IncomeHistoryCache();
+        var catalog = new CompatSubmarineCatalog();
+        FcState[] snapshot =
+        [
+            CreateFc(1, CreateSubmarine(1, "A", (1, 10), (15, 20), (-1, 40))),
+            CreateFc(2, CreateSubmarine(2, "B", (1, 5))),
+        ];
+        var scope = new HashSet<string> { "01", "02" };
+        var week = TimeSpan.FromDays(7);
+        Assert.Equal(15, cache.Get(snapshot, scope, week, Now, catalog).Sum(fc => fc.GrossGil));
+        scope.Remove("02");
+        Assert.Equal(10, Assert.Single(cache.Get(snapshot, scope, week, Now, catalog)).GrossGil);
+        Assert.Equal(30, Assert.Single(cache.Get(snapshot, scope, null, Now, catalog)).GrossGil);
+        Assert.Equal(70, Assert.Single(cache.Get(snapshot, scope, null, Now.AddDays(1), catalog)).GrossGil);
+        Assert.Equal(4, cache.BuildCount);
+        FcState[] refreshed = [CreateFc(1, CreateSubmarine(1, "A", (1, 99)))];
+        Assert.Equal(99, Assert.Single(cache.Get(refreshed, scope, null, Now.AddDays(1), catalog)).GrossGil);
+        cache.Get(refreshed, scope, null, Now.AddDays(1), new CompatSubmarineCatalog());
+        Assert.Equal(6, cache.BuildCount);
+        scope.Clear();
+        Assert.Empty(cache.Get(refreshed, scope, null, Now.AddDays(1), catalog));
+    }
 
     public static IEnumerable<object?[]> NewFarmingCases()
     {

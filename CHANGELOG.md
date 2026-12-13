@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.9
+
+- Income History reuses recorded salvage totals between returns. Changes to the selected period, visible fleets or tracker data refresh the totals, as do returns entering or leaving the period.
+- The History view skips unused fuel and route breakdowns. Daily averages continue to follow elapsed time.
+
 ## 1.2.8
 
 - Recommended and Custom each use their own voyage duration cap, including for FC strategy overrides.
