@@ -274,6 +274,53 @@ public sealed class FleetReworkTests
     }
 
     [Fact]
+    public void RowsAndFleetSummaryNeverApplyTheOldDateToANewTarget()
+    {
+        var now = DateTimeOffset.UnixEpoch.AddDays(1);
+        var fc = CreateFc(80, DateTimeOffset.MinValue, [], currentKnown: true);
+        var projection = FleetPresentationBuilder.Create(fc, CreateResult(fc, 90, now),
+            EtaSettings.CreateDefault() with { TargetRank = 100 }, new StubCatalog(), now);
+        Assert.Null(projection.Result);
+        Assert.Null(projection.CompletionP50AtUtc);
+        Assert.Null(Assert.Single(projection.Submarines).TargetEtaAtUtc);
+        Assert.Contains("Target R100", OperationsCompletionPresentation.Create(projection).Label);
+        Assert.Contains("unavailable", OperationsCompletionPresentation.Create(projection).Label);
+    }
+
+    [Fact]
+    public void IdlePausedSubmarineHasNoNextActionOrLevelingDate()
+    {
+        var now = DateTimeOffset.UnixEpoch.AddDays(1);
+        var fc = CreateFc(50, DateTimeOffset.MinValue, [], currentKnown: true);
+        var projection = FleetPresentationBuilder.Create(fc, CreateResult(fc, 90, now),
+            EtaSettings.CreateDefault(), new StubCatalog(), now,
+            new Dictionary<long, SubmarineAssignment> { [1] = SubmarineAssignment.Paused });
+        var header = OperationsFcHeaderPresentation.Create(projection, false, now);
+        Assert.Equal(0, projection.ImmediateActionCount);
+        Assert.Null(Assert.Single(projection.Submarines).NextActionAtUtc);
+        Assert.Null(Assert.Single(projection.Submarines).TargetEtaAtUtc);
+        Assert.Equal(0, Assert.Single(projection.Submarines).VoyagesRemaining);
+        Assert.False(header.HasImmediateActions);
+        Assert.Null(projection.CompletionP50AtUtc);
+        Assert.Contains("No leveling voyages scheduled", OperationsCompletionPresentation.Create(projection).Label);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(1)]
+    public void PausedVoyageStillAppearsInReturnAndCollectionCounters(int hours)
+    {
+        var now = DateTimeOffset.UnixEpoch.AddDays(1);
+        var fc = CreateFc(50, now.AddHours(hours), [1], currentKnown: true);
+        var projection = FleetPresentationBuilder.Create(fc, null, EtaSettings.CreateDefault(),
+            new StubCatalog(), now, new Dictionary<long, SubmarineAssignment> { [1] = SubmarineAssignment.Paused });
+        var sub = Assert.Single(projection.Submarines);
+        Assert.Equal(hours < 0, sub.NeedsImmediateAction);
+        Assert.True(OperationsAttentionSummary.MatchesSubmarine(sub, fc, hours < 0
+            ? OperationsAttentionFilter.Collect : OperationsAttentionFilter.ReturningSoon, now, TimeSpan.FromHours(4)));
+    }
+
+    [Fact]
     public void OperationsHeaderShowsImmediateActionsAndFarmReadyEta()
     {
         var now = DateTimeOffset.UnixEpoch.AddDays(10);

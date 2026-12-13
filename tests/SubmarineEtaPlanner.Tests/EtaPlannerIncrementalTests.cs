@@ -21,6 +21,8 @@ public sealed class EtaPlannerIncrementalTests
 
         Assert.False(filtered.IsComplete);
         Assert.Equal("02", Convert.ToHexString(Assert.Single(filtered.Results).FcId));
+        Assert.Equal(FcCalculationStatus.Partial, Progress(filtered, "01").Status);
+        Assert.Equal(FcCalculationStatus.Complete, Progress(filtered, "02").Status);
         Assert.Equal(2, filtered.FreeCompanies.Count);
         Assert.Same(initial, ForecastSnapshotPolicy.ForSettings(initial,
             PlannerCalculationRequest.FromGlobalSettings(settings), 149));
@@ -85,6 +87,36 @@ public sealed class EtaPlannerIncrementalTests
         var newer = service.Calculate(Settings(), now.AddMinutes(2));
         Assert.Same(newer.Results[0], Assert.Single(ForecastSnapshotPolicy.Merge(
             newer, initial, TimeoutResultBehavior.KeepLastComplete).Results));
+    }
+
+    [Fact]
+    public void TimedOutRefreshLabelsTheOriginalForecastAndKeepsItsTimestamp()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var reader = new MutableStateReader([CreateFc(1, 80, now.AddDays(1))]);
+        var simulator = new RecordingSimulator();
+        var service = new EtaPlannerService(reader, simulator);
+        var initial = service.Calculate(Settings(), now);
+        simulator.ReturnPartial = true;
+        simulator.TimedOut = true;
+        var timeout = service.Calculate(Settings(), now.AddHours(1));
+        var kept = ForecastSnapshotPolicy.Merge(timeout, initial, TimeoutResultBehavior.KeepLastComplete);
+        var progress = Assert.Single(kept.FcProgress);
+        var result = Assert.Single(kept.Results);
+        var notice = ForecastNotice.Create(progress, result, readFailed: false);
+
+        Assert.Equal(FcCalculationStatus.TimedOut, progress.Status);
+        Assert.Same(initial.Results[0], result);
+        Assert.NotNull(notice);
+        Assert.Equal("Timed out", notice.Label);
+        Assert.Contains("last complete forecast", notice.Detail);
+        Assert.Contains(now.LocalDateTime.ToString("g"), notice.Detail);
+        var partial = ForecastSnapshotPolicy.Merge(timeout, initial, TimeoutResultBehavior.ShowPartial);
+        var partialNotice = ForecastNotice.Create(progress, partial.Results[0], readFailed: false);
+        Assert.NotNull(partialNotice);
+        Assert.DoesNotContain("last complete forecast", partialNotice.Detail);
+        Assert.Null(ForecastNotice.Create(initial.FcProgress[0], result, readFailed: false));
+        Assert.Equal("Previous", ForecastNotice.Create(initial.FcProgress[0], result, readFailed: true)?.Label);
     }
 
     [Fact]
@@ -532,6 +564,7 @@ public sealed class EtaPlannerIncrementalTests
         public List<IReadOnlySet<long>> Scopes { get; } = [];
 
         public bool ReturnPartial { get; set; }
+        public bool TimedOut { get; set; }
 
         public EtaResult Simulate(
             FcState fc,
@@ -569,7 +602,10 @@ public sealed class EtaPlannerIncrementalTests
                 [],
                 [],
                 ReturnPartial ? CalculationStatus.Partial : CalculationStatus.Complete,
-                ReturnPartial ? "Fixture partial result." : null);
+                ReturnPartial ? "Fixture partial result." : null)
+            {
+                TimedOut = TimedOut,
+            };
         }
 
         public EtaResult Simulate(

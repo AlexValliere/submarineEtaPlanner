@@ -219,7 +219,8 @@ public sealed partial class PlannerWindow
         DrawOperationsHeaderCell(origin, layout, layout.Attention, presentation.Attention,
             legend ? PlannerUi.Muted : presentation.HasImmediateActions ? PlannerUi.Amber : PlannerUi.Cyan);
         DrawOperationsHeaderCell(origin, layout, layout.FarmReady, presentation.FarmReady,
-            legend ? PlannerUi.Muted : presentation.IsFarming ? PlannerUi.Green : PlannerUi.Cyan);
+            legend ? PlannerUi.Muted : presentation.Notice is not null ? PlannerUi.Amber :
+            presentation.IsFarming ? PlannerUi.Green : PlannerUi.Cyan);
         DrawOperationsHeaderCell(origin, layout, layout.Ranks, presentation.Ranks, normal);
     }
 
@@ -265,6 +266,8 @@ public sealed partial class PlannerWindow
         ImGui.TextColored(PlannerUi.Teal, $"{projection.State.FreeCompanyTag} — {projection.State.World}");
         ImGui.TextUnformatted($"{context.Presentation.Mode} · Target R{projection.EffectiveTargetRank}");
         ImGui.TextUnformatted($"{context.Presentation.Attention} · Farm ready: {context.Presentation.FarmReady}");
+        if (context.Presentation.Notice is { } notice)
+            PlannerUi.WrappedText(notice.Detail, PlannerUi.Amber);
         ImGui.Separator();
         foreach (var submarine in projection.Submarines)
         {

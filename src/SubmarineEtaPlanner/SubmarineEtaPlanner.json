@@ -7,7 +7,7 @@
   "ApplicableVersion": "any",
   "RepoUrl": "https://github.com/AlexValliere/submarineEtaPlanner",
   "IconUrl": "https://alexvalliere.github.io/submarineEtaPlanner/images/icon.png",
-  "Changelog": "Version 1.2.9 reduces the work needed to display Income History while keeping rolling totals and daily averages current.",
+  "Changelog": "Version 1.2.10 labels retained forecasts with their calculation time, explains unsuccessful route searches, and excludes idle paused submarines from action counts. This update also corrects ETAs, voyage caps, EXP and voyage counts, protects saved fuel and fleet data, and reduces work in Income History.",
   "Tags": [
     "Submarine",
     "ETA",

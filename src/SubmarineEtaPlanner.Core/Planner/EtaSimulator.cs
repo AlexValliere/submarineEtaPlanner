@@ -353,7 +353,10 @@ public sealed class EtaSimulator(
                     cancellationToken);
                 if (route.Route.Count == 0 || route.Exp == 0)
                 {
-                    var warning = $"No valid route found for {mutable.Source.Name}; ETA is incomplete.";
+                    var limit = settings.GetEffectiveDurationLimitHours();
+                    var warning = limit > 0
+                        ? $"No valid route found for {mutable.Source.Name} within the {limit}-hour limit. Check the duration cap in Routes, the build and unlocked sectors."
+                        : $"No valid route found for {mutable.Source.Name}. Check the build and unlocked sectors.";
                     warnings.Add(warning);
                     perSubWarnings[submarineId].Add(warning);
                     perSubIncompleteReasons.TryAdd(submarineId, warning);

@@ -7,23 +7,28 @@ internal static class ForecastSnapshotPolicy
     internal static EtaPlannerSnapshot ForSettings(
         EtaPlannerSnapshot snapshot, PlannerCalculationRequest request, int maximumRank)
     {
-        var compatible = new List<EtaResult>();
+        var invalidated = new HashSet<string>();
         foreach (var result in snapshot.Results)
         {
             var id = Convert.ToHexString(result.FcId);
-            if (!snapshot.FcCalculationSettingsFingerprints.TryGetValue(id, out var fingerprint))
-                continue;
             var overrides = request.FreeCompanyOverrides.GetValueOrDefault(id) ?? new FcSimulationOverride();
             var settings = EffectiveEtaSettingsResolver.Resolve(request.GlobalSettings, overrides, maximumRank);
-            if (fingerprint == CalculationSettingsFingerprint.Create(settings, overrides.SubmarineAssignments))
-                compatible.Add(result);
+            if (!snapshot.FcCalculationSettingsFingerprints.TryGetValue(id, out var fingerprint) ||
+                fingerprint != CalculationSettingsFingerprint.Create(settings, overrides.SubmarineAssignments))
+                invalidated.Add(id);
         }
 
-        return compatible.Count == snapshot.Results.Count ? snapshot : snapshot with
+        if (invalidated.Count == 0) return snapshot;
+
+        const string message = "Settings changed. Refresh to calculate updated estimates.";
+        return snapshot with
         {
-            Results = compatible.ToArray(),
+            Results = snapshot.Results.Where(result => !invalidated.Contains(Convert.ToHexString(result.FcId))).ToArray(),
+            FcProgress = snapshot.FcProgress.Select(fc => invalidated.Contains(fc.FcIdKey)
+                ? new FcCalculationProgress(fc.FcIdKey, fc.FcDisplayName, FcCalculationStatus.Partial, Message: message)
+                : fc).ToArray(),
             Status = CalculationStatus.Partial,
-            IncompleteReason = "Settings changed. Refresh to calculate updated estimates.",
+            IncompleteReason = message,
         };
     }
 

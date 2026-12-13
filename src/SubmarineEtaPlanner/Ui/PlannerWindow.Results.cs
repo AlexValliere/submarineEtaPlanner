@@ -128,14 +128,18 @@ public sealed partial class PlannerWindow
 
         if (sub.VoyagePreview.Count == 0)
         {
+            if (!sub.IsComplete) return;
+            var awaitingCollection = sub.CurrentRoute.Count > 0 && sub.CurrentReturnAtUtc is not null;
             PlannerUi.Callout(
                 "no-future-voyages",
                 FontAwesomeIcon.CheckCircle,
-                sub.IncludedInLevelingTarget ? "No leveling voyages remain" : "No leveling voyages scheduled",
+                sub.IncludedInLevelingTarget ? "No further dispatches planned" : "No leveling voyages scheduled",
                 sub.IncludedInLevelingTarget
-                    ? "This submarine is already at the target rank, or the current forecast has no reliable future route sequence."
+                    ? awaitingCollection
+                        ? "The current voyage is expected to reach the target when collected."
+                        : "This submarine has reached the target rank."
                     : "This submarine is not included in the leveling target. Its current voyage remains visible because it may affect shared unlocks.",
-                sub.IsComplete ? PlannerUi.Green : PlannerUi.Muted);
+                sub.IncludedInLevelingTarget ? PlannerUi.Green : PlannerUi.Muted);
             return;
         }
 

@@ -485,7 +485,10 @@ public sealed partial class PlannerWindow : Window
             latest = update;
 
         if (latest is not null && this.refreshTask is not null && this.refreshCancellation?.IsCancellationRequested != true)
+        {
+            this.lastError = string.Empty;
             this.snapshot = MergeProgressSnapshot(latest);
+        }
     }
 
     private EtaPlannerSnapshot MergeProgressSnapshot(EtaPlannerSnapshot progress)

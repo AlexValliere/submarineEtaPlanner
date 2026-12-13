@@ -561,6 +561,8 @@ public sealed class EtaSimulatorTests
         Assert.False(result.IsComplete);
         Assert.Equal(0, result.ProbabilitySampleCount);
         Assert.Contains("No valid route found", result.IncompleteReason);
+        Assert.Contains("24-hour limit", result.IncompleteReason);
+        Assert.Equal(result.IncompleteReason, Assert.Single(projection.Submarines).ProjectionUnavailableReason);
         Assert.Null(result.CompletionForecast);
         Assert.Null(Assert.Single(result.PerSubResults).EtaForecast);
         Assert.Null(projection.CompletionP10AtUtc);

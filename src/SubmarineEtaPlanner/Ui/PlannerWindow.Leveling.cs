@@ -82,6 +82,8 @@ public sealed partial class PlannerWindow
             return;
 
         DrawFcShortcuts(projection.State.FcIdKey);
+        if (projection.Notice is { } notice)
+            PlannerUi.WrappedText(notice.Detail, PlannerUi.Amber);
         var overrides = this.configuration.GetFcPreferences(projection.State.FcIdKey);
         PlannerUi.WrappedText($"Effective target R{projection.EffectiveTargetRank} · Strategy: {(overrides.StrategyOverride is { } strategy ? FcStrategyLabels[(int)strategy] : EtaModelLabels[(int)this.configuration.Settings.EtaModel])}", PlannerUi.Muted);
         var completion = OperationsCompletionPresentation.Create(projection);
@@ -90,7 +92,10 @@ public sealed partial class PlannerWindow
             .Where(submarine => submarine.TargetEtaAtUtc is not null)
             .OrderByDescending(submarine => submarine.TargetEtaAtUtc)
             .FirstOrDefault();
-        var levelingDetails = $"{completion.Label} · {voyages} voyage{(voyages == 1 ? string.Empty : "s")} remaining" +
+        var showCount = projection.Result is { IsComplete: true } result &&
+            !result.PerSubResults.Any(sub => sub.IncludedInLevelingTarget && sub.CurrentVoyageUnknown);
+        var levelingDetails = completion.Label +
+                              (showCount ? $" · {voyages} voyage{(voyages == 1 ? string.Empty : "s")} remaining" : "") +
                               (bottleneck is null ? string.Empty : $" · Bottleneck: {bottleneck.Name}");
         PlannerUi.WrappedText(levelingDetails, PlannerUi.Muted);
         PlannerUi.Tooltip(completion.Tooltip);

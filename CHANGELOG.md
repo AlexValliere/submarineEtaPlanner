@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.10
+
+- Operations and Leveling identify earlier forecasts kept after a timeout and show when they were calculated. Retry progress replaces the previous error while the planner reads data.
+- A failed route search identifies the affected submarine and any active duration cap. Incomplete forecasts no longer look like finished voyages.
+- Idle paused submarines no longer count as immediate actions. Active trips still count toward returns and collections. Submarines excluded from leveling no longer show an estimated leveling range.
+
 ## 1.2.9
 
 - Income History reuses recorded salvage totals between returns. Changes to the selected period, visible fleets or tracker data refresh the totals, as do returns entering or leaving the period.
