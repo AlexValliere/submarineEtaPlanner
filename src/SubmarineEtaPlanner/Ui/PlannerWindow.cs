@@ -442,11 +442,20 @@ public sealed partial class PlannerWindow : Window
             var result = task.GetAwaiter().GetResult();
             // A settings change can supersede a task after its last cancellation check.
             this.refreshCancellation?.Token.ThrowIfCancellationRequested();
-            this.lastError = string.Empty;
-            this.snapshot = MergeProgressSnapshot(result);
-            this.snapshotDataFingerprint = this.refreshDataFingerprint;
-            this.trackerDataChanged = false;
-            this.nextTrackerDataCheckAtUtc = DateTimeOffset.MinValue;
+            if (result.Status == CalculationStatus.Failed)
+            {
+                this.snapshot = result;
+                this.lastError = result.IncompleteReason ?? "Could not read fleet data.";
+                Plugin.Log.Warning("{TrackerReadFailure}", this.lastError);
+            }
+            else
+            {
+                this.lastError = string.Empty;
+                this.snapshot = MergeProgressSnapshot(result);
+                this.snapshotDataFingerprint = this.refreshDataFingerprint;
+                this.trackerDataChanged = false;
+                this.nextTrackerDataCheckAtUtc = DateTimeOffset.MinValue;
+            }
         }
         catch (OperationCanceledException)
         {

@@ -54,9 +54,24 @@ public sealed class EtaPlannerService(
         var warnings = new List<string>();
         if (dataDiagnostics is not null)
             warnings.AddRange(dataDiagnostics.GetPlannerDataWarnings());
-        var trackedFcStates = stateReader.Read(settings, warnings, request.HiddenFreeCompanyIds)
-            .Select(EnsureFingerprint)
-            .ToArray();
+        IReadOnlyList<FcState> tracked;
+        try
+        {
+            tracked = stateReader.Read(settings, warnings, request.HiddenFreeCompanyIds);
+        }
+        catch (IOException ex)
+        {
+            // Never publish an empty progress update or advance the last successful read time.
+            if (previousSnapshot is null)
+                return new EtaPlannerSnapshot(now, [], [], [ex.Message], CalculationStatus.Failed, ex.Message);
+            return ForecastSnapshotPolicy.ForSettings(previousSnapshot, request, maximumRank) with
+            {
+                Status = CalculationStatus.Failed,
+                IncompleteReason = ex.Message,
+                IsRunning = false,
+            };
+        }
+        var trackedFcStates = tracked.Select(EnsureFingerprint).ToArray();
         var fcStates = trackedFcStates
             .Where(fc => !request.HiddenFreeCompanyIds.Contains(fc.FcIdKey))
             .ToArray();

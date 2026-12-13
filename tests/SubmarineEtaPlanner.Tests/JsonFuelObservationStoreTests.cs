@@ -73,6 +73,45 @@ public sealed class JsonFuelObservationStoreTests
     }
 
     [Fact]
+    public void LockedFileOnLoadCannotBeOverwrittenWithPartialDataAfterUnlock()
+    {
+        using var directory = new TemporaryDirectory();
+        var store = CreateStore(directory.FilePath);
+        var warnings = new List<string>();
+        Assert.True(store.Save([Observation(1, 10, 100, Utc(1)), Observation(2, 20, 200, Utc(1))], warnings));
+        var original = File.ReadAllText(directory.FilePath);
+
+        using (File.Open(directory.FilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            Assert.Empty(store.Load(warnings));
+
+        Assert.False(store.Save([Observation(1, 10, 97, Utc(2))], warnings));
+        Assert.False(store.Save([Observation(1, 10, 96, Utc(3))], warnings));
+        Assert.Contains("could not be read", Assert.Single(warnings));
+        Assert.Equal(original, File.ReadAllText(directory.FilePath));
+        Assert.Single(Directory.GetFiles(directory.Path));
+
+        var reloaded = store.Load(warnings);
+        Assert.Equal([1UL, 2UL], reloaded.Select(item => item.CharacterId));
+        Assert.True(store.Save(reloaded, warnings));
+    }
+
+    [Fact]
+    public void NullEntryDoesNotPreventLoadingOtherCharacters()
+    {
+        using var directory = new TemporaryDirectory();
+        var stored = new StoredFuelObservationFile
+        {
+            Characters = [null!, StoredObservation(1, 10, 100, Utc(1))],
+        };
+        File.WriteAllText(directory.FilePath, JsonSerializer.Serialize(stored));
+
+        var observation = Assert.Single(CreateStore(directory.FilePath).Load([]));
+
+        Assert.Equal(1UL, observation.CharacterId);
+        Assert.Equal(100, observation.CeruleumTanks);
+    }
+
+    [Fact]
     public void DuplicateCharacterIdsNormalizeToNewestObservation()
     {
         using var directory = new TemporaryDirectory();
@@ -114,6 +153,24 @@ public sealed class JsonFuelObservationStoreTests
         Assert.False(File.Exists(directory.FilePath));
         var corruptPath = Path.Combine(directory.Path, "workshop-fuel-observations.corrupt-20260809-142530.json");
         Assert.Equal("{ definitely not json", File.ReadAllText(corruptPath));
+    }
+
+    [Fact]
+    public void FailedCorruptFileRenameBlocksFutureWrites()
+    {
+        using var directory = new TemporaryDirectory();
+        const string original = "{ incomplete";
+        File.WriteAllText(directory.FilePath, original);
+        // A directory at the backup path makes the rename fail on every platform.
+        Directory.CreateDirectory(Path.Combine(directory.Path, "workshop-fuel-observations.corrupt-20260809-141000.json"));
+        var store = CreateStore(directory.FilePath);
+        var warnings = new List<string>();
+
+        Assert.Empty(store.Load(warnings));
+        Assert.False(store.Save([Observation(1, 2, 3, Utc(1))], warnings));
+
+        Assert.Contains("could not be renamed", Assert.Single(warnings));
+        Assert.Equal(original, File.ReadAllText(directory.FilePath));
     }
 
     [Fact]
@@ -170,10 +227,11 @@ public sealed class JsonFuelObservationStoreTests
             () => Utc(5),
             new FailingAtomicFileWriter());
 
-        failingStore.Save([Observation(1, 2, 999, Utc(2))], warnings);
+        Assert.False(failingStore.Save([Observation(1, 2, 999, Utc(2))], warnings));
+        Assert.False(failingStore.Save([Observation(1, 2, 999, Utc(3))], warnings));
 
         Assert.Equal(original, File.ReadAllText(directory.FilePath));
-        Assert.Contains(warnings, warning => warning.Contains("previous file was preserved", StringComparison.Ordinal));
+        Assert.Contains("previous file was preserved", Assert.Single(warnings));
     }
 
     private static JsonFuelObservationStore CreateStore(string filePath) =>

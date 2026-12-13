@@ -1,6 +1,6 @@
 # Submarine ETA Planner user guide
 
-Detailed behavior, forecasting assumptions, and data handling for version 1.2.6. For installation and first steps, see the [README](../README.md).
+Detailed behavior, forecasting assumptions, and data handling for version 1.2.7. For installation and first steps, see the [README](../README.md).
 
 ## Defaults and saved settings
 
@@ -37,6 +37,8 @@ Income also shows one collapsible chart below the summary cards. It follows the 
 FC visibility, favorites, and display preferences are labeled **Saved automatically**. Hidden FCs remain in FC Setup’s visibility list and selector, but are excluded from every other fleet page, total, chart, warning, and forecast. **Show all** restores every tracked FC, including when all are hidden. Other edits use **Save changes** and **Discard changes**. **Use global target and strategy** changes only those two FC overrides. Global **Reset defaults** remains a staged, confirmed preview.
 
 ## Progressive calculations
+
+If the tracker database is missing or unreadable, the planner shows the last loaded fleets with their observation time. Check **Settings → Data Source** and select **Retry refresh** once the database is available. A successful read of an empty database clears the old fleet list.
 
 Forecasts run one visible FC at a time so a difficult fleet cannot consume the entire refresh deadline. Forecast-backed views list all visible tracked FCs immediately, mark each one as queued or calculating, and publish completed results without waiting for the remaining FCs. FCs already at the target rank are handled first, followed by leveling FCs closest to the target.
 
@@ -109,6 +111,8 @@ If a character stays unassigned despite being in a tracked FC, run `/seta balanc
 FC matching does not require the game's FC name to be loaded. If a wallet was previously left unassigned for that reason, its association updates automatically when the character is on its home world with an FC tag and a valid FC ID. No balance reset is needed.
 
 ## Farming cycles and fuel runway
+
+If the planner cannot read the saved fuel file, it leaves the file untouched and suspends fuel saves until the plugin reloads. If a write fails after a successful load, the planner retries after 30 seconds and again on unload if needed.
 
 Submarines assigned the Farming role use their pinned farming route or their current ordered SubmarineTracker route for recurring-cycle projections. The planner validates the effective route, build, sectors, fuel cost, and duration before forecasting departures. Current voyages are treated as already paid; future sends are grouped around their configured collection delays.
 

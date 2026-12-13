@@ -7,7 +7,7 @@
   "ApplicableVersion": "any",
   "RepoUrl": "https://github.com/AlexValliere/submarineEtaPlanner",
   "IconUrl": "https://alexvalliere.github.io/submarineEtaPlanner/images/icon.png",
-  "Changelog": "Version 1.2.6 keeps forecasts tied to the fleet and settings that produced them and hides completion dates when no simulation reached the target.",
+  "Changelog": "Version 1.2.7 protects saved fuel observations and keeps the last loaded fleets visible if the tracker database cannot be read.",
   "Tags": [
     "Submarine",
     "ETA",

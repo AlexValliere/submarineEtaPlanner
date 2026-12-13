@@ -20,7 +20,7 @@ internal sealed class JsonFuelObservationStore : IFuelObservationStore
     private readonly string filePath;
     private readonly Func<DateTimeOffset> utcNow;
     private readonly IAtomicFileWriter atomicFileWriter;
-    private int? unsupportedLoadedVersion;
+    private string? blockedSaveWarning;
 
     public JsonFuelObservationStore(string filePath)
         : this(filePath, () => DateTimeOffset.UtcNow, new AtomicFileWriter())
@@ -41,10 +41,7 @@ internal sealed class JsonFuelObservationStore : IFuelObservationStore
     public IReadOnlyList<CharacterFuelObservation> Load(ICollection<string> warnings)
     {
         ArgumentNullException.ThrowIfNull(warnings);
-        this.unsupportedLoadedVersion = null;
-
-        if (!File.Exists(this.filePath))
-            return [];
+        this.blockedSaveWarning = null;
 
         try
         {
@@ -56,46 +53,48 @@ internal sealed class JsonFuelObservationStore : IFuelObservationStore
             var stored = JsonSerializer.Deserialize<StoredFuelObservationFile>(stream, SerializerOptions)
                 ?? throw new JsonException("The observation file did not contain a JSON object.");
 
-            if (stored.Version > CurrentVersion)
-            {
-                this.unsupportedLoadedVersion = stored.Version;
-                warnings.Add(
-                    $"Workshop fuel observations use unsupported future version {stored.Version}; " +
-                    "the file was left unchanged.");
-                return [];
-            }
-
             if (stored.Version != CurrentVersion)
             {
-                this.unsupportedLoadedVersion = stored.Version;
-                warnings.Add(
-                    $"Workshop fuel observations use unsupported version {stored.Version}; " +
-                    "the file was left unchanged.");
+                var versionKind = stored.Version > CurrentVersion ? "future version" : "version";
+                Warn(warnings, $"Workshop fuel observations use unsupported {versionKind} {stored.Version}; the file was left unchanged.");
+                this.blockedSaveWarning =
+                    $"Workshop fuel observations were not saved because the existing file uses unsupported version {stored.Version}.";
                 return [];
             }
 
-            return Normalize(stored.Characters ?? []).ToArray();
+            return Normalize((stored.Characters ?? []).Where(item => item is not null)).ToArray();
         }
-        catch (Exception ex) when (ex is JsonException or NotSupportedException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return [];
+        }
+        catch (JsonException)
         {
             PreserveCorruptFile(warnings);
-            warnings.Add(LoadFailureWarning);
+            if (this.blockedSaveWarning is null)
+                Warn(warnings, LoadFailureWarning);
+            return [];
+        }
+        catch (Exception ex) when (ex is NotSupportedException or IOException or UnauthorizedAccessException)
+        {
+            // A temporary read failure must not let a partial snapshot replace the original file.
+            this.blockedSaveWarning = "Saved workshop fuel observations could not be read. Saving is disabled until the file is reloaded.";
+            Warn(warnings, this.blockedSaveWarning);
             return [];
         }
     }
 
-    public void Save(
+    public bool Save(
         IReadOnlyList<CharacterFuelObservation> observations,
         ICollection<string> warnings)
     {
         ArgumentNullException.ThrowIfNull(observations);
         ArgumentNullException.ThrowIfNull(warnings);
 
-        if (this.unsupportedLoadedVersion is { } unsupportedVersion)
+        if (this.blockedSaveWarning is { } reason)
         {
-            warnings.Add(
-                $"Workshop fuel observations were not saved because the existing file uses unsupported version {unsupportedVersion}.");
-            return;
+            Warn(warnings, reason);
+            return false;
         }
 
         var stored = new StoredFuelObservationFile
@@ -119,11 +118,19 @@ internal sealed class JsonFuelObservationStore : IFuelObservationStore
             this.atomicFileWriter.Write(
                 this.filePath,
                 stream => JsonSerializer.Serialize(stream, stored, SerializerOptions));
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
         {
-            warnings.Add(SaveFailureWarning);
+            Warn(warnings, SaveFailureWarning);
+            return false;
         }
+    }
+
+    private static void Warn(ICollection<string> warnings, string message)
+    {
+        if (!warnings.Contains(message))
+            warnings.Add(message);
     }
 
     private static IEnumerable<CharacterFuelObservation> Normalize(
@@ -178,7 +185,8 @@ internal sealed class JsonFuelObservationStore : IFuelObservationStore
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            warnings.Add("The corrupt workshop fuel observation file could not be renamed, but it was not overwritten.");
+            this.blockedSaveWarning = "The corrupt workshop fuel observation file could not be renamed and will not be overwritten.";
+            Warn(warnings, this.blockedSaveWarning);
         }
     }
 }

@@ -20,7 +20,23 @@ public sealed partial class PlannerWindow
                 this.openSubmarineTrackerInstaller(dependency.IsInstalled);
             return this.snapshot;
         }
-        if (!string.IsNullOrWhiteSpace(this.lastError))
+        if (this.snapshot is { Status: CalculationStatus.Failed } failed)
+        {
+            var retained = failed.FreeCompanies.Count > 0;
+            var message = retained
+                ? $"Showing fleet data from {failed.GeneratedAtUtc.LocalDateTime:g}. "
+                : string.Empty;
+            PlannerUi.Callout("fleet-read-error", FontAwesomeIcon.ExclamationTriangle, "Fleet refresh failed",
+                $"{message}{this.lastError} Check the database location and refresh to retry.", PlannerUi.Amber);
+            if (this.refreshTask is null)
+            {
+                if (ImGui.Button("Retry refresh")) QueueRefresh();
+                PlannerUi.SameLineIfFits("Open data source settings");
+            }
+            DrawDataSourceShortcut();
+            if (!retained) return null;
+        }
+        else if (!string.IsNullOrWhiteSpace(this.lastError))
             PlannerUi.Callout("fleet-error", FontAwesomeIcon.ExclamationTriangle, "Calculation notice", this.lastError, PlannerUi.Amber);
         if (this.snapshot is null && this.refreshTask is null && string.IsNullOrWhiteSpace(this.lastError))
             StartRefresh();
@@ -36,6 +52,7 @@ public sealed partial class PlannerWindow
 
     private void DrawFleetNotices(EtaPlannerSnapshot currentSnapshot)
     {
+        if (currentSnapshot.Status == CalculationStatus.Failed) return;
         // While automatic updates run, the header status reports pending tracker data; a callout
         // here would push the page down for a few seconds after every SubmarineTracker save.
         if (this.trackerDataChanged && this.refreshTask is not { IsCompleted: false } && !AutomaticRefreshEnabled)
@@ -110,16 +127,20 @@ public sealed partial class PlannerWindow
             "No submarines tracked yet",
             "SubmarineTracker has not recorded any free company submarines. Once it does, they appear here automatically while this window is open.",
             PlannerUi.Muted);
-        // With no FCs, snapshot warnings (such as a missing database) are the only explanation available.
         foreach (var warning in currentSnapshot.Warnings.Distinct())
             PlannerUi.WrappedText(warning, PlannerUi.Amber);
         PlannerUi.WrappedText("If SubmarineTracker already lists your submarines, check the database location in Settings.", PlannerUi.Muted);
+        DrawDataSourceShortcut();
+        return true;
+    }
+
+    private void DrawDataSourceShortcut()
+    {
         if (ImGui.Button("Open data source settings"))
         {
             this.settingsSection = SettingsSection.DataSource;
             OpenSettings();
         }
-        return true;
     }
 
     private void DrawSearch(string hint)

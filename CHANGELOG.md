@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.7
+
+- Fuel records survive temporary read failures. Failed writes are retried without discarding pending changes.
+- A missing or unreadable tracker database now shows a refresh error and a retry action. Only a successful empty read clears a previously loaded fleet list.
+
 ## 1.2.6
 
 - A failed simulation no longer turns its stop time into a readiness date. You can still see useful voyage previews and completed submarine estimates.
