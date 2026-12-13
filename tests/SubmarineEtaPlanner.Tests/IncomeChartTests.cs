@@ -182,21 +182,42 @@ public sealed class IncomeChartTests
     [Fact]
     public void MixedFleetRetainsAllSubmarineHistoryForEitherRoleAndScopeOverridesMembership()
     {
+        var catalog = new CompatSubmarineCatalog();
+        var settings = EtaSettings.CreateDefault() with { TargetRank = 100 };
         var mixed = Fc(1, (1, Now, 100), (2, Now, 200), (3, Now, 300));
-        var other = Fc(2, (1, Now, 9_000));
-        var projection = new FcOperationalProjection(mixed, null, 90, FleetMode.Farming, [], null, null, null)
-        { RoleSummary = new(1, 1, 1) }; // Farming, leveling, and paused companions.
-        FcState[] source = [mixed, other];
-        foreach (var mode in new[] { FleetMode.Farming, FleetMode.Leveling })
+        var leveling = Fc(2, (1, Now, 9_000));
+        var farming = Fc(3, (1, Now, 700));
+        FcState[] source = [mixed, leveling, farming];
+        FcOperationalProjection[] projections =
+        [
+            FleetPresentationBuilder.Create(mixed, null, settings, catalog, Now,
+                new Dictionary<long, SubmarineAssignment> { [1] = SubmarineAssignment.Farming, [3] = SubmarineAssignment.Paused }),
+            FleetPresentationBuilder.Create(leveling, null, settings, catalog, Now),
+            FleetPresentationBuilder.Create(farming, null, settings, catalog, Now,
+                new Dictionary<long, SubmarineAssignment> { [1] = SubmarineAssignment.Farming }),
+        ];
+        var history = new IncomeHistoryCache();
+        var charts = new IncomeChartCache();
+        var period = TimeSpan.FromDays(30);
+
+        void Check(IncomeView view, string? scope, string[] expectedIds, long expectedGil, int expectedReturns)
         {
-            Assert.True(FleetPresentationFiltering.Includes(projection, mode));
-            var chart = new IncomeChartCache().Get(true, source, [mixed.FcIdKey], TimeSpan.FromDays(30), Now, TimeZoneInfo.Utc)!;
-            Assert.Equal(600, chart.GrossGil);
-            Assert.Equal(3, chart.Buckets.Sum(bucket => bucket.RecordedReturns));
-            Assert.Equal(1, chart.FcCount);
+            var (fleets, ids) = FleetPresentationFiltering.ForIncomeHistory(projections, view, scope);
+            Assert.Equal(expectedIds, fleets.Keys.Order());
+            Assert.Equal(expectedIds, ids.Order());
+            var rows = history.Get(source, ids, period, Now, catalog);
+            Assert.Equal(expectedIds, rows.Select(row => row.FcIdKey).Order());
+            Assert.Equal(expectedGil, rows.Sum(row => row.GrossGil));
+            var chart = charts.Get(true, source, ids, period, Now, TimeZoneInfo.Utc)!;
+            Assert.Equal(expectedGil, chart.GrossGil);
+            Assert.Equal(expectedReturns, chart.Buckets.Sum(bucket => bucket.RecordedReturns));
+            Assert.Equal(expectedIds.Length, chart.FcCount);
         }
-        var scoped = new IncomeChartCache().Get(true, source, [other.FcIdKey], TimeSpan.FromDays(30), Now, TimeZoneInfo.Utc)!;
-        Assert.Equal(9_000, scoped.GrossGil);
+
+        Check(IncomeView.Farming, null, ["01", "03"], 1_300, 4);
+        Check(IncomeView.Leveling, null, ["01", "02"], 9_600, 4);
+        Check(IncomeView.AllFleets, null, ["01", "02", "03"], 10_300, 5);
+        Check(IncomeView.Farming, leveling.FcIdKey, ["02"], 9_000, 1);
     }
 
     [Fact]

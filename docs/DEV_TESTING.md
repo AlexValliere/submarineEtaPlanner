@@ -2,6 +2,16 @@
 
 The installed **Submarine ETA Planner** keeps its `/seta` command. The local **Submarine ETA Planner (Dev)** opens with `/setadev`. Both read SubmarineTracker data without writing to it. Each has its own window, preferences, fuel observations and gil observations.
 
+## Run the headless popup test
+
+On Windows with the Dalamud development files installed, run the same suite as CI.
+
+```powershell
+dotnet test tests/SubmarineEtaPlanner.Tests/SubmarineEtaPlanner.Tests.csproj -c Release -p:EnableImGuiTests=true
+```
+
+The test uses `DALAMUD_HOME` or the default `%APPDATA%\XIVLauncher\addon\Hooks\dev` folder. It sends mouse input to a private ImGui context using synthetic observations and plain buttons in place of the icon font. It never opens the game or touches saved records. Omit the property to run the portable suite without Dalamud.
+
 ## Rebuild a registered plugin
 
 From the repository root, run this after changing the code.
@@ -53,7 +63,7 @@ The dev build includes the following changes on top of P1. Use `/setadev` for th
 | Check stock | If a departure happened after the last offline count, open **Check stock** and **Update stock**. Confirm the FC name and world. Use **Enter manual count** to preview a correction, then discard it or save a verified count. A fresh observation or a saved manual count should clear the warning. |
 | Mixed assignments | In FC Setup, try Farming or Paused below the target rank. Current voyages should stay visible in Operations. In a mixed fleet, Leveling should show the assignment and exclude that submarine from target estimates. |
 | Collection delay | Under **Assignment / delay**, uncheck **Use global** for a farmer and change the minutes. Check the fuel preview. Discard should restore the saved delay. Save should survive a reload and affect the farming fuel and projected income calculations. |
-| Fuel confirmation | For an offline character in Automatic or Observed character mode, open **Forget stored observation** and choose **Cancel**. The count should remain. The confirmation path is tested with disposable observations. |
+| Fuel confirmation | In both Automatic and Observed character mode, open **Forget stored observation** for an offline character. The modal should take focus above the stock card and stay open without a click. Check that the name matches the chosen character. Choose **Cancel** and reopen the modal. The count should remain and the card should regain focus on close. Automated tests use disposable observations for confirmation. |
 | Local storage | If a save fails, fuel or balance records should show a retry time. If the file cannot be safely loaded, the notice should explain that a reload is needed. The automated tests use temporary files to exercise both cases. |
 | History refresh | During a long refresh, cancel and retry. Compare recorded returns and gil totals across equal periods. A fresh read should pick up newly recorded loot even if the fleet forecast is unchanged. |
 

@@ -77,9 +77,9 @@ public sealed class VoyageObservationBuilderTests
     [Fact]
     public void MultipleSectorsBecomeOneVoyageAndDuplicateSectorsAreRemoved()
     {
-        var observations = Build(
-            Row(sectorId: 8),
+        var observations = ReadOrdered(
             Row(sectorId: 3),
+            Row(sectorId: 8),
             Row(sectorId: 8));
 
         var observation = Assert.Single(observations);
@@ -89,7 +89,7 @@ public sealed class VoyageObservationBuilderTests
     [Fact]
     public void PrimaryAndAdditionalQuantitiesAggregate()
     {
-        var observations = Build(
+        var observations = ReadOrdered(
             Row(primaryItemId: 22500, primaryItemCount: 2, additionalItemId: 22501, additionalItemCount: 3),
             Row(primaryItemId: 22501, primaryItemCount: 4, additionalItemId: 22500, additionalItemCount: 5));
 
@@ -112,7 +112,7 @@ public sealed class VoyageObservationBuilderTests
     [Fact]
     public void VoyageWithoutQualifyingGilItemsRemainsPresent()
     {
-        var observations = Build(Row(primaryItemId: 5069, primaryItemCount: 999));
+        var observations = ReadOrdered(Row(primaryItemId: 5069, primaryItemCount: 999));
 
         var observation = Assert.Single(observations);
         Assert.Empty(observation.Items);
@@ -122,7 +122,7 @@ public sealed class VoyageObservationBuilderTests
     [Fact]
     public void SubmarinesWithSameReturnRemainSeparate()
     {
-        var observations = Build(Row(submarineId: 2), Row(submarineId: 1));
+        var observations = ReadOrdered(Row(submarineId: 1), Row(submarineId: 2));
 
         Assert.Equal([1L, 2L], observations.Select(observation => observation.SubmarineId));
     }
@@ -138,7 +138,8 @@ public sealed class VoyageObservationBuilderTests
             Row(sectorId: 3, rank: 82, surveillance: 120, retrieval: 121, favor: 122),
         };
 
-        var observation = Assert.Single(VoyageObservationBuilder.Build(rows, KnownSalvageValueCatalog.Instance.Items, warnings));
+        var observation = Assert.Single(VoyageObservationBuilder.BuildOrdered(
+            rows, KnownSalvageValueCatalog.Instance.Items, warnings, CancellationToken.None));
 
         Assert.Equal(80, observation.Rank);
         Assert.Equal(100, observation.Surveillance);
@@ -150,25 +151,21 @@ public sealed class VoyageObservationBuilderTests
     }
 
     [Fact]
-    public void OutputIsDeterministicallyOrdered()
+    public void OrderedRowsStartANewVoyageWhenReturnSubmarineOrFreeCompanyChanges()
     {
         var later = ReturnAtUtc.AddHours(1);
         var firstFc = MessagePackSerializer.Serialize(1UL);
         var secondFc = MessagePackSerializer.Serialize(2UL);
-        var rows = new[]
-        {
-            Row(fcId: secondFc, submarineId: 1, returnAtUtc: ReturnAtUtc, sectorId: 9),
-            Row(fcId: firstFc, submarineId: 2, returnAtUtc: ReturnAtUtc, sectorId: 7,
-                primaryItemId: 22501, primaryItemCount: 1),
+        var observations = ReadOrdered(
+            Row(fcId: firstFc, submarineId: 1, sectorId: 2,
+                primaryItemId: 22501, primaryItemCount: 1, additionalItemId: 22500, additionalItemCount: 1),
+            Row(fcId: firstFc, submarineId: 1, sectorId: 5,
+                primaryItemId: 22500, primaryItemCount: 1),
             Row(fcId: firstFc, submarineId: 1, returnAtUtc: later, sectorId: 4,
                 primaryItemId: 22501, primaryItemCount: 1),
-            Row(fcId: firstFc, submarineId: 1, returnAtUtc: ReturnAtUtc, sectorId: 5,
-                primaryItemId: 22501, primaryItemCount: 1, additionalItemId: 22500, additionalItemCount: 1),
-            Row(fcId: firstFc, submarineId: 1, returnAtUtc: ReturnAtUtc, sectorId: 2,
-                primaryItemId: 22500, primaryItemCount: 1),
-        };
-
-        var observations = Build(rows);
+            Row(fcId: firstFc, submarineId: 2, returnAtUtc: later, sectorId: 7,
+                primaryItemId: 22501, primaryItemCount: 1),
+            Row(fcId: secondFc, submarineId: 2, returnAtUtc: later, sectorId: 9));
 
         Assert.Collection(
             observations,
@@ -185,8 +182,18 @@ public sealed class VoyageObservationBuilderTests
                 Assert.Equal(1, observation.SubmarineId);
                 Assert.Equal(later, observation.ReturnAtUtc);
             },
-            observation => Assert.Equal(2, observation.SubmarineId),
-            observation => Assert.Equal(Convert.ToHexString(secondFc), observation.FcIdKey));
+            observation =>
+            {
+                Assert.Equal(2, observation.SubmarineId);
+                Assert.Equal([7u], observation.SectorIds);
+            },
+            observation =>
+            {
+                Assert.Equal(Convert.ToHexString(secondFc), observation.FcIdKey);
+                Assert.Equal(2UL, observation.GameFreeCompanyId);
+                Assert.Equal([9u], observation.SectorIds);
+                Assert.Empty(observation.Items);
+            });
     }
 
     [Fact]
@@ -194,18 +201,16 @@ public sealed class VoyageObservationBuilderTests
     {
         const ulong gameFreeCompanyId = 9_876_543_210;
 
-        var observation = Assert.Single(Build(Row(fcId: MessagePackSerializer.Serialize(gameFreeCompanyId))));
+        var observation = Assert.Single(ReadOrdered(Row(fcId: MessagePackSerializer.Serialize(gameFreeCompanyId))));
 
         Assert.Equal(gameFreeCompanyId, observation.GameFreeCompanyId);
     }
 
-    private static IReadOnlyList<VoyageObservation> Build(params VoyageObservationRawRow[] rows)
-        => Build((IEnumerable<VoyageObservationRawRow>)rows);
-
-    private static IReadOnlyList<VoyageObservation> Build(IEnumerable<VoyageObservationRawRow> rows)
+    private static IReadOnlyList<VoyageObservation> ReadOrdered(params VoyageObservationRawRow[] rows)
     {
         var warnings = new List<string>();
-        var observations = VoyageObservationBuilder.Build(rows, KnownSalvageValueCatalog.Instance.Items, warnings);
+        var observations = VoyageObservationBuilder.BuildOrdered(
+            rows, KnownSalvageValueCatalog.Instance.Items, warnings, CancellationToken.None).ToArray();
         Assert.Empty(warnings);
         return observations;
     }

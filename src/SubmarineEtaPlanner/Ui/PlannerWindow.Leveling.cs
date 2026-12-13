@@ -27,9 +27,8 @@ public sealed partial class PlannerWindow
         DrawLevelingSortCombo();
 
         var now = DateTimeOffset.UtcNow;
-        var projections = CreateProjections(currentSnapshot, now)
-            .Where(projection => projection.RoleSummary.HasLeveling)
-            .Where(projection => MatchesSearch(projection.State, this.levelingSearch))
+        var projections = FleetPresentationFiltering.MatchingFleets(
+                CreateProjections(currentSnapshot, now), FleetMode.Leveling, this.levelingSearch)
             .Where(projection => this.configuration.LevelingFilter switch
             {
                 LevelingFilter.Actionable => projection.ImmediateActionCount > 0,
@@ -57,7 +56,7 @@ public sealed partial class PlannerWindow
         var headerContexts = projections.ToDictionary(
             projection => projection.State.FcIdKey,
             projection => new OperationsHeaderRenderContext(
-                OperationsFcHeaderPresentation.Create(projection, false, now),
+                OperationsFcHeaderPresentation.Create(projection, now),
                 CurrentVoyageProgressFormatter.CreateForFc(projection.Submarines)));
         var headerLayout = CalculateOperationsHeaderLayout(
             headerContexts.Values.Select(context => context.Presentation),

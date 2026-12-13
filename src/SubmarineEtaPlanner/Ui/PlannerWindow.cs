@@ -43,7 +43,7 @@ public sealed partial class PlannerWindow : Window
     private readonly IRouteSelectionCatalog routeSelectionCatalog;
     private readonly Func<IReadOnlyList<CharacterFuelObservation>> getFuelObservations;
     private readonly Func<ObservationStorageStatus> getFuelStorageStatus;
-    private readonly Action<ulong> forgetFuelObservation;
+    private readonly FuelRemovalPopup fuelRemovalPopup;
     private readonly Func<GilBalanceSnapshot> getGilBalances;
     private readonly Func<ObservationStorageStatus> getBalanceStorageStatus;
     private readonly Action<ulong> forgetWalletObservation;
@@ -98,7 +98,8 @@ public sealed partial class PlannerWindow : Window
             throw new ArgumentException("The submarine catalog must provide route selection data.", nameof(catalog));
         this.getFuelObservations = getFuelObservations ?? throw new ArgumentNullException(nameof(getFuelObservations));
         this.getFuelStorageStatus = getFuelStorageStatus;
-        this.forgetFuelObservation = forgetFuelObservation ?? throw new ArgumentNullException(nameof(forgetFuelObservation));
+        ArgumentNullException.ThrowIfNull(forgetFuelObservation);
+        this.fuelRemovalPopup = new FuelRemovalPopup(getFuelObservations, getFuelStorageStatus, forgetFuelObservation);
         this.getGilBalances = getGilBalances ?? throw new ArgumentNullException(nameof(getGilBalances));
         this.getBalanceStorageStatus = getBalanceStorageStatus;
         this.forgetWalletObservation = forgetWalletObservation ?? throw new ArgumentNullException(nameof(forgetWalletObservation));

@@ -40,6 +40,22 @@ public sealed class RouteSearchOptimizationTests
         }
     }
 
+    [Theory]
+    [InlineData(100.0, 90, true)]
+    [InlineData(100.0, 100, false)]
+    [InlineData(100.0, 110, false)]
+    [InlineData(99.9999, 90, false)]
+    [InlineData(100.0005, 110, false)]
+    [InlineData(100.01, 110, true)]
+    public void HigherScoreWinsUnlessTheImprovementIsSmallAndTheRouteIsNoFaster(
+        double score, long duration, bool wins)
+    {
+        var current = new RouteRankValue(0, 100.0, 100);
+        var candidate = new RouteRankValue(1, score, duration);
+
+        Assert.Equal(wins, ExactRouteRanking.IsBetter(candidate, current));
+    }
+
     [Fact]
     public void RankedSearchReplaysScoreTieBandInStableOrder()
     {

@@ -156,7 +156,7 @@ public sealed partial class PlannerWindow
             var any = false;
             foreach (var fc in freeCompanies)
             {
-                if (!MatchesSearch(fc, search)) continue;
+                if (!FleetPresentationFiltering.MatchesSearch(fc, search)) continue;
                 any = true;
                 var preferences = this.configuration.GetFcPreferences(fc.FcIdKey);
                 var prefix = preferences.Favorite ? "★ " : string.Empty;
@@ -179,12 +179,6 @@ public sealed partial class PlannerWindow
         ImGui.SetNextItemWidth(Math.Min(290f * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X * 0.38f));
         ImGui.InputTextWithHint(id, hint, ref search, 100);
     }
-
-    private bool MatchesSearch(FcState fc) => MatchesSearch(fc, this.fcSearch);
-
-    private static bool MatchesSearch(FcState fc, string search) => string.IsNullOrWhiteSpace(search) ||
-        fc.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-        fc.Submarines.Any(submarine => submarine.Name.Contains(search, StringComparison.OrdinalIgnoreCase));
 
     private bool IsFavorite(FcOperationalProjection projection)
         => this.configuration.GetFcPreferences(projection.State.FcIdKey).Favorite;

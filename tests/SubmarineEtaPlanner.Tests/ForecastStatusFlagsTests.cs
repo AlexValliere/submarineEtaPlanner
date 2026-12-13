@@ -262,6 +262,28 @@ public sealed class ForecastStatusFlagsTests
     }
 
     [Fact]
+    public void UnsortedCompletedTrialsProduceDistinctFleetAndSubmarinePercentiles()
+    {
+        var (fc, settings, now) = CreateCoverageCase(cap: 2);
+        var simulator = CreateSimulator();
+        var complete = simulator.Simulate(fc, settings, now);
+        Assert.True(complete.IsComplete);
+        var sub = Assert.Single(complete.PerSubResults);
+        var trials = Enumerable.Range(1, 64).Reverse().Select(hour => complete with
+        {
+            FcCompletionAtUtc = now.AddHours(hour),
+            PerSubResults = [sub with { EtaAtUtc = now.AddHours(hour) }],
+        }).ToArray();
+
+        var result = simulator.AggregateProbabilityTrials(fc, settings, now, trials, stoppedByDeadline: false);
+
+        // For hours 1..64, nearest sample indices are 6, 32 (31.5 rounds up), and 57.
+        var expected = new EtaPercentiles(now.AddHours(7), now.AddHours(33), now.AddHours(58), 64);
+        Assert.Equal(expected, result.CompletionForecast);
+        Assert.Equal(expected, Assert.Single(result.PerSubResults).EtaForecast);
+    }
+
+    [Fact]
     public void DeadlineBetweenTrialsStopsSamplingWithoutCountingAnExtraAttempt()
     {
         var (fc, settings, now) = CreateCoverageCase(cap: 2);

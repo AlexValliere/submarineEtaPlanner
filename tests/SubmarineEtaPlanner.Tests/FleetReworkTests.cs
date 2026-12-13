@@ -261,9 +261,9 @@ public sealed class FleetReworkTests
             new StubCatalog { SupportedMaximumRank = 150 },
             now);
 
-        var header = OperationsFcHeaderPresentation.Create(projection, favorite: true, now);
+        var header = OperationsFcHeaderPresentation.Create(projection, now);
 
-        Assert.Equal("★ TEST", header.FreeCompany);
+        Assert.Equal("TEST", header.FreeCompany);
         Assert.Equal("Cerberus", header.World);
         Assert.Equal("4 farming", header.Mode);
         Assert.Equal("In 2h 0m", header.Attention);
@@ -295,7 +295,7 @@ public sealed class FleetReworkTests
         var projection = FleetPresentationBuilder.Create(fc, CreateResult(fc, 90, now),
             EtaSettings.CreateDefault(), new StubCatalog(), now,
             new Dictionary<long, SubmarineAssignment> { [1] = SubmarineAssignment.Paused });
-        var header = OperationsFcHeaderPresentation.Create(projection, false, now);
+        var header = OperationsFcHeaderPresentation.Create(projection, now);
         Assert.Equal(0, projection.ImmediateActionCount);
         Assert.Null(Assert.Single(projection.Submarines).NextActionAtUtc);
         Assert.Null(Assert.Single(projection.Submarines).TargetEtaAtUtc);
@@ -332,7 +332,7 @@ public sealed class FleetReworkTests
             new StubCatalog(),
             now);
 
-        var header = OperationsFcHeaderPresentation.Create(projection, favorite: false, now);
+        var header = OperationsFcHeaderPresentation.Create(projection, now);
 
         Assert.Equal("1 action now", header.Attention);
         Assert.Equal("1h 0m", header.FarmReady);
@@ -583,7 +583,7 @@ public sealed class FleetReworkTests
         var projection = FleetPresentationBuilder.Create(fc, null, EtaSettings.CreateDefault(), new StubCatalog(), now);
 
         Assert.Equal([4L, 3L, 2L, 1L], projection.Submarines.Select(sub => sub.SubmarineId));
-        Assert.Equal("[R115·115·116·114]", OperationsFcHeaderPresentation.Create(projection, false, now).Ranks);
+        Assert.Equal("[R115·115·116·114]", OperationsFcHeaderPresentation.Create(projection, now).Ranks);
     }
 
     [Fact]

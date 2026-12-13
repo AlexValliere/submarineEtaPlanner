@@ -6,74 +6,64 @@ namespace SubmarineEtaPlanner.Tests;
 
 public sealed class FarmingConfigurationMigrationTests
 {
-    [Fact]
-    public void VersionTwelveConfigurationMigratesToVersionThirteenWithAutomaticFuelMode()
+    [Theory]
+    [InlineData(0, IncomePeriod.Days7)]
+    [InlineData(1, IncomePeriod.Days30)]
+    [InlineData(2, IncomePeriod.Days90)]
+    [InlineData(3, IncomePeriod.Lifetime)]
+    [InlineData(4, IncomePeriod.Days365)]
+    public void SavedIncomePeriodSurvivesMigrationAndMissingViewDefaultsToFarming(int value, IncomePeriod expected)
     {
-        var version = 12;
-        var settings = EtaSettings.CreateDefault();
-        var preferences = new FcPreferences
-        {
-            Favorite = true,
-            TargetRankOverride = 117,
-            StrategyOverride = FcStrategyPreset.SlotsFirstThenImmediateExp,
-            Submarines = new Dictionary<long, SubmarinePreferences>
-            {
-                [1001] = new()
-                {
-                    Assignment = SubmarineAssignment.Farming,
-                    PinnedFarmingRoute = [8, 3, 5],
-                },
-            },
-        };
+        var config = JsonSerializer.Deserialize<Configuration>($$"""{ "IncomePeriod": {{value}} }""");
+        Assert.NotNull(config);
+        config.Migrate();
 
-        Assert.True(EtaSettingsMigration.Migrate(settings, ref version));
-        Assert.False(FcPreferencesMigration.Normalize(preferences));
-
-        Assert.Equal(13, version);
-        Assert.Equal(FuelStockMode.Automatic, preferences.FuelStockMode);
-        Assert.Equal(0, preferences.ManualCeruleumTanks);
-        Assert.Null(preferences.FuelHolderCharacterId);
-        Assert.Null(preferences.CeruleumReserve);
-        Assert.True(preferences.Favorite);
-        Assert.Equal(117, preferences.TargetRankOverride);
-        Assert.Equal(FcStrategyPreset.SlotsFirstThenImmediateExp, preferences.StrategyOverride);
-        var submarine = Assert.Single(preferences.Submarines).Value;
-        Assert.Equal(SubmarineAssignment.Farming, submarine.Assignment);
-        Assert.Equal([8u, 3u, 5u], submarine.PinnedFarmingRoute);
+        Assert.Equal(expected, config.IncomePeriod);
+        Assert.Equal(IncomeView.Farming, config.IncomeView);
     }
 
-    [Fact]
-    public void VersionElevenConfigurationAlsoMigratesForwardToVersionThirteen()
+    [Theory]
+    [InlineData(11)]
+    [InlineData(12)]
+    public void LegacyConfigurationPreservesAssignmentsAndNormalizesFuelOnce(int version)
     {
-        var version = 11;
-        var settings = EtaSettings.CreateDefault();
-
-        Assert.True(EtaSettingsMigration.Migrate(settings, ref version));
-
-        Assert.Equal(13, version);
-    }
-
-    [Fact]
-    public void VersionTwelveJsonContainingNullManualValueRemainsReadable()
-    {
-        var json = """
+        var json = $$"""
         {
-          "FuelHolderCharacterId": null,
-          "ManualCeruleumTanks": null,
-          "CeruleumReserve": null,
-          "Submarines": {}
+          "Version": {{version}},
+          "Settings": { "TargetRank": 90 },
+          "FreeCompanyPreferences": {
+            "ab": {
+              "Favorite": true,
+              "TargetRankOverride": 117,
+              "StrategyOverride": 2,
+              "ManualCeruleumTanks": null,
+              "Submarines": {
+                "1001": { "Assignment": 2, "PinnedFarmingRoute": [8, 3, 5] }
+              }
+            }
+          }
         }
         """;
+        var config = JsonSerializer.Deserialize<Configuration>(json);
+        Assert.NotNull(config);
+        Assert.Equal(version, config.Version);
 
-        var preferences = JsonSerializer.Deserialize<FcPreferences>(json);
-
-        Assert.NotNull(preferences);
-        Assert.True(FcPreferencesMigration.Normalize(preferences));
+        Assert.True(config.Migrate());
+        Assert.Equal(EtaSettingsMigration.CurrentVersion, config.Version);
+        Assert.Equal(90, config.Settings.TargetRank);
+        var preferences = config.FreeCompanyPreferences["AB"];
         Assert.Equal(FuelStockMode.Automatic, preferences.FuelStockMode);
         Assert.Equal(0, preferences.ManualCeruleumTanks);
         Assert.Null(preferences.FuelHolderCharacterId);
         Assert.Null(preferences.CeruleumReserve);
         Assert.False(preferences.Hidden);
+        Assert.True(preferences.Favorite);
+        Assert.Equal(117, preferences.TargetRankOverride);
+        Assert.Equal(FcStrategyPreset.SlotsFirstThenImmediateExp, preferences.StrategyOverride);
+        var submarine = preferences.Submarines[1001];
+        Assert.Equal(SubmarineAssignment.Farming, submarine.Assignment);
+        Assert.Equal([8u, 3u, 5u], submarine.PinnedFarmingRoute);
+        Assert.False(config.Migrate());
     }
 
     [Fact]
@@ -182,11 +172,10 @@ public sealed class FarmingConfigurationMigrationTests
     }
 
     [Fact]
-    public void ReRunningMigrationIsIdempotent()
+    public void CorruptFarmingPreferencesAreRepairedOnlyOnceThroughConfiguration()
     {
-        var version = 12;
-        var settings = EtaSettings.CreateDefault();
-        var preferences = new FcPreferences
+        var config = new Configuration { Version = 12, Settings = EtaSettings.CreateDefault() };
+        config.FreeCompanyPreferences["ab"] = new FcPreferences
         {
             FuelStockMode = (FuelStockMode)999,
             FuelHolderCharacterId = 0,
@@ -203,16 +192,16 @@ public sealed class FarmingConfigurationMigrationTests
             },
         };
 
-        Assert.True(EtaSettingsMigration.Migrate(settings, ref version));
-        Assert.True(FcPreferencesMigration.Normalize(preferences));
-
-        Assert.False(EtaSettingsMigration.Migrate(settings, ref version));
-        Assert.False(FcPreferencesMigration.Normalize(preferences));
-        Assert.Equal(13, version);
+        Assert.True(config.Migrate());
+        Assert.False(config.Migrate());
+        Assert.Equal(EtaSettingsMigration.CurrentVersion, config.Version);
+        var preferences = config.GetFcPreferences("AB");
         Assert.Equal(FuelStockMode.Automatic, preferences.FuelStockMode);
         Assert.Null(preferences.FuelHolderCharacterId);
         Assert.Equal(0, preferences.ManualCeruleumTanks);
         Assert.Equal(0, preferences.CeruleumReserve);
+        Assert.Equal(SubmarineAssignment.Auto, preferences.Submarines[1001].Assignment);
+        Assert.Equal(0, preferences.Submarines[1001].CollectionDelayMinutes);
         Assert.Equal([4u, 2u], preferences.Submarines[1001].PinnedFarmingRoute);
     }
 

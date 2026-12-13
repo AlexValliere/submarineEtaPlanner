@@ -35,8 +35,8 @@ jobs:
       - name: Restore
         run: dotnet restore SubmarineEtaPlanner.sln
 
-      - name: Test
-        run: dotnet test tests/SubmarineEtaPlanner.Tests/SubmarineEtaPlanner.Tests.csproj --configuration Release --no-restore
+      - name: Test including headless ImGui
+        run: dotnet test tests/SubmarineEtaPlanner.Tests/SubmarineEtaPlanner.Tests.csproj --configuration Release --no-restore -p:EnableImGuiTests=true
 
       - name: Verify bundled route data
         shell: pwsh
@@ -63,11 +63,6 @@ jobs:
             Compress-Archive -Path "$packageDir/*" -DestinationPath "artifacts/latest.zip" -Force
           }
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: SubmarineEtaPlanner-${{ github.sha }}
-          path: artifacts/latest.zip
-
       - name: Stage Pages
         shell: pwsh
         run: |
@@ -76,6 +71,15 @@ jobs:
           Copy-Item repo.json public/repo.json
           Copy-Item images/icon.png public/images/icon.png
           Copy-Item artifacts/latest.zip public/SubmarineEtaPlanner/latest.zip
+
+      - name: Verify release archive and staged Pages files
+        shell: pwsh
+        run: ./tools/Verify-Release.ps1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SubmarineEtaPlanner-${{ github.sha }}
+          path: artifacts/latest.zip
 
       - uses: actions/upload-pages-artifact@v3
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'

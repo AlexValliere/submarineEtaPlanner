@@ -175,12 +175,18 @@ public sealed class IncomeProjectionTests
         var catalog = new ProjectionCatalog();
         if (missing == "route") sub = sub with { CurrentRoute = [], CurrentVoyageKnown = false };
         if (missing == "build") sub = sub with { BuildParts = SubmarineBuildParts.Empty };
-        if (missing == "sector") sub = sub with { CurrentRoute = [1, 99] };
+        if (missing == "sector") catalog.KnownSectors = [1];
         if (missing == "duration") catalog.Duration = _ => TimeSpan.Zero;
         if (missing == "delay") prefs["01"] = new() { Submarines = { [1] = new() { CollectionDelayMinutes = -1 } } };
         var result = Calculate([Fc(1, sub)], prefs, catalog).FreeCompanies[0];
         Assert.Null(result.Totals.GilPerDay);
-        Assert.NotNull(result.Submarines[0].UnavailableReason);
+        var estimate = Assert.Single(result.Submarines);
+        Assert.NotNull(estimate.UnavailableReason);
+        if (missing == "sector")
+        {
+            Assert.Equal(10, estimate.ExactMatchingReturnCount);
+            Assert.Contains("unknown sectors: 2", estimate.UnavailableReason);
+        }
     }
 
     [Fact]

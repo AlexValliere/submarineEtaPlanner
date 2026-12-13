@@ -68,13 +68,8 @@ public sealed partial class PlannerWindow
         var now = DateTimeOffset.UtcNow;
         var period = GetIncomePeriod();
         var allProjections = CreateProjections(currentSnapshot, now);
-        var requiredMode = IncomeViewPreferences.RequiredMode(this.configuration.IncomeView);
-        var filteredProjections = allProjections
-            .Where(projection => this.incomeFcScope is { } scopeId
-                ? projection.State.FcIdKey == scopeId : FleetPresentationFiltering.Includes(projection, requiredMode))
-            .ToArray();
-        var projections = filteredProjections.ToDictionary(item => item.State.FcIdKey);
-        var includedFcIds = projections.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var (projections, includedFcIds) = FleetPresentationFiltering.ForIncomeHistory(
+            allProjections, this.configuration.IncomeView, this.incomeFcScope);
         var metrics = IncomeMetricsOrdering.Order(
             this.incomeHistoryCache.Get(currentSnapshot.FreeCompanies, includedFcIds, period, now, this.catalog),
             this.configuration.IncomeSort,

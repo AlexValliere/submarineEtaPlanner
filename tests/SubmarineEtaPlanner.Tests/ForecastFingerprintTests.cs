@@ -27,6 +27,9 @@ public sealed class ForecastFingerprintTests
     [InlineData("build")]
     [InlineData("return")]
     [InlineData("route")]
+    [InlineData("routeOrder")]
+    [InlineData("voyageKnown")]
+    [InlineData("nextLevelExp")]
     [InlineData("override")]
     [InlineData("unlocked")]
     [InlineData("explored")]
@@ -44,6 +47,9 @@ public sealed class ForecastFingerprintTests
             "build" => original with { Submarines = [sub with { BuildParts = sub.BuildParts with { Hull = 9 } }] },
             "return" => original with { Submarines = [sub with { ReturnAtUtc = sub.ReturnAtUtc.AddMinutes(1) }] },
             "route" => original with { Submarines = [sub with { CurrentRoute = [1, 3] }] },
+            "routeOrder" => original with { Submarines = [sub with { CurrentRoute = [2, 1] }] },
+            "voyageKnown" => original with { Submarines = [sub with { CurrentVoyageKnown = false }] },
+            "nextLevelExp" => original with { Submarines = [sub with { NextLevelExp = sub.NextLevelExp + 1 }] },
             "override" => original with { Submarines = [sub with { ManualCurrentRouteOverride = [4] }] },
             "unlocked" => original with { UnlockedPoints = new HashSet<uint> { 1, 2, 3 } },
             "explored" => original with { ExploredPoints = new HashSet<uint> { 1, 2 } },

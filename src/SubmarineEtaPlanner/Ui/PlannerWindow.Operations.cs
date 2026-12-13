@@ -55,8 +55,7 @@ public sealed partial class PlannerWindow
             OperationsView.Farming => FleetMode.Farming,
             _ => (FleetMode?)null,
         };
-        var matched = all.Where(fc => MatchesSearch(fc.State))
-            .Where(fc => FleetPresentationFiltering.Includes(fc, requiredMode)).ToArray();
+        var matched = FleetPresentationFiltering.MatchingFleets(all, requiredMode, this.fcSearch).ToArray();
         var fuel = matched.ToDictionary(fc => fc.State.FcIdKey, fc => GetFuelPresentation(fc, now));
         // Attention buttons narrow fleet rows only. A return must stay in the agenda as it becomes due.
         var filtered = matched;
@@ -141,7 +140,7 @@ public sealed partial class PlannerWindow
             _ => FleetPresentationOrdering.ActionsFirst(filtered, IsFavorite),
         };
         var headers = fleets.ToDictionary(fc => fc.State.FcIdKey,
-            fc => OperationsFcHeaderPresentation.Create(fc, false, now));
+            fc => OperationsFcHeaderPresentation.Create(fc, now));
         var layout = CalculateCompactOperationsHeaderLayout(headers.Values, fuel.Values,
             ImGui.GetContentRegionAvail().X - FavoriteControlWidth);
         DrawCompactFcHeaderLegend(layout, ["FC tag", "World", "Role", "Ranks", ReturnColumnTitle, "Fuel"]);

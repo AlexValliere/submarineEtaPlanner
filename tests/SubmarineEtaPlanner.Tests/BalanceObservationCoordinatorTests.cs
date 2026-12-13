@@ -28,7 +28,7 @@ public sealed class BalanceObservationCoordinatorTests
     }
 
     [Fact]
-    public void SharedChestIsReplacedAndMismatchedChestIsRejected()
+    public void SharedChestIsReplacedOnlyWithAConfirmedMatchingCompany()
     {
         var reader = new FakeReader { Current = Read(1, 10, 100, new(10, 500, Now)) };
         using var coordinator = new BalanceObservationCoordinator(reader, new FakeStore(), []);
@@ -36,10 +36,17 @@ public sealed class BalanceObservationCoordinatorTests
         reader.Current = Read(2, 10, 200, new(10, 600, Now));
         coordinator.Tick(Now.AddSeconds(1));
         Assert.Equal(2, coordinator.Snapshot.Characters.Count);
-        Assert.Equal(600, Assert.Single(coordinator.Snapshot.Chests).Gil);
-        reader.Current = Read(2, null, 200, new(20, 900, Now));
+        var expected = new FcChestGilObservation(10, 600, Now.AddSeconds(1));
+        Assert.Equal(expected, Assert.Single(coordinator.Snapshot.Chests));
+
+        reader.Current = Read(2, 10, 200, new(20, 900, Now));
         coordinator.Tick(Now.AddSeconds(2));
-        Assert.Equal((ulong)10, Assert.Single(coordinator.Snapshot.Chests).FreeCompanyId);
+        Assert.Equal(expected, Assert.Single(coordinator.Snapshot.Chests));
+
+        // A previous association can label the wallet but cannot authenticate a new chest reading.
+        reader.Current = Read(2, null, 200, new(10, 900, Now));
+        coordinator.Tick(Now.AddSeconds(3));
+        Assert.Equal(expected, Assert.Single(coordinator.Snapshot.Chests));
     }
 
     [Fact]

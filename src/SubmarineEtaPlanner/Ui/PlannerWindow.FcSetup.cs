@@ -18,9 +18,6 @@ public sealed partial class PlannerWindow
     private int setupManualCeruleumTanks;
     private bool setupAutomaticReserve = true;
     private int setupFixedReserve;
-    private const string ForgetFuelPopupId = "Forget stored observation?###forget-fuel-observation";
-    private ulong? pendingForgottenFuelCharacterId;
-    private bool openForgetFuelModal;
     private readonly Dictionary<long, SubmarineSetupDraft> setupSubmarineDrafts = [];
     private long? setupRoutePickerSubmarineId;
     private readonly List<uint> setupRoutePickerRoute = [];
@@ -98,7 +95,7 @@ public sealed partial class PlannerWindow
         ImGui.Spacing();
         DrawCeruleumStockCard(selected);
         DrawPinnedRoutePicker();
-        DrawForgetFuelObservationModal();
+        this.fuelRemovalPopup.DrawModal();
     }
 
     private void DrawFcVisibilityManager(IReadOnlyList<FcState> freeCompanies)
@@ -386,7 +383,7 @@ public sealed partial class PlannerWindow
         {
             var observation = candidates.FirstOrDefault(candidate => candidate.CharacterId == characterId);
             if (observation is { IsLive: false })
-                DrawForgetFuelObservationControl(observation);
+                this.fuelRemovalPopup.DrawTrigger(observation);
         }
     }
 
@@ -443,7 +440,7 @@ public sealed partial class PlannerWindow
             candidates);
         DrawResolvedFuelSource(selectedStock, now);
         if (!selectedObservation.IsLive)
-            DrawForgetFuelObservationControl(selectedObservation);
+            this.fuelRemovalPopup.DrawTrigger(selectedObservation);
     }
 
     private void DrawManualFuelSource()
@@ -469,15 +466,6 @@ public sealed partial class PlannerWindow
         ImGui.TextWrapped(presentation.ResultLine);
         if (presentation.DetailLine is { } detail)
             ImGui.TextColored(PlannerUi.Muted, detail);
-    }
-
-    private void DrawForgetFuelObservationControl(CharacterFuelObservation observation)
-    {
-        if (!ImGui.SmallButton($"Forget stored observation##forget-fuel-{observation.CharacterId}"))
-            return;
-
-        this.pendingForgottenFuelCharacterId = observation.CharacterId;
-        this.openForgetFuelModal = true;
     }
 
     private FcPreferences CreateSetupFuelPreferences(FcState selected)
@@ -1048,50 +1036,5 @@ public sealed partial class PlannerWindow
         this.saveConfiguration();
         if (applyResult.EtaRefreshRequired)
             RefreshForSavedSettings(ForecastRefreshMode.Incremental);
-    }
-
-    private void DrawForgetFuelObservationModal()
-    {
-        // The button is inside the stock card. Open and render the popup together outside that ID scope.
-        if (this.openForgetFuelModal)
-        {
-            this.openForgetFuelModal = false;
-            ImGui.OpenPopup(ForgetFuelPopupId);
-        }
-        if (!ImGui.BeginPopupModal(ForgetFuelPopupId, ImGuiWindowFlags.AlwaysAutoResize))
-            return;
-
-        var observation = this.pendingForgottenFuelCharacterId is { } characterId
-            ? this.getFuelObservations().FirstOrDefault(item => item.CharacterId == characterId)
-            : null;
-        var character = observation is null
-            ? "this character"
-            : FuelStockPresentation.CharacterLabel(observation);
-        ImGui.TextWrapped($"Forget the locally stored ceruleum observation for {character}?");
-        ImGui.TextColored(PlannerUi.Muted, "This deletes only Submarine ETA Planner’s local snapshot and performs no game action.");
-        var blocked = this.getFuelStorageStatus().WritesBlocked;
-        if (blocked)
-            ImGui.TextColored(PlannerUi.Amber, "Reload the plugin after restoring access to the fuel file.");
-        else if (observation?.IsLive == true)
-            ImGui.TextColored(PlannerUi.Amber, "This character is logged in. Switch characters first.");
-        else if (observation is null)
-            ImGui.TextColored(PlannerUi.Amber, "This observation is no longer available.");
-        ImGui.Spacing();
-        ImGui.BeginDisabled(blocked || observation is not { IsLive: false });
-        if (PlannerUi.IconButtonWithText("confirm-forget-fuel", FontAwesomeIcon.Trash, "Forget"))
-        {
-            if (this.pendingForgottenFuelCharacterId is { } pending)
-                this.forgetFuelObservation(pending);
-            this.pendingForgottenFuelCharacterId = null;
-            ImGui.CloseCurrentPopup();
-        }
-        ImGui.EndDisabled();
-        ImGui.SameLine();
-        if (PlannerUi.IconButtonWithText("cancel-forget-fuel", FontAwesomeIcon.Times, "Cancel"))
-        {
-            this.pendingForgottenFuelCharacterId = null;
-            ImGui.CloseCurrentPopup();
-        }
-        ImGui.EndPopup();
     }
 }

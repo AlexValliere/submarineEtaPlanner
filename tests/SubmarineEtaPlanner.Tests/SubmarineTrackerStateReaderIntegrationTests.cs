@@ -93,6 +93,7 @@ public sealed class SubmarineTrackerStateReaderIntegrationTests
     [Theory]
     [InlineData("PrimaryCount = 'not-a-number'")]
     [InlineData("Sector = -1")]
+    [InlineData("PrimaryItem = 22500, PrimaryCount = 9223372036854775807, AdditionalItem = 22500, AdditionalCount = 1")]
     [InlineData("Return = 0")]
     [InlineData("Return = -1")]
     public void InvalidLootRowCannotPublishPartialOrZeroGilHistory(string corruption)
@@ -170,6 +171,43 @@ public sealed class SubmarineTrackerStateReaderIntegrationTests
         {
             directory.Delete(recursive: true);
         }
+    }
+
+    [Fact]
+    public void SimultaneousReturnsStaySeparateAcrossSubmarinesAndFreeCompanies()
+    {
+        var directory = Directory.CreateTempSubdirectory("seta-tracker-shared-returns-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, "tracker.db");
+            CreateDatabase(path, [1]);
+            // Both new sectors sort between FC 1 submarine 42's sectors 2 and 7.
+            Execute(path, """
+                INSERT INTO freecompany
+                    SELECT X'02', 'OTHER', World, UnlockedSectors, ExploredSectors FROM freecompany;
+                INSERT INTO submarine VALUES
+                    (X'01', 43, 0, 'Second submarine', 73, X'90', 1, 2, 3, 4, 0, 100),
+                    (X'02', 42, 0, 'Shared ID', 73, X'90', 1, 2, 3, 4, 0, 100);
+                INSERT INTO loot VALUES
+                    (X'02', 42, 1700000000, 5, 73, 150, 120, 90, 22500, 2, 0, 0, 1),
+                    (X'01', 43, 1700000000, 4, 73, 150, 120, 90, 22500, 1, 0, 0, 1);
+                """);
+            var settings = EtaSettings.CreateDefault() with { SubmarineTrackerDatabasePathOverride = path };
+            var warnings = new List<string>();
+            var fleets = new SubmarineTrackerStateReader().Read(settings, warnings);
+            Assert.Empty(warnings);
+            var returned = DateTimeOffset.FromUnixTimeSeconds(1700000000);
+            VoyageObservation AtReturn(ulong fcId, long submarineId) => Assert.Single(fleets
+                .Single(fc => fc.GameFreeCompanyId == fcId).Submarines
+                .Single(sub => sub.SubmarineId == submarineId).VoyageHistory, voyage => voyage.ReturnAtUtc == returned);
+
+            var original = AtReturn(1, 42);
+            Assert.Equal([2u, 7u], original.SectorIds);
+            Assert.Equal(60_000, original.GrossNpcGil);
+            Assert.Equal(8_000, AtReturn(1, 43).GrossNpcGil);
+            Assert.Equal(16_000, AtReturn(2, 42).GrossNpcGil);
+        }
+        finally { directory.Delete(recursive: true); }
     }
 
     [Fact]
@@ -590,6 +628,7 @@ public sealed class SubmarineTrackerStateReaderIntegrationTests
             command.ExecuteNonQuery();
         }
 
+        // Interleave two returns so the reader has to group sectors independently of insertion order.
         using (var command = connection.CreateCommand())
         {
             command.CommandText = """
@@ -598,8 +637,8 @@ public sealed class SubmarineTrackerStateReaderIntegrationTests
                      PrimaryItem, PrimaryCount, AdditionalItem, AdditionalCount, Valid)
                 VALUES
                     (@fc, 42, 1700000000, 7, 73, 150, 120, 90, 22500, 2, 22501, 3, 1),
-                    (@fc, 42, 1700000000, 2, 73, 150, 120, 90, 22501, 1, 22500, 1, 1),
                     (@fc, 42, 1700100000, 9, 74, 155, 125, 95, 22503, 1, 22500, 1, 1),
+                    (@fc, 42, 1700000000, 2, 73, 150, 120, 90, 22501, 1, 22500, 1, 1),
                     (@fc, 42, 1700200000, 4, 72, 140, 110, 80, 22507, 10, 0, 0, 0),
                     (@fc, 42, 1700300000, 12, 75, 160, 130, 100, 5069, 999, 0, 0, 1)
                 """;

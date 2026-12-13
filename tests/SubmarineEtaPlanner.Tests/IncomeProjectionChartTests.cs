@@ -87,14 +87,18 @@ public sealed class IncomeProjectionChartTests
         Assert.NotSame(first, midnight);
         var rollback = cache.Get(true, totals, IncomeProjectionHorizon.Days365, now, TimeZoneInfo.Utc);
         Assert.NotSame(midnight, rollback);
-        var changedZone = cache.Get(true, totals, IncomeProjectionHorizon.Days365, now, TimeZoneInfo.FindSystemTimeZoneById("Europe/Paris"));
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Paris");
+        var changedZone = cache.Get(true, totals, IncomeProjectionHorizon.Days365, now, zone);
         Assert.NotSame(rollback, changedZone);
-        var horizon = cache.Get(true, totals, IncomeProjectionHorizon.Days30, now, TimeZoneInfo.FindSystemTimeZoneById("Europe/Paris"));
+        var horizon = cache.Get(true, totals, IncomeProjectionHorizon.Days30, now, zone);
         Assert.NotSame(changedZone, horizon);
-        var partial = cache.Get(true, totals with { FarmingSubmarines = 2 }, IncomeProjectionHorizon.Days30, now, TimeZoneInfo.FindSystemTimeZoneById("Europe/Paris"));
+        var partialTotals = totals with { FarmingSubmarines = 2 };
+        var partial = cache.Get(true, partialTotals, IncomeProjectionHorizon.Days30, now, zone);
         Assert.NotSame(horizon, partial);
-        var changedRate = cache.Get(true, totals with { GilPerDay = 200 }, IncomeProjectionHorizon.Days30, now, TimeZoneInfo.FindSystemTimeZoneById("Europe/Paris"));
+        Assert.Equal(3_000m, partial?.EstimatedGil);
+        var changedRate = cache.Get(true, partialTotals with { GilPerDay = 200 }, IncomeProjectionHorizon.Days30, now, zone);
         Assert.NotSame(partial, changedRate);
+        Assert.Equal(6_000m, changedRate?.EstimatedGil);
         Assert.Equal(7, cache.BuildCount);
     }
 }

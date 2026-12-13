@@ -21,21 +21,6 @@ internal readonly record struct VoyageObservationRawRow(
 
 internal static class VoyageObservationBuilder
 {
-    public static IReadOnlyList<VoyageObservation> Build(
-        IEnumerable<VoyageObservationRawRow> rows,
-        IReadOnlyList<SalvageItemValue> salvageItems,
-        ICollection<string> warnings)
-    {
-        ArgumentNullException.ThrowIfNull(rows);
-        ArgumentNullException.ThrowIfNull(salvageItems);
-        ArgumentNullException.ThrowIfNull(warnings);
-
-        var ordered = rows.OrderBy(row => row.FcIdKey, StringComparer.Ordinal)
-            .ThenBy(row => row.SubmarineId)
-            .ThenBy(row => row.ReturnAtUtc);
-        return BuildOrdered(ordered, salvageItems, warnings, CancellationToken.None).ToArray();
-    }
-
     // SQLite already orders by FC, submarine and return. Keep only the current voyage's
     // aggregates and emit a snapshot of them before reusing the buffers for the next one.
     public static IEnumerable<VoyageObservation> BuildOrdered(
