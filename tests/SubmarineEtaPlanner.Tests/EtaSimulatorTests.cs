@@ -603,6 +603,84 @@ public sealed class EtaSimulatorTests
         Assert.Null(projection.Submarines.Single(sub => sub.SubmarineId == 2).TargetEtaAtUtc);
     }
 
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(24, false)]
+    [InlineData(36, true)]
+    [InlineData(48, true)]
+    public void DurationLimitFollowsActiveStrategyAndFcOverride(int recommendedCap, bool acceptsRoute)
+    {
+        var catalog = new ScriptedCatalog(routeDuration: TimeSpan.FromHours(30));
+        var selector = new RouteSelector(catalog, new RouteUnlockGraph(catalog));
+        var settings = EtaSettings.CreateDefault() with
+        {
+            EtaModel = EtaModel.ExactRouteSearch,
+            DurationLimitHours = 24,
+            PracticalMaxVoyageHours = recommendedCap,
+        };
+        bool CanSail(EtaSettings effective) => selector.SelectNextRoute(CreateSub(rank: 10),
+            new UnlockState([99], [99], [], []), catalog.ResolveBuild("TEST", 10), effective,
+            fleetMode: false).Route.Count > 0;
+
+        Assert.False(CanSail(settings));
+        Assert.Equal(acceptsRoute, CanSail(EffectiveEtaSettingsResolver.Resolve(settings,
+            new FcSimulationOverride(Strategy: FcStrategyPreset.Recommended), 149)));
+        settings.EtaModel = EtaModel.PracticalLeveling;
+        Assert.Equal(acceptsRoute, CanSail(settings));
+        Assert.Equal(CalculationSettingsFingerprint.Create(settings),
+            CalculationSettingsFingerprint.Create(settings with { DurationLimitHours = 12 }));
+        Assert.False(CanSail(EffectiveEtaSettingsResolver.Resolve(settings,
+            new FcSimulationOverride(Strategy: FcStrategyPreset.ImmediateExpOnly), 149)));
+        settings.EtaModel = EtaModel.ExactRouteSearch;
+        Assert.Equal(24, settings.GetEffectiveDurationLimitHours());
+        Assert.False(CanSail(settings));
+    }
+
+    [Theory]
+    [InlineData(SimulationMode.Fleet)]
+    [InlineData(SimulationMode.OptimisticPerSub)]
+    public void IdleProjectionShowsOneReturnWhilePreviewPreservesTheBatch(SimulationMode mode)
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var catalog = new ScriptedCatalog(routeExp: 25);
+        var settings = EtaSettings.CreateDefault() with { TargetRank = 2, SimulationMode = mode };
+        var fc = CreateFc(new HashSet<uint> { 99 }, CreateSub() with { NextLevelExp = 100 });
+        var result = CreateSimulator(catalog).Simulate(fc, settings, now);
+        var row = Assert.Single(FleetPresentationBuilder.Create(fc, result, settings, catalog, now).Submarines);
+        var batch = Assert.Single(result.PlannedRoutes);
+
+        Assert.Equal(4, batch.RepeatCount);
+        Assert.Equal(100u, batch.ExpGain);
+        Assert.Equal(2, batch.RankAfter);
+        Assert.Equal(25u, row.ExpectedExp);
+        Assert.Equal(1, row.ProjectedRank);
+        Assert.Equal(4, row.VoyagesRemaining);
+    }
+
+    [Theory]
+    [InlineData(1, 75, 1)]
+    [InlineData(-1, 75, 1)]
+    [InlineData(1, 0, 4)]
+    [InlineData(-1, 0, 4)]
+    public void RemainingCountIncludesAnUnderwayOrUncollectedVoyage(int hours, int currentExp, int expected)
+    {
+        var now = DateTimeOffset.UnixEpoch.AddDays(1);
+        var catalog = new ScriptedCatalog(routeExp: 25);
+        var settings = EtaSettings.CreateDefault() with { TargetRank = 2, CollectionDelayMinutes = 0 };
+        var fc = CreateFc(new HashSet<uint> { 99 }, CreateSub(currentExp: (uint)currentExp) with
+        {
+            NextLevelExp = 100,
+            CurrentRoute = [99],
+            ReturnAtUtc = now.AddHours(hours),
+        });
+        var result = CreateSimulator(catalog).Simulate(fc, settings, now);
+        var row = Assert.Single(FleetPresentationBuilder.Create(fc, result, settings, catalog, now).Submarines);
+
+        Assert.Equal(expected - 1, result.VoyageCount);
+        Assert.Equal(expected, row.VoyagesRemaining);
+        Assert.Equal(expected, VoyageProgressFormatter.Create(result.PerSubResults[0], settings.TargetRank, now).VoyagesLeft);
+    }
+
     [Fact]
     public void PracticalModeRejectsRoutesOverPracticalCap()
     {

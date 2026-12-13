@@ -1,6 +1,6 @@
 # Submarine ETA Planner user guide
 
-Detailed behavior, forecasting assumptions, and data handling for version 1.2.7. For installation and first steps, see the [README](../README.md).
+Detailed behavior, forecasting assumptions, and data handling for version 1.2.8. For installation and first steps, see the [README](../README.md).
 
 ## Defaults and saved settings
 
@@ -37,6 +37,10 @@ Income also shows one collapsible chart below the summary cards. It follows the 
 FC visibility, favorites, and display preferences are labeled **Saved automatically**. Hidden FCs remain in FC Setup’s visibility list and selector, but are excluded from every other fleet page, total, chart, warning, and forecast. **Show all** restores every tracked FC, including when all are hidden. Other edits use **Save changes** and **Discard changes**. **Use global target and strategy** changes only those two FC overrides. Global **Reset defaults** remains a staged, confirmed preview.
 
 ## Progressive calculations
+
+The active strategy uses its own maximum voyage duration. Switching between **Recommended** and **Custom** preserves both values. An FC strategy override uses the cap for that strategy.
+
+The Leveling and Operations rows show expected EXP and rank for a single return. The detailed forecast can group repeated trips and shows their combined EXP. Remaining leveling voyages include a known voyage in progress until SubmarineTracker records collection.
 
 If the tracker database is missing or unreadable, the planner shows the last loaded fleets with their observation time. Check **Settings → Data Source** and select **Retry refresh** once the database is available. A successful read of an empty database clears the old fleet list.
 

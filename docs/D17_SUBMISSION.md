@@ -10,7 +10,7 @@ repository = "https://github.com/AlexValliere/submarineEtaPlanner.git"
 commit = "<exact-public-release-commit>"
 owners = ["AlexValliere"]
 project_path = "src/SubmarineEtaPlanner"
-changelog = "Version 1.2.7 protects saved fuel observations and keeps the last loaded fleets visible if the tracker database cannot be read."
+changelog = "Version 1.2.8 uses the voyage cap for the active strategy, shows EXP for one return, and counts underway and uncollected leveling voyages."
 ```
 
 Copy `images/icon.png` to the D17 submission's `images/icon.png`. The current icon is 512×512 and AI-generated; either replace it with a genuinely human-created icon or keep the disclosure below.

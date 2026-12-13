@@ -91,8 +91,18 @@ public static class FleetPresentationBuilder
         }
         else if (plannedVoyage is not null && !ready && state == OperationalState.Idle)
         {
-            expectedExp = plannedVoyage.ExpGain;
-            projectedRank = plannedVoyage.RankAfter;
+            // A preview can combine repeated trips, but this row describes the next return.
+            if (plannedVoyage.RepeatCount > 1)
+            {
+                expectedExp = plannedVoyage.ExpPerVoyage;
+                projectedRank = catalog.ApplyExp(submarine.Rank, submarine.CurrentExp,
+                    plannedVoyage.ExpPerVoyage, catalog.MaximumRank).Rank;
+            }
+            else
+            {
+                expectedExp = plannedVoyage.ExpGain;
+                projectedRank = plannedVoyage.RankAfter;
+            }
         }
         else
         {
@@ -143,7 +153,8 @@ public static class FleetPresentationBuilder
             expectedExp,
             projectedRank,
             includedInLevelingTarget ? ready ? now : targetEta : null,
-            includedInLevelingTarget ? ready ? 0 : result?.VoyageCount ?? 0 : 0,
+            !ready && result is { IncludedInLevelingTarget: true, CurrentVoyageUnknown: false }
+                ? VoyageProgressFormatter.CountPlannedAndCurrent(result) : 0,
             unavailableReason,
             result?.NextRouteOutcomes ?? [])
         {

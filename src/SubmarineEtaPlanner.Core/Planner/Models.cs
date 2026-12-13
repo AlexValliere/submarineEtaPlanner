@@ -447,9 +447,7 @@ public sealed record EtaSettings
     public RouteGoal GetEffectiveRouteGoal() => EtaModel == EtaModel.PracticalLeveling ? RouteGoal.UnlockLevelingRoutesThenLevel : RouteGoal;
 
     public int GetEffectiveDurationLimitHours() =>
-        EtaModel == EtaModel.PracticalLeveling
-            ? (DurationLimitHours > 0 ? DurationLimitHours : Math.Max(0, PracticalMaxVoyageHours))
-            : DurationLimitHours;
+        Math.Max(0, EtaModel == EtaModel.PracticalLeveling ? PracticalMaxVoyageHours : DurationLimitHours);
 
     public bool GetEffectiveOptimizeExpPerHour() => EtaModel == EtaModel.PracticalLeveling || OptimizeExpPerHour;
 
