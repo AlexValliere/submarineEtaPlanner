@@ -1,6 +1,6 @@
 # Submarine ETA Planner user guide
 
-Detailed behavior, forecasting assumptions, and data handling for version 1.2.5. For installation and first steps, see the [README](../README.md).
+Detailed behavior, forecasting assumptions, and data handling for version 1.2.10. For installation and first steps, see the [README](../README.md).
 
 ## Defaults and saved settings
 
@@ -38,9 +38,17 @@ FC visibility, favorites, and display preferences are labeled **Saved automatica
 
 ## Progressive calculations
 
+An idle paused submarine contributes no immediate action. Its current voyage still counts toward returns and collections. When a calculation times out, expand the FC on Operations or Leveling to check whether the planner kept an earlier estimate and when it was calculated. A failed route search identifies the submarine and any active duration limit.
+
+The active strategy uses its own maximum voyage duration. Switching between **Recommended** and **Custom** preserves both values. An FC strategy override uses the cap for that strategy.
+
+The Leveling and Operations rows show expected EXP and rank for a single return. The detailed forecast can group repeated trips and shows their combined EXP. Remaining leveling voyages include a known voyage in progress until SubmarineTracker records collection.
+
+If the tracker database is missing or unreadable, the planner shows the last loaded fleets with their observation time. Check **Settings → Data Source** and select **Retry refresh** once the database is available. A successful read of an empty database clears the old fleet list.
+
 Forecasts run one visible FC at a time so a difficult fleet cannot consume the entire refresh deadline. Forecast-backed views list all visible tracked FCs immediately, mark each one as queued or calculating, and publish completed results without waiting for the remaining FCs. FCs already at the target rank are handled first, followed by leveling FCs closest to the target.
 
-The **Limits → Per-FC time limit** setting bounds each FC independently. If an FC reaches that limit, its partial or previous result remains visible and calculation continues with the next FC. Probability sampling stops early after at least 64 trials when the P10, P50, and P90 estimates have stabilized; uncertain forecasts may continue up to 256 trials.
+The **Limits → Per-FC time limit** setting bounds each FC independently. When an FC times out, calculation continues with the next FC. **Keep last complete** retains a finished estimate only when the tracked fleet data and effective simulation settings still match. **Show partial** displays the latest partial result. Without any completed trials the fleet ETA and likely range are unavailable. Individual submarines that reached their targets can still have estimates. Probability sampling stops early after at least 64 trials when the P10, P50, and P90 estimates have stabilized. Uncertain forecasts may continue up to 256 trials.
 
 While the window is open, the planner checks SubmarineTracker's database every few seconds. Once it has stopped changing for about 10 seconds, the planner compares a semantic fingerprint for each FC and recalculates only changed fleets automatically. Automatic updates pause after a failed or cancelled refresh until the next successful refresh. Unchanged complete forecasts appear immediately as **Up to date**. An FC with a voyage that has just returned is held as **Waiting for SubmarineTracker** until the tracker records its new rank and unlock outcome. The cache is memory-only, so reloading the plugin starts a full forecast. The header **Refresh** action and `/seta refresh` also intentionally perform a full recalculation.
 
@@ -109,6 +117,8 @@ If a character stays unassigned despite being in a tracked FC, run `/seta balanc
 FC matching does not require the game's FC name to be loaded. If a wallet was previously left unassigned for that reason, its association updates automatically when the character is on its home world with an FC tag and a valid FC ID. No balance reset is needed.
 
 ## Farming cycles and fuel runway
+
+If the planner cannot read the saved fuel file, it leaves the file untouched and suspends fuel saves until the plugin reloads. If a write fails after a successful load, the planner retries after 30 seconds and again on unload if needed.
 
 Submarines assigned the Farming role use their pinned farming route or their current ordered SubmarineTracker route for recurring-cycle projections. The planner validates the effective route, build, sectors, fuel cost, and duration before forecasting departures. Current voyages are treated as already paid; future sends are grouped around their configured collection delays.
 

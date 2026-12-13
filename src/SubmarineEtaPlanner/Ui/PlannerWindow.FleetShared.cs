@@ -20,13 +20,26 @@ public sealed partial class PlannerWindow
                 this.openSubmarineTrackerInstaller(dependency.IsInstalled);
             return this.snapshot;
         }
-        if (!string.IsNullOrWhiteSpace(this.lastError))
+        if (this.snapshot is { Status: CalculationStatus.Failed } failed && this.refreshTask is null)
+        {
+            var retained = failed.FreeCompanies.Count > 0;
+            var message = retained
+                ? $"Showing fleet data from {failed.GeneratedAtUtc.LocalDateTime:g}. "
+                : string.Empty;
+            PlannerUi.Callout("fleet-read-error", FontAwesomeIcon.ExclamationTriangle, "Fleet refresh failed",
+                $"{message}{failed.IncompleteReason} Check the database location and refresh to retry.", PlannerUi.Amber);
+            if (ImGui.Button("Retry refresh")) QueueRefresh();
+            PlannerUi.SameLineIfFits("Open data source settings");
+            DrawDataSourceShortcut();
+            if (!retained) return null;
+        }
+        else if (this.refreshTask is null && !string.IsNullOrWhiteSpace(this.lastError))
             PlannerUi.Callout("fleet-error", FontAwesomeIcon.ExclamationTriangle, "Calculation notice", this.lastError, PlannerUi.Amber);
         if (this.snapshot is null && this.refreshTask is null && string.IsNullOrWhiteSpace(this.lastError))
             StartRefresh();
-        if (this.snapshot is null)
+        if (this.snapshot is null || this.snapshot is { Status: CalculationStatus.Failed, FreeCompanies.Count: 0 })
         {
-            if (!string.IsNullOrWhiteSpace(this.lastError)) return null;
+            if (this.refreshTask is null && !string.IsNullOrWhiteSpace(this.lastError)) return null;
             PlannerUi.Callout("loading-fleet-data", FontAwesomeIcon.SyncAlt, "Loading fleet data", "Reading SubmarineTracker and calculating fleet forecasts…", PlannerUi.Cyan);
             return null;
         }
@@ -36,6 +49,7 @@ public sealed partial class PlannerWindow
 
     private void DrawFleetNotices(EtaPlannerSnapshot currentSnapshot)
     {
+        if (currentSnapshot.Status == CalculationStatus.Failed) return;
         // While automatic updates run, the header status reports pending tracker data; a callout
         // here would push the page down for a few seconds after every SubmarineTracker save.
         if (this.trackerDataChanged && this.refreshTask is not { IsCompleted: false } && !AutomaticRefreshEnabled)
@@ -55,6 +69,7 @@ public sealed partial class PlannerWindow
         var visibleFreeCompanies = VisibleFreeCompanies(currentSnapshot);
         this.fuelPresentationCache.Retain(visibleFreeCompanies.Select(fc => fc.FcIdKey).ToHashSet());
         var results = currentSnapshot.Results.ToDictionary(result => Convert.ToHexString(result.FcId));
+        var progress = currentSnapshot.FcProgress.ToDictionary(item => item.FcIdKey);
         return visibleFreeCompanies.Select(fc =>
         {
             var preferences = this.configuration.GetFcPreferences(fc.FcIdKey);
@@ -65,13 +80,12 @@ public sealed partial class PlannerWindow
             var assignments = preferences.Submarines.ToDictionary(
                 pair => pair.Key,
                 pair => pair.Value.Assignment);
-            return FleetPresentationBuilder.Create(
-                fc,
-                results.GetValueOrDefault(fc.FcIdKey),
-                effective,
-                this.catalog,
-                now,
-                assignments);
+            var result = results.GetValueOrDefault(fc.FcIdKey);
+            return FleetPresentationBuilder.Create(fc, result, effective, this.catalog, now, assignments) with
+            {
+                Notice = ForecastNotice.Create(progress.GetValueOrDefault(fc.FcIdKey), result,
+                    currentSnapshot.Status == CalculationStatus.Failed),
+            };
         }).ToArray();
     }
 
@@ -110,16 +124,20 @@ public sealed partial class PlannerWindow
             "No submarines tracked yet",
             "SubmarineTracker has not recorded any free company submarines. Once it does, they appear here automatically while this window is open.",
             PlannerUi.Muted);
-        // With no FCs, snapshot warnings (such as a missing database) are the only explanation available.
         foreach (var warning in currentSnapshot.Warnings.Distinct())
             PlannerUi.WrappedText(warning, PlannerUi.Amber);
         PlannerUi.WrappedText("If SubmarineTracker already lists your submarines, check the database location in Settings.", PlannerUi.Muted);
+        DrawDataSourceShortcut();
+        return true;
+    }
+
+    private void DrawDataSourceShortcut()
+    {
         if (ImGui.Button("Open data source settings"))
         {
             this.settingsSection = SettingsSection.DataSource;
             OpenSettings();
         }
-        return true;
     }
 
     private void DrawSearch(string hint)

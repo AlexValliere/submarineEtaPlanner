@@ -79,6 +79,8 @@ public sealed record FcOperationalProjection(
 {
     public FcRoleSummary RoleSummary { get; init; } = new(0, 0, 0);
 
+    internal ForecastNotice? Notice { get; init; }
+
     public int ReadyCount => Submarines.Count(submarine => submarine.Rank >= EffectiveTargetRank);
     public int ImmediateActionCount => Submarines.Count(submarine => submarine.NeedsImmediateAction);
     public DateTimeOffset? EarliestFutureReturnAtUtc => Submarines

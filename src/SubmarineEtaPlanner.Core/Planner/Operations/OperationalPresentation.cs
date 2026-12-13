@@ -1,5 +1,33 @@
 namespace SubmarineEtaPlanner.Planner;
 
+internal sealed record ForecastNotice(string Label, string Detail)
+{
+    internal static ForecastNotice? Create(FcCalculationProgress? progress, EtaResult? result, bool readFailed)
+    {
+        if (readFailed)
+            return result is null ? null : new("Previous", $"Last loaded forecast from {result.GeneratedAtUtc.LocalDateTime:g}.");
+
+        var label = progress?.Status switch
+        {
+            FcCalculationStatus.TimedOut => "Timed out",
+            FcCalculationStatus.Failed => "Failed",
+            FcCalculationStatus.Partial => "Partial",
+            FcCalculationStatus.Cancelled => "Cancelled",
+            FcCalculationStatus.AwaitingTrackerUpdate => "Waiting for tracker",
+            FcCalculationStatus.Calculating => "Calculating",
+            FcCalculationStatus.Queued => "Queued",
+            _ => null,
+        };
+        if (label is null) return null;
+
+        // A complete result paired with unfinished progress comes from an earlier calculation.
+        var detail = progress?.Message ?? result?.IncompleteReason ?? $"{label}.";
+        if (result is { IsComplete: true })
+            detail = $"{detail} Showing the last complete forecast from {result.GeneratedAtUtc.LocalDateTime:g}.";
+        return new(label, detail);
+    }
+}
+
 internal sealed record OperationsFcHeaderPresentation(
     string FreeCompany,
     string World,
@@ -11,6 +39,7 @@ internal sealed record OperationsFcHeaderPresentation(
     bool IsFarming)
 {
     public string RanksTooltip { get; init; } = string.Empty;
+    public ForecastNotice? Notice { get; init; }
 
     public static OperationsFcHeaderPresentation Create(
         FcOperationalProjection projection,
@@ -24,9 +53,9 @@ internal sealed record OperationsFcHeaderPresentation(
                 : "No known return";
         var farmReady = projection.Mode == FleetMode.Farming
             ? "Ready"
-            : projection.CompletionP50AtUtc is { } eta
+            : projection.Notice?.Label ?? (projection.CompletionP50AtUtc is { } eta
                 ? FormatFarmReady(eta - now)
-                : "Unavailable";
+                : "Unavailable");
         // Keep each position stable when the expanded list reorders by next action.
         var submarines = projection.Submarines.OrderBy(submarine => submarine.SubmarineId).ToArray();
         return new OperationsFcHeaderPresentation(
@@ -41,6 +70,7 @@ internal sealed record OperationsFcHeaderPresentation(
             projection.ImmediateActionCount > 0,
             projection.RoleSummary is { HasFarming: true, HasLeveling: false, HasPaused: false })
         {
+            Notice = projection.Notice,
             RanksTooltip = string.Join("\n", submarines.Select(submarine =>
                 $"{submarine.Name}: R{submarine.Rank} · {submarine.EffectiveRole}")),
         };
@@ -105,6 +135,8 @@ internal sealed record OperationsCompletionPresentation(string Label, string Too
         }
 
         var prefix = $"Target R{projection.EffectiveTargetRank} · {projection.ReadyCount}/{projection.Submarines.Count} ready";
+        if (!projection.Submarines.Any(sub => sub.EffectiveRole == EffectiveSubmarineRole.Leveling && !sub.IsTargetComplete))
+            return new($"{prefix} · No leveling voyages scheduled", "No submarine below the target is assigned to leveling.");
         if (projection.CompletionP50AtUtc is not { } expected)
             return new OperationsCompletionPresentation($"{prefix} · Expected readiness unavailable", "The forecast did not produce a reliable completion date.");
         var label = $"{prefix} · Expected ready around {expected.LocalDateTime:g}";

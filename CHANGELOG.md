@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.2.10
+
+- Operations and Leveling identify earlier forecasts kept after a timeout and show when they were calculated. Retry progress replaces the previous error while the planner reads data.
+- A failed route search identifies the affected submarine and any active duration cap. Incomplete forecasts no longer look like finished voyages.
+- Idle paused submarines no longer count as immediate actions. Active trips still count toward returns and collections. Submarines excluded from leveling no longer show an estimated leveling range.
+
+## 1.2.9
+
+- Income History reuses recorded salvage totals between returns. Changes to the selected period, visible fleets or tracker data refresh the totals, as do returns entering or leaving the period.
+- The History view skips unused fuel and route breakdowns. Daily averages continue to follow elapsed time.
+
+## 1.2.8
+
+- Recommended and Custom each use their own voyage duration cap, including for FC strategy overrides.
+- When a forecast groups several identical trips, the submarine row shows the next trip’s EXP and projected rank. The expanded forecast keeps the totals.
+- Remaining voyages now include a known leveling voyage until collection is recorded.
+
+## 1.2.7
+
+- Fuel records survive temporary read failures. Failed writes are retried without discarding pending changes.
+- A missing or unreadable tracker database now shows a refresh error and a retry action. Only a successful empty read clears a previously loaded fleet list.
+
+## 1.2.6
+
+- A failed simulation no longer turns its stop time into a readiness date. You can still see useful voyage previews and completed submarine estimates.
+- Changing a target, strategy, assignment or tracked fleet data prevents an old estimate from appearing under the new plan, including during a refresh or after cancellation.
+
 ## 1.2.5
 
 - The plugin version is shown at the bottom of the sidebar, or in the ship icon's tooltip when the sidebar is compact.

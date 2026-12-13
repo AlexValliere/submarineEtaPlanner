@@ -17,6 +17,12 @@ public sealed record VoyageProgressPresentation(
 
 public static class VoyageProgressFormatter
 {
+    // The simulator counts future dispatches. A recorded voyage counts until collection.
+    internal static int CountPlannedAndCurrent(PerSubEtaResult submarine)
+        => submarine.CurrentRoute.Count > 0 && submarine.CurrentReturnAtUtc is not null
+            ? checked(submarine.VoyageCount + 1)
+            : submarine.VoyageCount;
+
     public static VoyageProgressPresentation Create(
         PerSubEtaResult submarine,
         int targetRank,
@@ -49,8 +55,8 @@ public static class VoyageProgressFormatter
                 VoyageProgressState.Syncing);
         }
 
-        var hasCurrentVoyage = submarine.CurrentRoute.Count > 0 && submarine.CurrentReturnAtUtc is not null;
-        if (!hasCurrentVoyage)
+        var total = CountPlannedAndCurrent(submarine);
+        if (total == submarine.VoyageCount)
         {
             var count = submarine.VoyageCount;
             return new VoyageProgressPresentation(
@@ -60,7 +66,6 @@ public static class VoyageProgressFormatter
                 VoyageProgressState.Planned);
         }
 
-        var total = checked(submarine.VoyageCount + 1);
         var readyToCollect = submarine.CurrentReturnAtUtc!.Value <= now;
         var currentDescription = readyToCollect ? "ready to collect" : "underway";
         var plannedDescription = submarine.VoyageCount == 0

@@ -183,7 +183,6 @@ public sealed partial class PlannerWindow : Window
 
     public override void Draw()
     {
-        ApplyRefreshProgressUpdates();
         CompleteRefreshIfReady();
         RefreshWhenTrackerDataSettles();
 
@@ -351,7 +350,16 @@ public sealed partial class PlannerWindow : Window
         this.draftDirty = false;
         this.resetDefaultsPreviewActive = false;
         this.saveConfiguration();
-        QueueRefresh();
+        RefreshForSavedSettings(ForecastRefreshMode.Full);
+    }
+
+    private void RefreshForSavedSettings(ForecastRefreshMode mode)
+    {
+        if (this.snapshot is not null)
+            this.snapshot = ForecastSnapshotPolicy.ForSettings(this.snapshot,
+                new PlannerCalculationRequest(this.configuration.Settings, this.configuration.GetSimulationOverrides()),
+                this.catalog.MaximumRank);
+        QueueRefresh(mode);
     }
 
     private void QueueRefresh(ForecastRefreshMode mode = ForecastRefreshMode.Full)
@@ -359,7 +367,7 @@ public sealed partial class PlannerWindow : Window
         if (this.snapshot is null)
             mode = ForecastRefreshMode.Full;
 
-        if (this.refreshTask is { IsCompleted: false })
+        if (this.refreshTask is not null)
         {
             this.pendingRefreshMode = StrongerRefreshMode(this.pendingRefreshMode, mode);
             this.refreshCancellation?.Cancel();
@@ -432,20 +440,29 @@ public sealed partial class PlannerWindow : Window
         try
         {
             var result = task.GetAwaiter().GetResult();
-            this.lastError = string.Empty;
-            this.snapshot = MergeProgressSnapshot(result);
-            this.snapshotDataFingerprint = this.refreshDataFingerprint;
-            this.trackerDataChanged = false;
-            this.nextTrackerDataCheckAtUtc = DateTimeOffset.MinValue;
+            // A settings change can supersede a task after its last cancellation check.
+            this.refreshCancellation?.Token.ThrowIfCancellationRequested();
+            if (result.Status == CalculationStatus.Failed)
+            {
+                this.snapshot = result;
+                this.lastError = result.IncompleteReason ?? "Could not read fleet data.";
+                Plugin.Log.Warning("{TrackerReadFailure}", this.lastError);
+            }
+            else
+            {
+                this.lastError = string.Empty;
+                this.snapshot = MergeProgressSnapshot(result);
+                this.snapshotDataFingerprint = this.refreshDataFingerprint;
+                this.trackerDataChanged = false;
+                this.nextTrackerDataCheckAtUtc = DateTimeOffset.MinValue;
+            }
         }
         catch (OperationCanceledException)
         {
-            if (this.refreshBaseSnapshot is not null)
-                this.snapshot = this.refreshBaseSnapshot;
-            else if (this.snapshot is not null)
+            if (this.snapshot is { IsRunning: true })
                 this.snapshot = MarkSnapshotCancelled(this.snapshot);
             if (this.pendingRefreshMode is null)
-                this.lastError = "Refresh cancelled. Existing results were kept.";
+                this.lastError = "Refresh cancelled. Compatible results were kept.";
         }
         catch (Exception ex)
         {
@@ -467,40 +484,15 @@ public sealed partial class PlannerWindow : Window
         while (this.refreshProgress.TryDequeue(out var update))
             latest = update;
 
-        if (latest is not null)
+        if (latest is not null && this.refreshTask is not null && this.refreshCancellation?.IsCancellationRequested != true)
+        {
+            this.lastError = string.Empty;
             this.snapshot = MergeProgressSnapshot(latest);
+        }
     }
 
     private EtaPlannerSnapshot MergeProgressSnapshot(EtaPlannerSnapshot progress)
-    {
-        var results = progress.Results.ToDictionary(result => Convert.ToHexString(result.FcId));
-        if (this.refreshBaseSnapshot is not null)
-        {
-            var currentFcIds = progress.FcProgress.Select(fc => fc.FcIdKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            foreach (var previous in this.refreshBaseSnapshot.Results)
-            {
-                var key = Convert.ToHexString(previous.FcId);
-                if (!currentFcIds.Contains(key))
-                    continue;
-
-                if (!results.TryGetValue(key, out var replacement) ||
-                    (this.configuration.Settings.TimeoutResultBehavior == TimeoutResultBehavior.KeepLastComplete &&
-                     previous.IsComplete &&
-                     !replacement.IsComplete))
-                {
-                    results[key] = previous;
-                }
-            }
-        }
-
-        return progress with
-        {
-            Results = progress.FreeCompanies
-                .Where(fc => results.ContainsKey(fc.FcIdKey))
-                .Select(fc => results[fc.FcIdKey])
-                .ToArray(),
-        };
-    }
+        => ForecastSnapshotPolicy.Merge(progress, this.refreshBaseSnapshot, this.configuration.Settings.TimeoutResultBehavior);
 
     private static EtaPlannerSnapshot MarkSnapshotCancelled(EtaPlannerSnapshot current)
         => current with

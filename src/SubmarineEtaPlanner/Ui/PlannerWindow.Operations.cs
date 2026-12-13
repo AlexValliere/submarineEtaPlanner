@@ -142,6 +142,8 @@ public sealed partial class PlannerWindow
         var open = DrawCompactOperationsHeader(fc, presentation, progress, fuel, layout);
         if (!open) return;
         DrawFcShortcuts(fc.State.FcIdKey);
+        if (fc.Notice is { } notice)
+            PlannerUi.WrappedText(notice.Detail, PlannerUi.Amber);
         PlannerUi.WrappedText(OperationsCompletionPresentation.Create(fc).Label, PlannerUi.Muted);
         DrawFuelRunway(fc, now);
         ImGui.Spacing();
@@ -192,6 +194,7 @@ public sealed partial class PlannerWindow
             presentation.HasImmediateActions ? PlannerUi.Amber : normal);
         DrawCompactFcHeaderCell(origin, layout, 5, CompactFuelLabel(fuel, true), FuelStatusColor(fuel));
         PlannerUi.Tooltip($"{presentation.FreeCompany} · {presentation.World}\n{presentation.Mode}\n{presentation.Attention}" +
+            (presentation.Notice is { } notice ? "\n" + notice.Detail : "") +
             (fuel.HasFarming ? "\n" + CompactFuelLabel(fuel) : "") +
             (presentation.RanksTooltip.Length > 0 ? "\n\n" + presentation.RanksTooltip : ""));
         return open;
@@ -276,7 +279,7 @@ public sealed partial class PlannerWindow
                 ? eta.LocalDateTime.ToString("g") : "Unavailable";
             PlannerUi.WrappedText($"Target R{submarine.EffectiveTargetRank}: {target}");
             var result = fc.Result?.PerSubResults.FirstOrDefault(sub => sub.SubmarineId == submarine.SubmarineId);
-            if (result?.EtaForecast is { } range)
+            if (result is { IncludedInLevelingTarget: true, EtaForecast: { } range })
                 PlannerUi.WrappedText($"Likely range: {range.P10AtUtc.LocalDateTime:g} – {range.P90AtUtc.LocalDateTime:g}", PlannerUi.Muted);
             foreach (var reason in new[] { submarine.CurrentBuild.UnavailableReason, row.Reason, result?.IncompleteReason }
                 .Where(reason => !string.IsNullOrWhiteSpace(reason)).Distinct())

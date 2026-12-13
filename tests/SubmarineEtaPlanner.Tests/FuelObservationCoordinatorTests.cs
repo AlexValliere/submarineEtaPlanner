@@ -104,6 +104,50 @@ public sealed class FuelObservationCoordinatorTests
         Assert.Equal(Utc(10), Assert.Single(store.Saves[1]).ObservedAtUtc);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FailedSaveRetriesTheLatestObservationAfterBackoffEvenIfLoggedOut(bool loggedIn)
+    {
+        var reader = new FakeReader(Observation(1, 10, 100, Utc(0)));
+        var store = new RecordingStore();
+        using var coordinator = CreateCoordinator(reader, store);
+        coordinator.Tick(Utc(0));
+        store.FailSave = true;
+        reader.Current = Observation(1, 10, 95, Utc(1));
+        coordinator.Tick(Utc(1));
+
+        store.FailSave = false;
+        reader.Current = Observation(1, 10, 90, Utc(1));
+        coordinator.Tick(Utc(1).AddSeconds(1));
+        if (!loggedIn)
+            reader.Current = null;
+        coordinator.Tick(Utc(1).AddSeconds(29));
+        Assert.Equal(2, store.SaveAttempts);
+        Assert.Single(store.Saves);
+
+        coordinator.Tick(Utc(1).AddSeconds(30));
+        coordinator.Tick(Utc(2));
+        Assert.Equal(3, store.SaveAttempts);
+        Assert.Equal(2, store.Saves.Count);
+        Assert.Equal(90, Assert.Single(store.Saves[1]).CeruleumTanks);
+    }
+
+    [Fact]
+    public void DisposeRetriesFailedSaveWithoutWaitingForBackoff()
+    {
+        var reader = new FakeReader(Observation(1, 10, 100, Utc(0)));
+        var store = new RecordingStore { FailSave = true };
+        var coordinator = CreateCoordinator(reader, store);
+        coordinator.Tick(Utc(0));
+        store.FailSave = false;
+
+        coordinator.Dispose();
+
+        Assert.Equal(2, store.SaveAttempts);
+        Assert.Equal(100, Assert.Single(Assert.Single(store.Saves)).CeruleumTanks);
+    }
+
     [Fact]
     public void CurrentLiveObservationSupersedesItsStoredCopy()
     {
@@ -218,12 +262,20 @@ public sealed class FuelObservationCoordinatorTests
         private readonly CharacterFuelObservation[] loaded = loaded?.ToArray() ?? [];
 
         public List<CharacterFuelObservation[]> Saves { get; } = [];
+        public int SaveAttempts { get; private set; }
+        public bool FailSave { get; set; }
 
         public IReadOnlyList<CharacterFuelObservation> Load(ICollection<string> warnings) => this.loaded;
 
-        public void Save(
+        public bool Save(
             IReadOnlyList<CharacterFuelObservation> observations,
-            ICollection<string> warnings) =>
+            ICollection<string> warnings)
+        {
+            SaveAttempts++;
+            if (FailSave)
+                return false;
             Saves.Add(observations.ToArray());
+            return true;
+        }
     }
 }

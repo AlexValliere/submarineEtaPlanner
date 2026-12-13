@@ -4,7 +4,7 @@ internal interface IFuelObservationStore
 {
     IReadOnlyList<CharacterFuelObservation> Load(ICollection<string> warnings);
 
-    void Save(
+    bool Save(
         IReadOnlyList<CharacterFuelObservation> observations,
         ICollection<string> warnings);
 }

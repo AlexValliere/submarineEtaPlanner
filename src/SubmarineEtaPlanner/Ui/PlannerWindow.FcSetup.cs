@@ -1032,7 +1032,7 @@ public sealed partial class PlannerWindow
         ClosePinnedRoutePicker();
         this.saveConfiguration();
         if (applyResult.EtaRefreshRequired)
-            QueueRefresh(ForecastRefreshMode.Incremental);
+            RefreshForSavedSettings(ForecastRefreshMode.Incremental);
     }
 
     private void DrawForgetFuelObservationModal()

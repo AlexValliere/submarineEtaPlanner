@@ -10,6 +10,9 @@ public static class FleetPresentationBuilder
         DateTimeOffset now,
         IReadOnlyDictionary<long, SubmarineAssignment>? submarineAssignments = null)
     {
+        // A saved target may change before the replacement snapshot reaches the UI.
+        if (result?.TargetRank != effectiveSettings.TargetRank)
+            result = null;
         var resultBySubmarine = result?.PerSubResults.ToDictionary(item => item.SubmarineId) ?? [];
         var projections = fc.Submarines
             .Select(submarine => CreateSubmarine(
@@ -28,14 +31,16 @@ public static class FleetPresentationBuilder
             projections.Count(submarine => submarine.EffectiveRole == EffectiveSubmarineRole.Farming),
             projections.Count(submarine => submarine.EffectiveRole == EffectiveSubmarineRole.Paused));
         var farming = fc.Submarines.Count > 0 && fc.Submarines.All(submarine => submarine.Rank >= effectiveSettings.TargetRank);
-        var forecast = result?.CompletionForecast;
+        var hasTarget = projections.Any(sub => sub.EffectiveRole == EffectiveSubmarineRole.Leveling && !sub.IsTargetComplete);
+        var forecast = hasTarget ? result?.CompletionForecast : null;
+        DateTimeOffset? completedAt = hasTarget && result is { IsComplete: true } ? result.FcCompletionAtUtc : null;
         return new FcOperationalProjection(
             fc,
             result,
             effectiveSettings.TargetRank,
             farming ? FleetMode.Farming : FleetMode.Leveling,
             projections,
-            forecast?.P50AtUtc ?? result?.FcCompletionAtUtc,
+            forecast?.P50AtUtc ?? completedAt,
             forecast?.P10AtUtc,
             forecast?.P90AtUtc)
         {
@@ -86,12 +91,22 @@ public static class FleetPresentationBuilder
         {
             unavailableReason = ready
                 ? "No previous or current farming route is available."
-                : "A route is not available until the forecast completes.";
+                : result?.IncompleteReason ?? "A route is not available until the forecast completes.";
         }
         else if (plannedVoyage is not null && !ready && state == OperationalState.Idle)
         {
-            expectedExp = plannedVoyage.ExpGain;
-            projectedRank = plannedVoyage.RankAfter;
+            // A preview can combine repeated trips, but this row describes the next return.
+            if (plannedVoyage.RepeatCount > 1)
+            {
+                expectedExp = plannedVoyage.ExpPerVoyage;
+                projectedRank = catalog.ApplyExp(submarine.Rank, submarine.CurrentExp,
+                    plannedVoyage.ExpPerVoyage, catalog.MaximumRank).Rank;
+            }
+            else
+            {
+                expectedExp = plannedVoyage.ExpGain;
+                projectedRank = plannedVoyage.RankAfter;
+            }
         }
         else
         {
@@ -119,11 +134,14 @@ public static class FleetPresentationBuilder
             OperationalState.Syncing => "Waiting for SubmarineTracker sync",
             _ => "Idle",
         };
-        var immediate = state == OperationalState.ReadyToCollect || state == OperationalState.Idle;
+        var immediate = state == OperationalState.ReadyToCollect ||
+                        (state == OperationalState.Idle && effectiveRole != EffectiveSubmarineRole.Paused);
         DateTimeOffset? nextAction = immediate
             ? now
-            : submarine.ReturnAtUtc == DateTimeOffset.MinValue ? null : submarine.ReturnAtUtc;
-        var includedInLevelingTarget = result?.IncludedInLevelingTarget == true;
+            : state == OperationalState.Idle || submarine.ReturnAtUtc == DateTimeOffset.MinValue ? null : submarine.ReturnAtUtc;
+        var includedInLevelingTarget = effectiveRole == EffectiveSubmarineRole.Leveling && result?.IncludedInLevelingTarget == true;
+        DateTimeOffset? completedAt = result is { IsComplete: true } ? result.EtaAtUtc : null;
+        var targetEta = result?.EtaForecast?.P50AtUtc ?? completedAt;
         return new SubmarineOperationalProjection(
             submarine.SubmarineId,
             submarine.Name,
@@ -139,8 +157,9 @@ public static class FleetPresentationBuilder
             purpose,
             expectedExp,
             projectedRank,
-            includedInLevelingTarget ? ready ? now : result?.EtaAtUtc : null,
-            includedInLevelingTarget ? ready ? 0 : result?.VoyageCount ?? 0 : 0,
+            includedInLevelingTarget ? ready ? now : targetEta : null,
+            !ready && includedInLevelingTarget && result is { CurrentVoyageUnknown: false }
+                ? VoyageProgressFormatter.CountPlannedAndCurrent(result) : 0,
             unavailableReason,
             result?.NextRouteOutcomes ?? [])
         {

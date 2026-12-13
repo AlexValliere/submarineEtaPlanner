@@ -4,6 +4,7 @@ internal sealed class FuelObservationCoordinator : IDisposable
 {
     private static readonly TimeSpan DefaultPollingInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan DefaultTimestampRefreshInterval = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan FailedSaveRetryInterval = TimeSpan.FromSeconds(30);
 
     private readonly ICurrentCharacterFuelReader reader;
     private readonly IFuelObservationStore store;
@@ -14,6 +15,7 @@ internal sealed class FuelObservationCoordinator : IDisposable
 
     private CharacterFuelObservation[] observations;
     private DateTimeOffset nextPollAtUtc = DateTimeOffset.MinValue;
+    private DateTimeOffset? retrySaveAtUtc;
     private bool hasPendingChanges;
     private bool disposed;
 
@@ -69,7 +71,7 @@ internal sealed class FuelObservationCoordinator : IDisposable
             this.LiveObservation = null;
         this.persistedTimestamps.Remove(characterId);
         this.hasPendingChanges = true;
-        SavePending();
+        SavePending(DateTimeOffset.UtcNow, force: true);
         return true;
     }
 
@@ -87,6 +89,8 @@ internal sealed class FuelObservationCoordinator : IDisposable
         if (current is null)
         {
             ClearLiveObservation();
+            if (this.retrySaveAtUtc is not null)
+                SavePending(nowUtc);
             return;
         }
 
@@ -117,8 +121,8 @@ internal sealed class FuelObservationCoordinator : IDisposable
             current.CharacterId,
             DateTimeOffset.MinValue);
         var timestampRefreshDue = nowUtc - persistedTimestamp >= this.timestampRefreshInterval;
-        if (mustSaveImmediately || timestampRefreshDue)
-            SavePending();
+        if (mustSaveImmediately || timestampRefreshDue || this.retrySaveAtUtc is not null)
+            SavePending(nowUtc);
     }
 
     public void Dispose()
@@ -127,7 +131,7 @@ internal sealed class FuelObservationCoordinator : IDisposable
             return;
 
         if (this.hasPendingChanges)
-            SavePending();
+            SavePending(DateTimeOffset.UtcNow, force: true);
 
         this.disposed = true;
     }
@@ -170,9 +174,18 @@ internal sealed class FuelObservationCoordinator : IDisposable
         this.LiveObservation = null;
     }
 
-    private void SavePending()
+    private void SavePending(DateTimeOffset nowUtc, bool force = false)
     {
-        this.store.Save(this.observations, this.warnings);
+        if (!force && nowUtc < this.retrySaveAtUtc)
+            return;
+
+        if (!this.store.Save(this.observations, this.warnings))
+        {
+            this.retrySaveAtUtc = nowUtc.Add(FailedSaveRetryInterval);
+            return;
+        }
+
+        this.retrySaveAtUtc = null;
         foreach (var observation in this.observations)
             this.persistedTimestamps[observation.CharacterId] = observation.ObservedAtUtc;
         this.hasPendingChanges = false;

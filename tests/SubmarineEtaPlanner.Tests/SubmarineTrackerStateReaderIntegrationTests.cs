@@ -1,5 +1,6 @@
 using MessagePack;
 using SubmarineEtaPlanner.Planner;
+using SubmarineEtaPlanner.SubmarineTrackerCompat;
 using SubmarineEtaPlanner.TrackerData;
 using System.Data.SQLite;
 using Xunit;
@@ -9,6 +10,59 @@ namespace SubmarineEtaPlanner.Tests;
 public sealed class SubmarineTrackerStateReaderIntegrationTests
 {
     private const ulong GameFreeCompanyId = 9_876_543_210;
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReadFailureKeepsLastFleetUntilASuccessfulReadEvenWhenThatReadIsEmpty(bool missing)
+    {
+        var directory = Directory.CreateTempSubdirectory("seta-tracker-failure-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, "tracker.db");
+            var settings = EtaSettings.CreateDefault() with { SubmarineTrackerDatabasePathOverride = path, TargetRank = 1 };
+            var catalog = new CompatSubmarineCatalog();
+            var graph = new RouteUnlockGraph(catalog);
+            var service = new EtaPlannerService(new SubmarineTrackerStateReader(),
+                new EtaSimulator(new BuildResolver(catalog), graph, new RouteSelector(catalog, graph), catalog));
+            var now = DateTimeOffset.UtcNow;
+            var first = service.Calculate(settings, now);
+            Assert.Equal(CalculationStatus.Failed, first.Status);
+            Assert.Contains("not found", first.IncompleteReason);
+            Assert.False(File.Exists(path));
+
+            CreateDatabase(path);
+            var valid = service.Calculate(settings, now.AddMinutes(1));
+            Assert.True(valid.IsComplete);
+            Assert.Single(valid.FreeCompanies);
+            Assert.Single(valid.Results);
+            settings.SubmarineTrackerDatabasePathOverride = Path.Combine(directory.FullName, "other.db");
+            if (!missing) SQLiteConnection.CreateFile(settings.SubmarineTrackerDatabasePathOverride);
+
+            var progress = new List<EtaPlannerSnapshot>();
+            var failed = service.Calculate(settings, now.AddMinutes(2), CancellationToken.None,
+                progress.Add, valid, ForecastRefreshMode.Incremental);
+            Assert.Empty(progress);
+            Assert.Equal(CalculationStatus.Failed, failed.Status);
+            Assert.Contains(missing ? "not found" : "Could not read", failed.IncompleteReason);
+            Assert.Same(valid.FreeCompanies, failed.FreeCompanies);
+            Assert.Same(valid.Results, failed.Results);
+            Assert.Equal(valid.GeneratedAtUtc, failed.GeneratedAtUtc);
+
+            settings.SubmarineTrackerDatabasePathOverride = path;
+            Execute(path, "DELETE FROM submarine; DELETE FROM freecompany;");
+            var empty = service.Calculate(settings, now.AddMinutes(3), CancellationToken.None,
+                progress.Add, failed, ForecastRefreshMode.Incremental);
+            Assert.True(empty.IsComplete);
+            Assert.Empty(empty.FreeCompanies);
+            Assert.Empty(empty.Results);
+            Assert.Null(empty.IncompleteReason);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
 
     [Fact]
     public void ReadsCurrentSubmarineTrackerSchemaFromSqlite()

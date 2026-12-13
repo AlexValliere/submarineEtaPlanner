@@ -141,13 +141,14 @@ public sealed partial class PlannerWindow
     private string GetForecastStatus()
     {
         if (!this.getSubmarineTrackerState().IsAvailable) return "Submarine Tracker unavailable";
-        if (!string.IsNullOrWhiteSpace(this.lastError)) return "Calculation notice · see details below";
-        if (this.snapshot is not { } current) return "Loading fleet data…";
         if (this.refreshTask is { IsCompleted: false })
         {
-            var done = current.FcProgress.Count(fc => fc.Status is not (FcCalculationStatus.Queued or FcCalculationStatus.Calculating));
-            return $"Calculating · {done}/{current.FcProgress.Count} FCs processed";
+            if (this.snapshot is not { IsRunning: true } running) return "Reading fleet data…";
+            var done = running.FcProgress.Count(fc => fc.Status is not (FcCalculationStatus.Queued or FcCalculationStatus.Calculating));
+            return $"Calculating · {done}/{running.FcProgress.Count} FCs processed";
         }
+        if (!string.IsNullOrWhiteSpace(this.lastError)) return "Calculation notice · see details below";
+        if (this.snapshot is not { } current) return "Loading fleet data…";
         if (this.trackerDataChanged) return "New tracker data detected · updating shortly";
         if (current.FreeCompanies.Count == 0)
             return "No submarines tracked yet";

@@ -74,9 +74,8 @@ public readonly record struct CalculationSettingsFingerprint(string Value)
             writer.Write((int)settings.SimulationMode);
             writer.Write(settings.PrioritizeSubSlots);
             writer.Write((int)settings.RouteGoal);
-            writer.Write(settings.DurationLimitHours);
+            writer.Write(settings.GetEffectiveDurationLimitHours());
             writer.Write((int)settings.EtaModel);
-            writer.Write(settings.PracticalMaxVoyageHours);
             writer.Write(settings.OptimizeExpPerHour);
             writer.Write((int)settings.UnknownCurrentVoyagePolicy);
             writer.Write(settings.MaxPreviewVoyagesPerSubmarine);

@@ -8,6 +8,8 @@ public interface ISubmarineTrackerStateReader
 {
     SubmarineTrackerDataFingerprint GetDataFingerprint(EtaSettings settings);
 
+    /// <summary>An empty list means the database was read successfully and contains no fleets.</summary>
+    /// <exception cref="IOException">The tracker database or required fleet tables could not be read.</exception>
     IReadOnlyList<FcState> Read(
         EtaSettings settings,
         ICollection<string> warnings,
@@ -29,10 +31,7 @@ public sealed class SubmarineTrackerStateReader(ISalvageValueCatalog? salvageVal
     {
         var dbPath = ResolveDatabasePath(settings);
         if (!File.Exists(dbPath))
-        {
-            warnings.Add($"SubmarineTracker database was not found at {dbPath}.");
-            return [];
-        }
+            throw new FileNotFoundException($"SubmarineTracker database was not found at {dbPath}.", dbPath);
 
         try
         {
@@ -59,10 +58,9 @@ public sealed class SubmarineTrackerStateReader(ISalvageValueCatalog? salvageVal
             transaction.Commit();
             return states;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            warnings.Add($"Could not read SubmarineTracker database: {ex.Message}");
-            return [];
+            throw new IOException($"Could not read the SubmarineTracker database. {ex.Message}", ex);
         }
     }
 

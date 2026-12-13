@@ -515,6 +515,9 @@ public sealed class EtaSimulatorTests
         var result = simulator.Simulate(fc, settings, DateTimeOffset.UnixEpoch);
 
         Assert.Contains(result.PerSubResults.Single().Warnings, w => w.Contains("unknown", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("Current voyage route is unknown for Sub.", result.IncompleteReason);
+        Assert.Null(result.CompletionForecast);
+        Assert.Null(result.PerSubResults.Single().EtaForecast);
         Assert.Equal(0, result.PerSubResults.Single().VoyageCount);
         Assert.Empty(result.PerSubResults.Single().CurrentRoute);
     }
@@ -538,6 +541,146 @@ public sealed class EtaSimulatorTests
         Assert.False(sub.IsComplete);
         Assert.True(sub.FinalRank < settings.TargetRank);
         Assert.Contains("stopped", sub.IncompleteReason ?? string.Empty);
+        Assert.Equal(sub.IncompleteReason, result.IncompleteReason);
+        Assert.Null(result.CompletionForecast);
+        Assert.Null(sub.EtaForecast);
+        Assert.Single(sub.VoyagePreview);
+    }
+
+    [Fact]
+    public void NoEligibleRouteLeavesReadinessUnavailableInsteadOfShowingTheStopTime()
+    {
+        var catalog = new ScriptedCatalog(routeDuration: TimeSpan.FromHours(30));
+        var settings = EtaSettings.CreateDefault() with { TargetRank = 2, PracticalMaxVoyageHours = 24 };
+        var fc = CreateFc(new HashSet<uint> { 99 }, CreateSub(rank: 1));
+        var now = DateTimeOffset.UnixEpoch;
+
+        var result = CreateSimulator(catalog).Simulate(fc, settings, now);
+        var projection = FleetPresentationBuilder.Create(fc, result, settings, catalog, now);
+
+        Assert.False(result.IsComplete);
+        Assert.Equal(0, result.ProbabilitySampleCount);
+        Assert.Contains("No valid route found", result.IncompleteReason);
+        Assert.Contains("24-hour limit", result.IncompleteReason);
+        Assert.Equal(result.IncompleteReason, Assert.Single(projection.Submarines).ProjectionUnavailableReason);
+        Assert.Null(result.CompletionForecast);
+        Assert.Null(Assert.Single(result.PerSubResults).EtaForecast);
+        Assert.Null(projection.CompletionP10AtUtc);
+        Assert.Null(projection.CompletionP50AtUtc);
+        Assert.Null(projection.CompletionP90AtUtc);
+        Assert.Null(Assert.Single(projection.Submarines).TargetEtaAtUtc);
+        Assert.Contains("Expected readiness unavailable", OperationsCompletionPresentation.Create(projection).Label);
+    }
+
+    [Theory]
+    [InlineData(SimulationMode.Fleet)]
+    [InlineData(SimulationMode.OptimisticPerSub)]
+    public void IncompleteFleetKeepsCompletedSubmarineEtaAndUnfinishedVoyagePreview(SimulationMode mode)
+    {
+        var catalog = new ScriptedCatalog(routeExp: 100);
+        var settings = EtaSettings.CreateDefault() with
+        {
+            SimulationMode = mode,
+            TargetRank = 3,
+            SimulationSafetyVoyageCapPerSubmarine = 1,
+            CollectionDelayMinutes = 0,
+        };
+        var fc = CreateFc(new HashSet<uint> { 99 },
+            CreateSub(1, "Finishes", 2) with { NextLevelExp = 100 },
+            CreateSub(2, "Stopped", 1) with { NextLevelExp = 100 });
+        var now = DateTimeOffset.UnixEpoch;
+
+        var result = CreateSimulator(catalog).Simulate(fc, settings, now);
+        var projection = FleetPresentationBuilder.Create(fc, result, settings, catalog, now);
+
+        Assert.Equal(0, result.ProbabilitySampleCount);
+        Assert.Null(result.CompletionForecast);
+        Assert.Null(projection.CompletionP50AtUtc);
+        var finished = Assert.Single(result.PerSubResults, sub => sub.SubmarineId == 1);
+        var stopped = Assert.Single(result.PerSubResults, sub => sub.SubmarineId == 2);
+        Assert.Equal(now.AddHours(1), finished.EtaForecast?.P50AtUtc);
+        Assert.Null(stopped.EtaForecast);
+        Assert.Single(stopped.VoyagePreview);
+        Assert.Equal(now.AddHours(1), projection.Submarines.Single(sub => sub.SubmarineId == 1).TargetEtaAtUtc);
+        Assert.Null(projection.Submarines.Single(sub => sub.SubmarineId == 2).TargetEtaAtUtc);
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(24, false)]
+    [InlineData(36, true)]
+    [InlineData(48, true)]
+    public void DurationLimitFollowsActiveStrategyAndFcOverride(int recommendedCap, bool acceptsRoute)
+    {
+        var catalog = new ScriptedCatalog(routeDuration: TimeSpan.FromHours(30));
+        var selector = new RouteSelector(catalog, new RouteUnlockGraph(catalog));
+        var settings = EtaSettings.CreateDefault() with
+        {
+            EtaModel = EtaModel.ExactRouteSearch,
+            DurationLimitHours = 24,
+            PracticalMaxVoyageHours = recommendedCap,
+        };
+        bool CanSail(EtaSettings effective) => selector.SelectNextRoute(CreateSub(rank: 10),
+            new UnlockState([99], [99], [], []), catalog.ResolveBuild("TEST", 10), effective,
+            fleetMode: false).Route.Count > 0;
+
+        Assert.False(CanSail(settings));
+        Assert.Equal(acceptsRoute, CanSail(EffectiveEtaSettingsResolver.Resolve(settings,
+            new FcSimulationOverride(Strategy: FcStrategyPreset.Recommended), 149)));
+        settings.EtaModel = EtaModel.PracticalLeveling;
+        Assert.Equal(acceptsRoute, CanSail(settings));
+        Assert.Equal(CalculationSettingsFingerprint.Create(settings),
+            CalculationSettingsFingerprint.Create(settings with { DurationLimitHours = 12 }));
+        Assert.False(CanSail(EffectiveEtaSettingsResolver.Resolve(settings,
+            new FcSimulationOverride(Strategy: FcStrategyPreset.ImmediateExpOnly), 149)));
+        settings.EtaModel = EtaModel.ExactRouteSearch;
+        Assert.Equal(24, settings.GetEffectiveDurationLimitHours());
+        Assert.False(CanSail(settings));
+    }
+
+    [Theory]
+    [InlineData(SimulationMode.Fleet)]
+    [InlineData(SimulationMode.OptimisticPerSub)]
+    public void IdleProjectionShowsOneReturnWhilePreviewPreservesTheBatch(SimulationMode mode)
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var catalog = new ScriptedCatalog(routeExp: 25);
+        var settings = EtaSettings.CreateDefault() with { TargetRank = 2, SimulationMode = mode };
+        var fc = CreateFc(new HashSet<uint> { 99 }, CreateSub() with { NextLevelExp = 100 });
+        var result = CreateSimulator(catalog).Simulate(fc, settings, now);
+        var row = Assert.Single(FleetPresentationBuilder.Create(fc, result, settings, catalog, now).Submarines);
+        var batch = Assert.Single(result.PlannedRoutes);
+
+        Assert.Equal(4, batch.RepeatCount);
+        Assert.Equal(100u, batch.ExpGain);
+        Assert.Equal(2, batch.RankAfter);
+        Assert.Equal(25u, row.ExpectedExp);
+        Assert.Equal(1, row.ProjectedRank);
+        Assert.Equal(4, row.VoyagesRemaining);
+    }
+
+    [Theory]
+    [InlineData(1, 75, 1)]
+    [InlineData(-1, 75, 1)]
+    [InlineData(1, 0, 4)]
+    [InlineData(-1, 0, 4)]
+    public void RemainingCountIncludesAnUnderwayOrUncollectedVoyage(int hours, int currentExp, int expected)
+    {
+        var now = DateTimeOffset.UnixEpoch.AddDays(1);
+        var catalog = new ScriptedCatalog(routeExp: 25);
+        var settings = EtaSettings.CreateDefault() with { TargetRank = 2, CollectionDelayMinutes = 0 };
+        var fc = CreateFc(new HashSet<uint> { 99 }, CreateSub(currentExp: (uint)currentExp) with
+        {
+            NextLevelExp = 100,
+            CurrentRoute = [99],
+            ReturnAtUtc = now.AddHours(hours),
+        });
+        var result = CreateSimulator(catalog).Simulate(fc, settings, now);
+        var row = Assert.Single(FleetPresentationBuilder.Create(fc, result, settings, catalog, now).Submarines);
+
+        Assert.Equal(expected - 1, result.VoyageCount);
+        Assert.Equal(expected, row.VoyagesRemaining);
+        Assert.Equal(expected, VoyageProgressFormatter.Create(result.PerSubResults[0], settings.TargetRank, now).VoyagesLeft);
     }
 
     [Fact]
@@ -1075,6 +1218,10 @@ public sealed class EtaSimulatorTests
         Assert.False(result.IsComplete);
         Assert.Equal(0, result.ProbabilitySampleCount);
         Assert.Contains(result.Warnings, warning => warning.Contains("minimum probability samples"));
+        Assert.True(result.TimedOut);
+        Assert.Contains("Calculation time limit reached", result.IncompleteReason);
+        Assert.Null(result.CompletionForecast);
+        Assert.Null(Assert.Single(result.PerSubResults).EtaForecast);
     }
 
     [Fact]

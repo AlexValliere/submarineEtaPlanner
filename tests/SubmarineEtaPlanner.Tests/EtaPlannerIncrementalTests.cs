@@ -7,6 +7,119 @@ namespace SubmarineEtaPlanner.Tests;
 public sealed class EtaPlannerIncrementalTests
 {
     [Fact]
+    public void SavingAnOverrideImmediatelyHidesOnlyIncompatibleEstimatesEvenIfRefreshIsCancelled()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var reader = new MutableStateReader([CreateFc(1, 80, now.AddDays(1)), CreateFc(2, 80, now.AddDays(1))]);
+        var service = new EtaPlannerService(reader, new RecordingSimulator());
+        var settings = Settings() with { TargetRank = 90 };
+        var initial = service.Calculate(settings, now);
+        var updated = new PlannerCalculationRequest(settings,
+            new Dictionary<string, FcSimulationOverride> { ["01"] = new(TargetRank: 100) });
+
+        var filtered = ForecastSnapshotPolicy.ForSettings(initial, updated, 149);
+
+        Assert.False(filtered.IsComplete);
+        Assert.Equal("02", Convert.ToHexString(Assert.Single(filtered.Results).FcId));
+        Assert.Equal(FcCalculationStatus.Partial, Progress(filtered, "01").Status);
+        Assert.Equal(FcCalculationStatus.Complete, Progress(filtered, "02").Status);
+        Assert.Equal(2, filtered.FreeCompanies.Count);
+        Assert.Same(initial, ForecastSnapshotPolicy.ForSettings(initial,
+            PlannerCalculationRequest.FromGlobalSettings(settings), 149));
+    }
+
+    [Theory]
+    [InlineData("target")]
+    [InlineData("data")]
+    [InlineData("role")]
+    [InlineData("strategy")]
+    [InlineData("hidden")]
+    public void OldEstimatesNeverCrossChangedInputsDuringProgressOrPartialResults(string change)
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var reader = new MutableStateReader([CreateFc(1, 80, now.AddDays(1))]);
+        var simulator = new RecordingSimulator();
+        var service = new EtaPlannerService(reader, simulator);
+        var settings = Settings() with { TargetRank = 90 };
+        var initial = service.Calculate(settings, now);
+        var request = PlannerCalculationRequest.FromGlobalSettings(settings);
+        if (change == "target") settings.TargetRank = 100;
+        if (change == "data") reader.FreeCompanies = [CreateFc(1, 81, now.AddDays(1))];
+        if (change == "hidden") request = request with { HiddenFreeCompanyIds = new HashSet<string> { "01" } };
+        if (change is "role" or "strategy")
+            request = new PlannerCalculationRequest(settings, new Dictionary<string, FcSimulationOverride>
+            {
+                ["01"] = change == "role"
+                    ? new() { SubmarineAssignments = new Dictionary<long, SubmarineAssignment> { [1] = SubmarineAssignment.Paused } }
+                    : new(Strategy: FcStrategyPreset.ImmediateExpOnly),
+            });
+        simulator.ReturnPartial = true;
+        var updates = new List<EtaPlannerSnapshot>();
+        service.Calculate(request, now.AddHours(1), CancellationToken.None, updates.Add);
+
+        Assert.All(updates, update =>
+        {
+            var merged = ForecastSnapshotPolicy.Merge(update, initial, TimeoutResultBehavior.KeepLastComplete);
+            Assert.Equal(update.Results, merged.Results);
+        });
+    }
+
+    [Fact]
+    public void CompatibleCompleteEstimateCanBeKeptWithoutReplacingProgressOrNewerSuccess()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var reader = new MutableStateReader([CreateFc(1, 80, now.AddDays(1))]);
+        var simulator = new RecordingSimulator();
+        var service = new EtaPlannerService(reader, simulator);
+        var initial = service.Calculate(Settings(), now);
+        simulator.ReturnPartial = true;
+        var updates = new List<EtaPlannerSnapshot>();
+        var partial = service.Calculate(Settings(), now.AddMinutes(1), CancellationToken.None, updates.Add);
+        var kept = ForecastSnapshotPolicy.Merge(partial, initial, TimeoutResultBehavior.KeepLastComplete);
+        Assert.Same(initial.Results[0], Assert.Single(kept.Results));
+        Assert.Same(initial.Results[0], Assert.Single(ForecastSnapshotPolicy.Merge(
+            updates[0], initial, TimeoutResultBehavior.KeepLastComplete).Results));
+        Assert.Equal(FcCalculationStatus.Partial, Assert.Single(kept.FcProgress).Status);
+        Assert.False(kept.IsComplete);
+        Assert.Same(partial.Results[0], Assert.Single(ForecastSnapshotPolicy.Merge(
+            partial, initial, TimeoutResultBehavior.ShowPartial).Results));
+        simulator.ReturnPartial = false;
+        var newer = service.Calculate(Settings(), now.AddMinutes(2));
+        Assert.Same(newer.Results[0], Assert.Single(ForecastSnapshotPolicy.Merge(
+            newer, initial, TimeoutResultBehavior.KeepLastComplete).Results));
+    }
+
+    [Fact]
+    public void TimedOutRefreshLabelsTheOriginalForecastAndKeepsItsTimestamp()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var reader = new MutableStateReader([CreateFc(1, 80, now.AddDays(1))]);
+        var simulator = new RecordingSimulator();
+        var service = new EtaPlannerService(reader, simulator);
+        var initial = service.Calculate(Settings(), now);
+        simulator.ReturnPartial = true;
+        simulator.TimedOut = true;
+        var timeout = service.Calculate(Settings(), now.AddHours(1));
+        var kept = ForecastSnapshotPolicy.Merge(timeout, initial, TimeoutResultBehavior.KeepLastComplete);
+        var progress = Assert.Single(kept.FcProgress);
+        var result = Assert.Single(kept.Results);
+        var notice = ForecastNotice.Create(progress, result, readFailed: false);
+
+        Assert.Equal(FcCalculationStatus.TimedOut, progress.Status);
+        Assert.Same(initial.Results[0], result);
+        Assert.NotNull(notice);
+        Assert.Equal("Timed out", notice.Label);
+        Assert.Contains("last complete forecast", notice.Detail);
+        Assert.Contains(now.LocalDateTime.ToString("g"), notice.Detail);
+        var partial = ForecastSnapshotPolicy.Merge(timeout, initial, TimeoutResultBehavior.ShowPartial);
+        var partialNotice = ForecastNotice.Create(progress, partial.Results[0], readFailed: false);
+        Assert.NotNull(partialNotice);
+        Assert.DoesNotContain("last complete forecast", partialNotice.Detail);
+        Assert.Null(ForecastNotice.Create(initial.FcProgress[0], result, readFailed: false));
+        Assert.Equal("Previous", ForecastNotice.Create(initial.FcProgress[0], result, readFailed: true)?.Label);
+    }
+
+    [Fact]
     public void IncrementalRefreshOnlyCalculatesChangedFc()
     {
         var now = DateTimeOffset.UnixEpoch.AddDays(100);
@@ -451,6 +564,7 @@ public sealed class EtaPlannerIncrementalTests
         public List<IReadOnlySet<long>> Scopes { get; } = [];
 
         public bool ReturnPartial { get; set; }
+        public bool TimedOut { get; set; }
 
         public EtaResult Simulate(
             FcState fc,
@@ -488,7 +602,10 @@ public sealed class EtaPlannerIncrementalTests
                 [],
                 [],
                 ReturnPartial ? CalculationStatus.Partial : CalculationStatus.Complete,
-                ReturnPartial ? "Fixture partial result." : null);
+                ReturnPartial ? "Fixture partial result." : null)
+            {
+                TimedOut = TimedOut,
+            };
         }
 
         public EtaResult Simulate(
