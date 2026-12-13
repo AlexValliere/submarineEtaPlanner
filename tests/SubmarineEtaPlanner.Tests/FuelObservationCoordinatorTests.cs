@@ -5,9 +5,6 @@ namespace SubmarineEtaPlanner.Tests;
 
 public sealed class FuelObservationCoordinatorTests
 {
-    private static readonly TimeSpan PollingInterval = TimeSpan.FromSeconds(1);
-    private static readonly TimeSpan TimestampRefreshInterval = TimeSpan.FromMinutes(10);
-
     [Fact]
     public void SwitchingCharactersPreservesTheOtherCharactersObservation()
     {
@@ -73,6 +70,11 @@ public sealed class FuelObservationCoordinatorTests
         Assert.Equal(1, reader.ReadCount);
         Assert.Single(store.Saves);
         Assert.Equal(100, Assert.Single(coordinator.Observations).CeruleumTanks);
+
+        coordinator.Tick(Utc(0).AddSeconds(1));
+        Assert.Equal(2, reader.ReadCount);
+        Assert.Equal(2, store.Saves.Count);
+        Assert.Equal(200, Assert.Single(coordinator.Observations).CeruleumTanks);
     }
 
     [Fact]
@@ -98,6 +100,8 @@ public sealed class FuelObservationCoordinatorTests
         using var coordinator = CreateCoordinator(reader, store);
         coordinator.Tick(Utc(0));
 
+        coordinator.Tick(Utc(10).AddSeconds(-1));
+        Assert.Single(store.Saves);
         coordinator.Tick(Utc(10));
 
         Assert.Equal(2, store.Saves.Count);
@@ -127,6 +131,7 @@ public sealed class FuelObservationCoordinatorTests
         Assert.Single(store.Saves);
 
         coordinator.Tick(Utc(1).AddSeconds(30));
+        Assert.Equal(3, store.SaveAttempts);
         coordinator.Tick(Utc(2));
         Assert.Equal(3, store.SaveAttempts);
         Assert.Equal(2, store.Saves.Count);
@@ -280,7 +285,7 @@ public sealed class FuelObservationCoordinatorTests
     private static FuelObservationCoordinator CreateCoordinator(
         ICurrentCharacterFuelReader reader,
         IFuelObservationStore store) =>
-        new(reader, store, [], PollingInterval, TimestampRefreshInterval);
+        new(reader, store, []);
 
     private static CharacterFuelObservation Observation(
         ulong characterId,

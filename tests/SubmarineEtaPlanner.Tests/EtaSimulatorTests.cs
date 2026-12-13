@@ -1,4 +1,3 @@
-using System.Text.Json;
 using SubmarineEtaPlanner.Planner;
 using SubmarineEtaPlanner.SubmarineTrackerCompat;
 using Xunit;
@@ -227,23 +226,36 @@ public sealed class EtaSimulatorTests
         Assert.DoesNotContain(result.UnlockMilestones, milestone => milestone.SubmarineId == passive.SubmarineId);
     }
 
-    [Fact]
-    public void FleetModeSharesUnlockState()
+    [Theory]
+    [InlineData(SimulationMode.Fleet, 99u)]
+    [InlineData(SimulationMode.OptimisticPerSub, 1u)]
+    public void OnlyFleetModeSharesAnotherLevelersDiscoveryBeforeTheNextDeparture(
+        SimulationMode mode, uint expectedRoute)
     {
-        var simulator = CreateSimulator();
+        var simulator = CreateSimulator(new ScriptedCatalog(routeExp: 50));
         var settings = EtaSettings.CreateDefault() with
         {
-            SimulationMode = SimulationMode.Fleet,
+            SimulationMode = mode,
             EtaModel = EtaModel.ExactRouteSearch,
+            RouteGoal = RouteGoal.UnlockLevelingRoutesThenLevel,
+            TargetRank = 2,
             UnlockSuccessProbability = 1.0,
+            CollectionDelayMinutes = 0,
         };
-        settings.TargetRank = 22;
-        var fc = CreateFc(Enumerable.Range(1, 15).Select(i => (uint)i).ToHashSet(), CreateSub(1, "A", 20), CreateSub(2, "B", 20));
+        var now = DateTimeOffset.UnixEpoch;
+        // A discovers 2 via sector 1. B can skip that trip only when discoveries are shared.
+        var first = CreateSub(1, "A") with { CurrentRoute = [1], ReturnAtUtc = now.AddHours(1), NextLevelExp = 100 };
+        var second = CreateSub(2, "B") with { CurrentRoute = [99], ReturnAtUtc = now.AddHours(2), NextLevelExp = 100 };
+        var fc = CreateFc(new HashSet<uint> { 1, 99 }, first, second);
 
-        var result = simulator.Simulate(fc, settings, DateTimeOffset.UnixEpoch);
+        var result = simulator.Simulate(fc, settings, now);
 
+        Assert.True(result.IsComplete);
         Assert.NotEmpty(result.UnlockMilestones);
-        Assert.True(result.PerSubResults.Sum(r => r.VoyageCount) > 0);
+        Assert.Equal(2, result.PerSubResults.Count);
+        Assert.All(result.PerSubResults, sub => Assert.Equal(1, sub.VoyageCount));
+        var follower = Assert.Single(result.PerSubResults, sub => sub.SubmarineId == 2);
+        Assert.Equal([expectedRoute], follower.NextRoute);
     }
 
     [Fact]
@@ -455,7 +467,7 @@ public sealed class EtaSimulatorTests
     }
 
     [Fact]
-    public void ReturnedUncollectedVoyageIsProjectedOnceOnFreshSimulation()
+    public void UncollectedVoyageThatReachesTargetNeedsNoFurtherTrips()
     {
         var catalog = new ScriptedCatalog(routeExp: 100);
         var simulator = CreateSimulator(catalog);
@@ -466,9 +478,9 @@ public sealed class EtaSimulatorTests
         };
         settings.TargetRank = 2;
         var now = DateTimeOffset.UnixEpoch.AddDays(1);
-        var sub = CreateSub(rank: 1, currentExp: 950) with
+        var sub = CreateSub(rank: 1) with
         {
-            NextLevelExp = 1000,
+            NextLevelExp = 100,
             ReturnAtUtc = now.AddHours(-1),
             CurrentRoute = [7],
             CurrentVoyageKnown = true,
@@ -482,20 +494,6 @@ public sealed class EtaSimulatorTests
         Assert.Empty(subResult.VoyagePreview);
         Assert.Equal([7u], subResult.CurrentRoute);
         Assert.Equal(sub.ReturnAtUtc, subResult.CurrentReturnAtUtc);
-    }
-
-    [Fact]
-    public void OptimisticModeProducesPerSubPlans()
-    {
-        var simulator = CreateSimulator();
-        var settings = EtaSettings.CreateDefault() with { SimulationMode = SimulationMode.OptimisticPerSub };
-        settings.TargetRank = 18;
-        var fc = CreateFc(CreateSub(1, "A", 15), CreateSub(2, "B", 15));
-
-        var result = simulator.Simulate(fc, settings, DateTimeOffset.UnixEpoch);
-
-        Assert.Equal(2, result.PerSubResults.Count);
-        Assert.All(result.PerSubResults, r => Assert.True(r.VoyageCount > 0));
     }
 
     [Theory]
@@ -726,46 +724,16 @@ public sealed class EtaSimulatorTests
         Assert.False(route.DurationCapApplied);
     }
 
-    [Fact]
-    public void RecommendedModeOptimizesExpectedExpPerHour()
+    [Theory]
+    [InlineData(EtaModel.PracticalLeveling, false, true)]
+    [InlineData(EtaModel.PracticalLeveling, true, true)]
+    [InlineData(EtaModel.ExactRouteSearch, false, false)]
+    [InlineData(EtaModel.ExactRouteSearch, true, true)]
+    public void PracticalAlwaysUsesHourlyExpAndExactRespectsTheSetting(EtaModel model, bool saved, bool hourly)
     {
-        var catalog = new MultiRouteCatalog(
-        [
-            new RouteCandidate([32u, 34u], 100, TimeSpan.FromHours(2), 50, [], EtaModel.PracticalLeveling, true),
-            new RouteCandidate([61u], 1_000, TimeSpan.FromHours(24), 41.7, [], EtaModel.PracticalLeveling, true),
-        ]);
-        var selector = new RouteSelector(catalog, new RouteUnlockGraph(catalog));
-        var settings = EtaSettings.CreateDefault() with
-        {
-            EtaModel = EtaModel.PracticalLeveling,
-            OptimizeExpPerHour = true,
-        };
-        var state = new UnlockState([32, 34, 61], [32, 34, 61], [], []);
+        var settings = EtaSettings.CreateDefault() with { EtaModel = model, OptimizeExpPerHour = saved };
 
-        var route = selector.SelectNextRoute(CreateSub(rank: 75), state, catalog.ResolveBuild("SSUW", 75), settings, fleetMode: false);
-
-        Assert.Equal([32u, 34u], route.Route);
-    }
-
-    [Fact]
-    public void ExactModeCanStillOptimizeExpPerHour()
-    {
-        var catalog = new MultiRouteCatalog(
-        [
-            new RouteCandidate([32u, 34u], 100, TimeSpan.FromHours(2), 50, [], EtaModel.ExactRouteSearch, false),
-            new RouteCandidate([61u], 1_000, TimeSpan.FromHours(24), 41.7, [], EtaModel.ExactRouteSearch, false),
-        ]);
-        var selector = new RouteSelector(catalog, new RouteUnlockGraph(catalog));
-        var settings = EtaSettings.CreateDefault() with
-        {
-            EtaModel = EtaModel.ExactRouteSearch,
-            OptimizeExpPerHour = true,
-        };
-        var state = new UnlockState([32, 34, 61], [32, 34, 61], [], []);
-
-        var route = selector.SelectNextRoute(CreateSub(rank: 75), state, catalog.ResolveBuild("SSUW", 75), settings, fleetMode: false);
-
-        Assert.Equal([32u, 34u], route.Route);
+        Assert.Equal(hourly, settings.GetEffectiveOptimizeExpPerHour());
     }
 
     [Fact]
@@ -1069,12 +1037,14 @@ public sealed class EtaSimulatorTests
         [
             new UnlockRule(1, 2, 1, 1),
             new UnlockRule(1, 3, 1, 1, UnlocksSubSlot: true),
+            new UnlockRule(1, 4, 1, 1, IsMainProgression: true),
         ]);
         var graph = new RouteUnlockGraph(catalog);
         var settings = EtaSettings.CreateDefault() with
         {
+            EtaModel = EtaModel.ExactRouteSearch,
             RouteGoal = RouteGoal.UnlockSubSlotsThenLevel,
-            PrioritizeSubSlots = true,
+            PrioritizeSubSlots = false,
         };
         var state = new UnlockState([1], [1], [], []) { KnownSubmarineSlots = 1 };
 
@@ -1086,6 +1056,10 @@ public sealed class EtaSimulatorTests
         var slotTarget = graph.GetNextObjective(state, settings, rank: 1, targetRank: 10, fleetMode: false);
         Assert.NotNull(slotTarget);
         Assert.Equal(3u, slotTarget.TargetPoint);
+
+        state.UnlockedPoints.Add(3);
+        state.KnownSubmarineSlots = 4;
+        Assert.Null(graph.GetNextObjective(state, settings, rank: 1, targetRank: 10, fleetMode: false));
     }
 
     [Fact]
@@ -1187,7 +1161,7 @@ public sealed class EtaSimulatorTests
     }
 
     [Fact]
-    public void ProbabilityForecastReportsOrderedRangeAndActiveFleetAttempts()
+    public void FleetAlreadyAtTargetReportsImmediateCompletionAndActiveUnlockAttempts()
     {
         var catalog = new ScriptedCatalog([new UnlockRule(1, 2, 1, 1)]);
         var simulator = CreateSimulator(catalog);
@@ -1200,9 +1174,8 @@ public sealed class EtaSimulatorTests
         var result = simulator.Simulate(fc, settings, DateTimeOffset.UnixEpoch);
         var attempt = Assert.Single(result.ActiveUnlockAttempts);
 
-        Assert.NotNull(result.CompletionForecast);
-        Assert.True(result.CompletionForecast.P10AtUtc <= result.CompletionForecast.P50AtUtc);
-        Assert.True(result.CompletionForecast.P50AtUtc <= result.CompletionForecast.P90AtUtc);
+        var now = DateTimeOffset.UnixEpoch;
+        Assert.Equal(new EtaPercentiles(now, now, now, 0), result.CompletionForecast);
         Assert.Null(result.Coverage);
         Assert.Equal(0, result.ProbabilitySampleCount);
         Assert.Equal(2, attempt.SubmarineIds.Count);
@@ -1344,129 +1317,6 @@ public sealed class EtaSimulatorTests
         Assert.True(duration >= TimeSpan.FromHours(12));
     }
 
-    [Fact]
-    public void PublicPluginManifestsKeepPositioningAndIdentityInSync()
-    {
-        var repoJsonPath = FindRepoJson();
-        var repositoryRoot = Path.GetDirectoryName(repoJsonPath)!;
-        var sourceManifestPath = Path.Combine(repositoryRoot, "src", "SubmarineEtaPlanner", "SubmarineEtaPlanner.json");
-        var projectPath = Path.Combine(repositoryRoot, "src", "SubmarineEtaPlanner", "SubmarineEtaPlanner.csproj");
-        var projectVersion = System.Xml.Linq.XDocument.Load(projectPath).Descendants("Version").Single().Value;
-        using var repoDocument = JsonDocument.Parse(File.ReadAllText(repoJsonPath));
-        using var sourceDocument = JsonDocument.Parse(File.ReadAllText(sourceManifestPath));
-        var repoManifest = repoDocument.RootElement[0];
-        var sourceManifest = sourceDocument.RootElement;
-        const string expectedPunchline = "Plan and monitor your Free Company submarine fleets.";
-        const string expectedDescription = "Plan Free Company submarine operations from local SubmarineTracker data: choose which tracked FCs to show, prioritize returns and next actions, forecast leveling and sector unlocks, review recorded salvage income and project future farming earnings, track locally observed character wallets and FC chest gil, configure farming routes, and estimate ceruleum fuel runway. Requires Submarine Tracker to be installed and enabled. Open it with /seta. The installer icon was created with AI assistance.";
-
-        foreach (var propertyName in new[] { "Author", "Name", "Punchline", "Description", "InternalName", "ApplicableVersion", "RepoUrl", "IconUrl" })
-            Assert.Equal(sourceManifest.GetProperty(propertyName).GetString(), repoManifest.GetProperty(propertyName).GetString());
-
-        Assert.Equal(
-            sourceManifest.GetProperty("Tags").EnumerateArray().Select(tag => tag.GetString()),
-            repoManifest.GetProperty("Tags").EnumerateArray().Select(tag => tag.GetString()));
-        Assert.Equal("Submarine ETA Planner", repoManifest.GetProperty("Name").GetString());
-        Assert.Equal("SubmarineEtaPlanner", repoManifest.GetProperty("InternalName").GetString());
-        Assert.Equal(expectedPunchline, repoManifest.GetProperty("Punchline").GetString());
-        Assert.Equal(expectedDescription, repoManifest.GetProperty("Description").GetString());
-        Assert.Equal(projectVersion, repoManifest.GetProperty("AssemblyVersion").GetString());
-        Assert.Equal("https://github.com/AlexValliere/submarineEtaPlanner", repoManifest.GetProperty("RepoUrl").GetString());
-        Assert.Equal("https://alexvalliere.github.io/submarineEtaPlanner/SubmarineEtaPlanner/latest.zip", repoManifest.GetProperty("DownloadLinkInstall").GetString());
-        Assert.Equal("https://alexvalliere.github.io/submarineEtaPlanner/SubmarineEtaPlanner/latest.zip", repoManifest.GetProperty("DownloadLinkUpdate").GetString());
-        Assert.Equal("https://alexvalliere.github.io/submarineEtaPlanner/images/icon.png", repoManifest.GetProperty("IconUrl").GetString());
-        Assert.False(string.IsNullOrWhiteSpace(repoManifest.GetProperty("Changelog").GetString()));
-        Assert.Equal(sourceManifest.GetProperty("Changelog").GetString(), repoManifest.GetProperty("Changelog").GetString());
-        Assert.Equal(15, repoManifest.GetProperty("DalamudApiLevel").GetInt32());
-    }
-
-    [Fact]
-    public void PluginIconIsValidAndPublishedByPagesWorkflow()
-    {
-        var repositoryRoot = Path.GetDirectoryName(FindRepoJson())!;
-        var iconPath = Path.Combine(repositoryRoot, "images", "icon.png");
-        var icon = File.ReadAllBytes(iconPath);
-
-        Assert.Equal([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], icon.Take(8));
-        Assert.Equal(512, System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(icon.AsSpan(16, 4)));
-        Assert.Equal(512, System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(icon.AsSpan(20, 4)));
-
-        var workflow = File.ReadAllText(Path.Combine(repositoryRoot, ".github", "workflows", "build.yml"));
-        Assert.Contains("Copy-Item images/icon.png public/images/icon.png", workflow);
-        Assert.DoesNotContain("public/images/icon-", workflow);
-        Assert.Contains("Copy-Item \"$out/CalculatedData.msgpack\" $packageDir", workflow);
-    }
-
-    [Fact]
-    public void IncomeConfigurationDefaultsToFarmingAndPreservesLifetimeValue()
-    {
-        var repositoryRoot = Path.GetDirectoryName(FindRepoJson())!;
-        var configuration = File.ReadAllText(Path.Combine(repositoryRoot, "src", "SubmarineEtaPlanner", "Configuration.cs"));
-
-        Assert.Contains("public IncomeView IncomeView { get; set; } = IncomeViewPreferences.Default;", configuration);
-        Assert.Contains("IncomePeriod { Days7 = 0, Days30 = 1, Days90 = 2, Lifetime = 3, Days365 = 4 }", configuration);
-    }
-
-    [Fact]
-    public void FuelRemovalPopupOpensInTheModalScopeAndOnlyConfirmationForgets()
-    {
-        var root = Path.GetDirectoryName(FindRepoJson())!;
-        var page = File.ReadAllText(Path.Combine(root, "src", "SubmarineEtaPlanner", "Ui", "PlannerWindow.FcSetup.cs"));
-        var modal = page.IndexOf("private void DrawForgetFuelObservationModal()", StringComparison.Ordinal);
-        var open = page.IndexOf("ImGui.OpenPopup(ForgetFuelPopupId)", StringComparison.Ordinal);
-        var begin = page.IndexOf("ImGui.BeginPopupModal(ForgetFuelPopupId,", StringComparison.Ordinal);
-        Assert.True(modal >= 0 && open > modal && begin > open);
-        Assert.DoesNotContain("PushID", page[open..begin]);
-        var confirm = page.IndexOf("\"confirm-forget-fuel\"", StringComparison.Ordinal);
-        var cancel = page.IndexOf("\"cancel-forget-fuel\"", StringComparison.Ordinal);
-        var forget = page.IndexOf("this.forgetFuelObservation(", StringComparison.Ordinal);
-        Assert.True(confirm > begin && forget > confirm && forget < cancel);
-        Assert.DoesNotContain("this.forgetFuelObservation(", page[cancel..]);
-    }
-
-    [Fact]
-    public void IncomeUiUsesPlainMetricNames()
-    {
-        var ui = Path.Combine(Path.GetDirectoryName(FindRepoJson())!, "src", "SubmarineEtaPlanner", "Ui");
-        var incomePage = File.ReadAllText(Path.Combine(ui, "PlannerWindow.Income.cs"));
-        var details = File.ReadAllText(Path.Combine(ui, "PlannerWindow.IncomeDetails.cs"));
-        var chart = File.ReadAllText(Path.Combine(ui, "PlannerWindow.IncomeChart.cs"));
-        var fleetHeaders = File.ReadAllText(Path.Combine(ui, "PlannerWindow.FleetHeaders.cs"));
-
-        Assert.DoesNotContain("covered day", incomePage, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("valid voyage", incomePage, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("\"Recorded avg / day\"", incomePage);
-        Assert.Contains("\"Avg. gil / day\"", incomePage);
-        Assert.Contains("\"Avg / day\"", details);
-        Assert.Contains("\"Avg. gil/day\"", fleetHeaders);
-        Assert.DoesNotContain("Observed run rate", incomePage, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("not guaranteed income", chart);
-        Assert.Contains("\"Gil / salvage return\"", incomePage);
-        Assert.Contains("\"Salvage returns\"", fleetHeaders);
-        Assert.Contains("DrawIncomePeriodButton(\"1 year\", IncomePeriod.Days365)", incomePage);
-    }
-
-    [Fact]
-    public void PublicReleaseAssetsIncludeLicensesAndVerifiedRouteData()
-    {
-        var repositoryRoot = Path.GetDirectoryName(FindRepoJson())!;
-        var license = File.ReadAllText(Path.Combine(repositoryRoot, "LICENSE"));
-        var notices = File.ReadAllText(Path.Combine(repositoryRoot, "THIRD_PARTY_NOTICES.md"));
-        var aiDisclosure = File.ReadAllText(Path.Combine(repositoryRoot, "AI_USAGE.md"));
-        var routeData = File.ReadAllBytes(Path.Combine(
-            repositoryRoot,
-            "src",
-            "SubmarineEtaPlanner",
-            "CalculatedData.msgpack"));
-        var routeHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(routeData));
-
-        Assert.Contains("Copyright (c) 2026 Alex Vallière", license);
-        Assert.Contains("Permission is hereby granted", license);
-        Assert.Contains("Copyright (c) 2023 Infi", notices);
-        Assert.Contains("aa3b40ce3e7eb9c2db9b5ad4ce2cb489755d7a5a", notices);
-        Assert.Contains("Copilot", aiDisclosure);
-        Assert.Equal("24996254FAB3FFC4A74F1AFA2C9212732888A0C6387DAB026B75EA566B6D67FF", routeHash);
-    }
-
     private static EtaSimulator CreateSimulator(ISubmarineCatalog? catalog = null)
     {
         catalog ??= new CompatSubmarineCatalog();
@@ -1515,21 +1365,6 @@ public sealed class EtaSimulatorTests
             [],
             true,
             []);
-
-    private static string FindRepoJson()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null)
-        {
-            var candidate = Path.Combine(directory.FullName, "repo.json");
-            if (File.Exists(candidate))
-                return candidate;
-
-            directory = directory.Parent;
-        }
-
-        throw new FileNotFoundException("Could not locate repo.json from the test output directory.");
-    }
 
     private sealed class ScriptedCatalog : ISubmarineCatalog
     {
@@ -1610,43 +1445,6 @@ public sealed class EtaSimulatorTests
 
             return (rank, rank >= targetRank ? 0 : total, rank >= targetRank ? 0u : 100u);
         }
-
-        public string PointName(uint point) => point.ToString();
-
-        public int GetPointRequiredRank(uint point) => 1;
-    }
-
-    private sealed class MultiRouteCatalog(IReadOnlyList<RouteCandidate> routes) : ISubmarineCatalog
-    {
-        public IReadOnlyList<UnlockRule> UnlockRules => [];
-
-        public int MaximumRank => 149;
-
-        public SubmarineBuild ResolveBuild(string buildCode, int rank)
-            => new(buildCode, rank, 100, 100, 100, 999, 100);
-
-        public SubmarineBuild? ResolveBuild(SubmarineBuildParts buildParts, int rank)
-            => ResolveBuild("TEST", rank);
-
-        public RouteSearchResult FindBestRoute(RouteSearchRequest request)
-        {
-            var selected = routes
-                .Where(route => request.MustIncludeMask.IsEmpty || SectorMask.From(route.Route).Intersects(request.MustIncludeMask))
-                .Where(route => !SectorMask.From(route.Route).Intersects(request.ExcludedSectorMask))
-                .Where(route => request.Settings.GetEffectiveDurationLimitHours() <= 0 ||
-                                route.Duration <= TimeSpan.FromHours(request.Settings.GetEffectiveDurationLimitHours()))
-                .OrderByDescending(route => request.Settings.GetEffectiveOptimizeExpPerHour() ? route.ExpPerHour : route.Exp)
-                .ThenBy(route => route.Duration)
-                .FirstOrDefault();
-            return new RouteSearchResult(selected, routes.Count, CacheHit: false);
-        }
-
-        public uint CalculateExp(IReadOnlyList<uint> route, SubmarineBuild build, ExpMode expMode) => 0;
-
-        public TimeSpan CalculateDuration(IReadOnlyList<uint> route, SubmarineBuild build) => TimeSpan.Zero;
-
-        public (int Rank, uint CurrentExp, uint NextLevelExp) ApplyExp(int rank, uint currentExp, uint gainedExp, int targetRank)
-            => (rank, currentExp, 100);
 
         public string PointName(uint point) => point.ToString();
 

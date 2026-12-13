@@ -10,7 +10,7 @@ repository = "https://github.com/AlexValliere/submarineEtaPlanner.git"
 commit = "<exact-public-release-commit>"
 owners = ["AlexValliere"]
 project_path = "src/SubmarineEtaPlanner"
-changelog = "Version 1.2.16 reduces work when filtering the unlock map and refreshing mixed fleets. Slot guidance now names the sector to visit. Invalid return dates no longer break the Lifetime chart, and the planner leaves newer fuel and balance files untouched."
+changelog = "Version 1.2.17 strengthens checks for forecasts, saved settings, fleet filters and income history. The fuel dialog rechecks that the selected character is offline before removing a stored count. Release checks now verify the packaged route data and installer files."
 ```
 
 Copy `images/icon.png` to the D17 submission's `images/icon.png`. The current icon is 512×512 and AI-generated; either replace it with a genuinely human-created icon or keep the disclosure below.

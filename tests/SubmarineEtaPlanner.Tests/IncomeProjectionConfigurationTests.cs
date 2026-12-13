@@ -24,6 +24,29 @@ public sealed class IncomeProjectionConfigurationTests
     }
 
     [Fact]
+    public void VersionTwelveIncomeSettingsUpgradeWithIndependentChartDefaults()
+    {
+        var config = JsonSerializer.Deserialize<Configuration>("""
+            {
+              "Version": 12,
+              "Settings": { "TargetRank": 90 },
+              "IncomePeriod": 3,
+              "IncomeSort": 4,
+              "IncomeView": 1
+            }
+            """)!;
+
+        Assert.True(config.Migrate());
+        Assert.Equal(EtaSettingsMigration.CurrentVersion, config.Version);
+        Assert.Equal(IncomePeriod.Lifetime, config.IncomePeriod);
+        Assert.Equal(IncomeSort.RecordedAverageGilPerDay, config.IncomeSort);
+        Assert.Equal(IncomeView.Leveling, config.IncomeView);
+        Assert.True(config.ShowIncomeChart);
+        Assert.False(config.ShowIncomeProjectionChart);
+        Assert.False(config.Migrate());
+    }
+
+    [Fact]
     public void ExistingConfigurationDefaultsToHistoryAndPreservesHistoryPreferences()
     {
         var config = JsonSerializer.Deserialize<Configuration>("""
@@ -66,9 +89,9 @@ public sealed class IncomeProjectionConfigurationTests
     [InlineData(false, true)]
     [InlineData(true, true)]
     [InlineData(false, false)]
-    public void ChartPreferencesRemainIndependentOnUpgrade(bool history, bool projection)
+    public void ChartPreferencesRoundTripIndependently(bool history, bool projection)
     {
-        var saved = new Configuration { Version = 13, ShowIncomeChart = history, ShowIncomeProjectionChart = projection };
+        var saved = new Configuration { ShowIncomeChart = history, ShowIncomeProjectionChart = projection };
         var restored = JsonSerializer.Deserialize<Configuration>(JsonSerializer.Serialize(saved))!;
         restored.Migrate();
         Assert.Equal(history, restored.ShowIncomeChart);

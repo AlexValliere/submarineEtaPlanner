@@ -69,10 +69,6 @@ internal readonly record struct OperationsReturn(
         => fleet.Submarines.OrderBy(sub => sub.SubmarineId)
             .Select(sub => Create(fleet.State, sub)).ToArray();
 
-    public static IEnumerable<OperationsReturn> Timeline(
-        IEnumerable<FcOperationalProjection> fleets, DateTimeOffset now, TimeSpan window)
-        => Agenda(fleets, now, window).Upcoming;
-
     public static (OperationsReturn[] Ready, OperationsReturn[] Upcoming) Agenda(
         IEnumerable<FcOperationalProjection> fleets, DateTimeOffset now, TimeSpan window)
     {

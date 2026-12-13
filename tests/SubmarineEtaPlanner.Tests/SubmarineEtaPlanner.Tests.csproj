@@ -18,6 +18,21 @@
     <ProjectReference Include="..\..\src\SubmarineEtaPlanner.Core\SubmarineEtaPlanner.Core.csproj" />
   </ItemGroup>
 
+  <!-- The portable suite runs without the Windows-only Dalamud binaries. CI also runs the native popup test. -->
+  <PropertyGroup Condition="'$(EnableImGuiTests)' == 'true'">
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DALAMUD_HOME Condition="'$(DALAMUD_HOME)' == ''">$(AppData)\XIVLauncher\addon\Hooks\dev</DALAMUD_HOME>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(EnableImGuiTests)' == 'true'">
+    <Reference Include="Dalamud.Bindings.ImGui" HintPath="$(DALAMUD_HOME)\Dalamud.Bindings.ImGui.dll" />
+    <Reference Include="HexaGen.Runtime" HintPath="$(DALAMUD_HOME)\HexaGen.Runtime.dll" />
+    <Content Include="$(DALAMUD_HOME)\cimgui.dll" Link="cimgui.dll" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="..\..\src\SubmarineEtaPlanner\Ui\FuelRemovalPopup.cs" Link="Runtime\Ui\FuelRemovalPopup.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(EnableImGuiTests)' != 'true'">
+    <Compile Remove="NativeUi\**\*.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <Compile Include="..\..\src\SubmarineEtaPlanner\Configuration.cs"
              Link="Runtime\Configuration.cs" />

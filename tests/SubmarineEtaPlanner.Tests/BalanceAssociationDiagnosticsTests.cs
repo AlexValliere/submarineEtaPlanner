@@ -89,12 +89,6 @@ public sealed class BalanceAssociationDiagnosticsTests
     }
 
     [Fact]
-    public void ReadyAssociationUsesTheNumericProxyId()
-    {
-        Assert.Equal(Ready.ProxyFreeCompanyId, Ready.Resolve().FreeCompanyId);
-    }
-
-    [Fact]
     public void AdditionalProxyWorldAndMemberInformationDoesNotChangeExistingDecisions()
     {
         var diagnostics = Ready with

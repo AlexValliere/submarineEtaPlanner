@@ -289,25 +289,25 @@ public sealed class FcSetupDraftTests
     }
 
     [Fact]
-    public void AssignmentSavedByDraftIsIncludedInSimulationRequest()
+    public void SimulationRequestIncludesAssignmentOnlyOverridesAndHiddenFleetIds()
     {
-        var preferences = new FcPreferences();
+        var config = new Configuration { Settings = Planner.EtaSettings.CreateDefault() };
+        config.GetFcPreferences("ab").Hidden = true;
+        config.GetFcPreferences("cd").Favorite = true;
+        var preferences = config.GetFcPreferences("fc");
         var draft = FcSetupDraft.Capture(preferences, [10])
             .WithSubmarine(10, new SubmarineSetupDraft(SubmarineAssignment.Paused, null));
-
         draft.ApplyTo(preferences);
-        var simulationOverride = Planner.FcSimulationOverride.FromPreferences(preferences);
-        var request = new Planner.PlannerCalculationRequest(
-            Planner.EtaSettings.CreateDefault(),
-            new Dictionary<string, Planner.FcSimulationOverride>
-            {
-                ["FC"] = simulationOverride!,
-            });
 
-        Assert.NotNull(simulationOverride);
-        Assert.Equal(
-            SubmarineAssignment.Paused,
-            request.FreeCompanyOverrides["FC"].SubmarineAssignments[10]);
+        var request = new Planner.PlannerCalculationRequest(config.Settings, config.GetSimulationOverrides())
+        {
+            HiddenFreeCompanyIds = config.GetHiddenFreeCompanyIds(),
+        };
+
+        Assert.Single(request.HiddenFreeCompanyIds);
+        Assert.Contains("AB", request.HiddenFreeCompanyIds);
+        Assert.Single(request.FreeCompanyOverrides);
+        Assert.Equal(SubmarineAssignment.Paused, request.FreeCompanyOverrides["FC"].SubmarineAssignments[10]);
     }
 
     [Fact]

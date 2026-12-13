@@ -49,11 +49,32 @@ public sealed class FleetProjectionCacheTests
     {
         var source = Snapshot(Sub(1, 0) with { ReturnAtUtc = Now.AddHours(2) });
         var window = TimeSpan.FromHours(1);
-        Assert.Empty(OperationsReturn.Timeline([Get(source, Now)], Now, window));
+        Assert.Empty(OperationsReturn.Agenda([Get(source, Now)], Now, window).Upcoming);
         var later = Now.AddHours(1);
-        var slot = Assert.Single(OperationsReturn.Timeline([Get(source, later)], later, window));
+        var slot = Assert.Single(OperationsReturn.Agenda([Get(source, later)], later, window).Upcoming);
         Assert.Equal("1h 0m", slot.TimeLeftLabel(later));
         Assert.Equal(1, cache.BuildCount);
+    }
+
+    [Fact]
+    public void StrategyAndExpModeIndependentlyRefreshTheCurrentVoyageEstimate()
+    {
+        var sub = Sub(1, 0) with { Rank = 73 };
+        var source = Snapshot(sub);
+        var build = catalog.ResolveBuild(sub.BuildParts, sub.Rank);
+        Assert.NotNull(build);
+        var average = catalog.CalculateExp(sub.CurrentRoute, build, ExpMode.Average);
+        var guaranteed = catalog.CalculateExp(sub.CurrentRoute, build, ExpMode.Guaranteed);
+        Assert.NotEqual(average, guaranteed);
+
+        uint? ExpectedExp() => Assert.Single(Get(source, Now).Submarines).ExpectedExp;
+
+        settings.ExpMode = ExpMode.Guaranteed;
+        Assert.Equal(average, ExpectedExp());
+        prefs.StrategyOverride = FcStrategyPreset.ImmediateExpOnly;
+        Assert.Equal(guaranteed, ExpectedExp());
+        settings.ExpMode = ExpMode.Average;
+        Assert.Equal(average, ExpectedExp());
     }
 
     [Fact]
@@ -75,15 +96,12 @@ public sealed class FleetProjectionCacheTests
         prefs.TargetRankOverride = null;
         settings.TargetRank = 80;
         Assert.Equal(80, Get(source, Now).EffectiveTargetRank);
-        settings.ExpMode = ExpMode.Guaranteed;
-        prefs.StrategyOverride = FcStrategyPreset.ImmediateExpOnly;
-        Get(source, Now);
-        Assert.Equal(6, cache.BuildCount);
+        Assert.Equal(5, cache.BuildCount);
         var newSnapshot = source with { FcProgress = [new("01", "FC 1", FcCalculationStatus.Calculating)] };
         Assert.Equal("Calculating", Get(newSnapshot, Now).Notice?.Label);
-        Assert.Equal(7, cache.BuildCount);
+        Assert.Equal(6, cache.BuildCount);
         var newFleet = Snapshot(Sub(1, 0) with { Rank = 77 });
         Assert.Equal(77, Assert.Single(Get(newFleet, Now).Submarines).Rank);
-        Assert.Equal(8, cache.BuildCount);
+        Assert.Equal(7, cache.BuildCount);
     }
 }

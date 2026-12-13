@@ -4,6 +4,14 @@ namespace SubmarineEtaPlanner.SubmarineTrackerCompat;
 
 public sealed class CompatSubmarineCatalog : ISubmarineCatalog, IRouteSelectionCatalog
 {
+    private readonly RouteSelectionValidator routeValidator;
+
+    public CompatSubmarineCatalog()
+    {
+        this.routeValidator = new RouteSelectionValidator(this,
+            point => Sectors.TryGetValue(point, out var sector) ? sector.MapId : null);
+    }
+
     public int MaximumRank => 149;
 
     private static readonly Dictionary<char, PartStats> PartCatalog = new()
@@ -213,40 +221,7 @@ public sealed class CompatSubmarineCatalog : ISubmarineCatalog, IRouteSelectionC
         IReadOnlyList<uint> route,
         SubmarineBuild build,
         IReadOnlySet<uint> unlockedPoints)
-    {
-        ArgumentNullException.ThrowIfNull(route);
-        ArgumentNullException.ThrowIfNull(build);
-        ArgumentNullException.ThrowIfNull(unlockedPoints);
-
-        var selected = route.ToArray();
-        var errors = new List<string>();
-        if (selected.Length == 0)
-            errors.Add("Select at least one destination.");
-        if (selected.Length > 5)
-            errors.Add("A voyage can visit at most five destinations.");
-        if (selected.Distinct().Count() != selected.Length)
-            errors.Add("A destination can only be selected once.");
-
-        var known = selected.Where(Sectors.ContainsKey).Select(point => Sectors[point]).ToArray();
-        var unknown = selected.Where(point => !Sectors.ContainsKey(point)).ToArray();
-        if (unknown.Length > 0)
-            errors.Add($"Unknown destinations: {string.Join(", ", unknown)}.");
-        var locked = known.Where(sector => !unlockedPoints.Contains(sector.Point)).ToArray();
-        if (locked.Length > 0)
-            errors.Add($"Not unlocked: {string.Join(", ", locked.Select(sector => sector.MapCode + sector.Point))}.");
-        var aboveRank = known.Where(sector => sector.RequiredRank > build.Rank).ToArray();
-        if (aboveRank.Length > 0)
-            errors.Add($"Requires a higher rank: {string.Join(", ", aboveRank.Select(sector => sector.MapCode + sector.Point))}.");
-        if (known.Select(sector => sector.MapId).Distinct().Skip(1).Any())
-            errors.Add("Every destination must be on the same map.");
-
-        var distance = known.Sum(sector => checked((long)sector.Distance));
-        if (known.Length == selected.Length && distance > build.Range)
-            errors.Add($"This route needs {distance:N0} range; the current build has {build.Range:N0}.");
-
-        TimeSpan? duration = errors.Count == 0 ? CalculateDuration(selected, build) : null;
-        return new RouteSelectionValidation(selected, errors.ToArray(), null, duration);
-    }
+        => this.routeValidator.ValidateBySectorDistance(route, build, unlockedPoints, point => Sectors[point].Distance);
 
     private static uint ExpToNext(int rank)
         => (uint)(1000 + rank * rank * 24 + rank * 240);

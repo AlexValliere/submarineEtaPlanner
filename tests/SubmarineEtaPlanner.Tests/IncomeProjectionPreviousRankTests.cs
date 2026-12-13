@@ -164,13 +164,18 @@ public sealed class IncomeProjectionPreviousRankTests
         var prefs = new Dictionary<string, FcPreferences>();
         if (missing == "route") sub = sub with { CurrentRoute = [], CurrentVoyageKnown = false };
         if (missing == "build") sub = sub with { BuildParts = SubmarineBuildParts.Empty };
-        if (missing == "sector") sub = sub with { CurrentRoute = [1, 99] };
+        if (missing == "sector") catalog.KnownSectors = [1];
         if (missing == "duration") catalog.Duration = _ => TimeSpan.Zero;
         if (missing == "delay") prefs["01"] = new() { Submarines = { [1] = new() { CollectionDelayMinutes = -1 } } };
         var estimate = Calculate([Fc(1, sub)], prefs, catalog).FreeCompanies[0].Submarines[0];
         Assert.False(estimate.IsAvailable);
         Assert.False(estimate.IsApproximate);
         Assert.NotNull(estimate.UnavailableReason);
+        if (missing == "sector")
+        {
+            Assert.Equal(10, estimate.PreviousRankMatchingReturnCount);
+            Assert.Contains("unknown sectors: 2", estimate.UnavailableReason);
+        }
     }
 
     [Theory]
@@ -191,9 +196,14 @@ public sealed class IncomeProjectionPreviousRankTests
     public void NeverResolvesRankBelowOne()
     {
         var catalog = RankCatalog();
-        var sub = Farmer(1, exact: 10, previous: 10) with { Rank = 1 };
+        var sub = Farmer(1) with { Rank = 1 };
         var prefs = new Dictionary<string, FcPreferences> { ["01"] = Prefs((1, SubmarineAssignment.Farming)) };
-        _ = Calculate([Fc(1, sub)], prefs, catalog);
+        var fleet = Assert.Single(Calculate([Fc(1, sub)], prefs, catalog).FreeCompanies);
+        var estimate = Assert.Single(fleet.Submarines);
+
+        Assert.Equal(1, estimate.Rank);
+        Assert.Null(estimate.PreviousRankMatchingReturnCount);
+        Assert.Contains((sub.BuildParts, 1), catalog.BuildCalls.Keys);
         Assert.All(catalog.BuildCalls.Keys, key => Assert.True(key.Rank >= 1));
     }
 

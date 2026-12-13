@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.17
+
+- **FC Setup** rechecks the selected character and fuel storage status before forgetting a stored fuel count. Automated tests now open the dialog, cancel it and confirm removal with an offline character.
+- Added regression tests for forecast ranges, route order and range limits, mixed-fleet filters, income history, and upgrades from older settings.
+- Release checks now verify the packaged plugin, manifest and route data, along with the installer files staged for publication.
+
 ## 1.2.16
 
 - **Unlocks** uses less memory when filtering the map with **Remaining only**. When another sector must be discovered first, the leveling forecast names the sector to visit on the way to the next submarine slot.

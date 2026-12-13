@@ -42,7 +42,6 @@ internal sealed record OperationsFcHeaderPresentation(
 
     public static OperationsFcHeaderPresentation Create(
         FcOperationalProjection projection,
-        bool favorite,
         DateTimeOffset now)
     {
         var attention = projection.ImmediateActionCount switch
@@ -64,7 +63,7 @@ internal sealed record OperationsFcHeaderPresentation(
         // Keep each position stable when the expanded list reorders by next action.
         var submarines = projection.Submarines.OrderBy(submarine => submarine.SubmarineId).ToArray();
         return new OperationsFcHeaderPresentation(
-            $"{(favorite ? "★ " : string.Empty)}{projection.State.FreeCompanyTag}",
+            projection.State.FreeCompanyTag,
             string.IsNullOrWhiteSpace(projection.State.World) ? "—" : projection.State.World,
             FcRoleSummaryFormatter.Format(projection.RoleSummary),
             attention,
