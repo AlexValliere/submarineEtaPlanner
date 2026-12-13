@@ -11,16 +11,24 @@ public sealed partial class PlannerWindow
 
     private void DrawIncomeProjectionChart(IncomeProjectionTotals totals, IncomeProjectionHorizon horizon, DateTimeOffset now)
     {
-        ImGui.SetNextItemOpen(this.configuration.ShowIncomeProjectionChart, ImGuiCond.Always);
-        var open = ImGui.CollapsingHeader("Estimated income chart###projection-chart");
-        PlannerUi.Tooltip("Show or hide the projection chart. Saved automatically.");
-        if (open != this.configuration.ShowIncomeProjectionChart)
+        var open = this.configuration.ShowIncomeProjectionChart;
+        var label = horizon == IncomeProjectionHorizon.Days365 ? "Monthly estimate" : "Daily estimate";
+        if (IncomeDisclosure("projection-chart", label, open))
         {
-            this.configuration.ShowIncomeProjectionChart = open;
+            this.configuration.ShowIncomeProjectionChart = open = !open;
             this.saveConfiguration();
         }
-        if (totals.IncludesApproximations)
-            PlannerUi.WrappedText($"Chart includes previous-rank approximations · {totals.MatchCoverage}.", PlannerUi.Amber);
+        PlannerUi.Tooltip("Show or hide the projection chart. Saved automatically.");
+        if (IncomeDisclosure("projection-method", "How estimates work", this.showProjectionMethod, right: true))
+            this.showProjectionMethod = !this.showProjectionMethod;
+        if (this.showProjectionMethod)
+        {
+            PlannerUi.WrappedText("Estimates use gross NPC salvage value at the current pace. They assume the same builds, routes and collection delays, with fuel replenished and no extra downtime. Costs and future leveling are excluded.", PlannerUi.Muted);
+            PlannerUi.WrappedText($"Each estimate needs {IncomeProjectionCalculator.MinimumReturns} matching returns in the last 90 days. Zero-gil returns count. Samples show how much history supports the estimate, not its accuracy.", PlannerUi.Muted);
+            if (this.configuration.AllowPreviousRankIncomeApproximations)
+                PlannerUi.WrappedText("If exact matches fall short, the planner can use compatible history from one rank earlier. It applies the current cycle duration without adjusting the historical average for changed stats.", PlannerUi.Muted);
+        }
+
         var series = this.incomeProjectionChartCache.Get(open, totals, horizon, now, TimeZoneInfo.Local);
         if (series is null) return;
         if (series.EstimatedGil is null)

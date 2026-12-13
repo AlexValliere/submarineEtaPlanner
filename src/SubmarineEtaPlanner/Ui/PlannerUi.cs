@@ -34,14 +34,16 @@ internal static class PlannerUi
         var amount = balances.RecordedGil is { } gil ? ResultsViewState.FormatCompactGil(gil) : "—";
         var coverage = !balances.ScopeKnown ? (refreshing ? "Loading FC scope" : "FC scope unavailable")
             : balances.RecordedGil is null ? "No balances recorded"
-            : $"All {balances.VisibleFcCount} visible FC{(balances.VisibleFcCount == 1 ? string.Empty : "s")}"
+            : $"{balances.VisibleFcCount} visible FC{(balances.VisibleFcCount == 1 ? string.Empty : "s")}"
                 + (balances.IsPartial ? " · partial" : string.Empty);
-        const string balanceLabel = "Known recorded gil";
-        float amountWidth;
-        using (typography.Value()) amountWidth = ImGui.CalcTextSize(amount).X;
-        var balanceWidth = Math.Max(180f * scale,
-            Math.Max(ImGui.CalcTextSize(balanceLabel).X + 28f * scale,
-                Math.Max(amountWidth, ImGui.CalcTextSize(coverage).X)) + 16f * scale);
+        var balanceLabel = $"Balance · {amount} · {coverage}";
+        var balancePadding = ImGui.GetStyle().FramePadding;
+        Vector2 chevronSize;
+        using (Plugin.PluginInterface.UiBuilder.IconFontHandle.Push())
+            chevronSize = ImGui.CalcTextSize(FontAwesomeIcon.ChevronRight.ToIconString());
+        var balanceInsets = balancePadding.X * 2 + ImGui.GetStyle().ItemSpacing.X + chevronSize.X;
+        var balanceLabelSize = ImGui.CalcTextSize(balanceLabel);
+        var balanceWidth = balanceLabelSize.X + balanceInsets;
         float titleWidth;
         using (typography.Heading()) titleWidth = ImGui.CalcTextSize(title).X;
         var minimumTitleWidth = Math.Max(200f * scale, Math.Min(320f * scale, titleWidth));
@@ -55,13 +57,9 @@ internal static class PlannerUi
         var statusHeight = ImGui.CalcTextSize(status, false, textWidth).Y;
         var textHeight = titleHeight + statusHeight + 4f * scale;
         var topRowHeight = Math.Max(textHeight, showRefresh ? ImGui.GetFrameHeight() : 0f);
-        var balanceTextWidth = Math.Max(1f, balanceWidth - 16f * scale);
-        var balanceLabelHeight = ImGui.CalcTextSize(balanceLabel, false,
-            Math.Max(1f, balanceTextWidth - 20f * scale)).Y;
-        float amountHeight;
-        using (typography.Value()) amountHeight = ImGui.CalcTextSize(amount, false, balanceTextWidth).Y;
-        var coverageHeight = ImGui.CalcTextSize(coverage, false, balanceTextWidth).Y;
-        var balanceHeight = balanceLabelHeight + amountHeight + coverageHeight + 12f * scale;
+        var balanceTextWidth = Math.Max(1f, balanceWidth - balanceInsets);
+        var balanceLabelHeight = inline ? balanceLabelSize.Y : ImGui.CalcTextSize(balanceLabel, false, balanceTextWidth).Y;
+        var balanceHeight = Math.Max(balanceLabelHeight, chevronSize.Y) + balancePadding.Y * 2;
         var contentHeight = inline ? Math.Max(topRowHeight, balanceHeight) : topRowHeight + gap + balanceHeight;
         var height = contentHeight + padding * 2;
         var end = origin + new Vector2(width, height);
@@ -76,7 +74,9 @@ internal static class PlannerUi
         var clicked = false;
         if (showRefresh)
         {
-            ImGui.SetCursorScreenPos(new Vector2(end.X - buttonWidth - padding, origin.Y + padding));
+            var rowHeight = inline ? contentHeight : topRowHeight;
+            ImGui.SetCursorScreenPos(new Vector2(end.X - buttonWidth - padding,
+                origin.Y + padding + (rowHeight - ImGui.GetFrameHeight()) / 2f));
             clicked = ImGuiComponents.IconButtonWithText(
                 refreshing ? FontAwesomeIcon.Times : FontAwesomeIcon.SyncAlt,
                 $"{buttonLabel}##header-refresh", Vector2.Zero);
@@ -107,21 +107,13 @@ internal static class PlannerUi
         var showBalanceTooltip = ImGui.IsItemHovered() || ImGui.IsItemFocused();
         ImGui.PopStyleColor(3);
 
-        var balanceTextOrigin = balanceOrigin + new Vector2(8f, 4f) * scale;
-        ImGui.SetCursorScreenPos(balanceTextOrigin);
-        ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + Math.Max(1f, balanceTextWidth - 20f * scale));
-        ImGui.TextColored(Muted, balanceLabel);
+        ImGui.SetCursorScreenPos(balanceOrigin + new Vector2(balancePadding.X, (balanceHeight - balanceLabelHeight) / 2f));
+        ImGui.PushTextWrapPos(inline ? -1f : ImGui.GetCursorPosX() + balanceTextWidth);
+        ImGui.TextColored(balances.IsPartial && balances.RecordedGil is not null ? Amber : Muted, balanceLabel);
         ImGui.PopTextWrapPos();
-        ImGui.SetCursorScreenPos(new Vector2(balanceOrigin.X + balanceWidth - 18f * scale, balanceTextOrigin.Y));
+        ImGui.SetCursorScreenPos(balanceOrigin + new Vector2(balanceWidth - balancePadding.X - chevronSize.X,
+            (balanceHeight - chevronSize.Y) / 2f));
         Icon(FontAwesomeIcon.ChevronRight, Muted);
-        ImGui.SetCursorScreenPos(balanceTextOrigin + new Vector2(0, balanceLabelHeight + 2f * scale));
-        ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + balanceTextWidth);
-        using (typography.Value()) ImGui.TextColored(balances.RecordedGil is null ? Muted : Green, amount);
-        ImGui.PopTextWrapPos();
-        ImGui.SetCursorScreenPos(balanceTextOrigin + new Vector2(0, balanceLabelHeight + amountHeight + 4f * scale));
-        ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + balanceTextWidth);
-        ImGui.TextColored(balances.IsPartial && balances.RecordedGil is not null ? Amber : Muted, coverage);
-        ImGui.PopTextWrapPos();
         if (showBalanceTooltip) DrawHeaderBalanceTooltip(balances, refreshing);
 
         ImGui.SetCursorScreenPos(new Vector2(origin.X, end.Y));

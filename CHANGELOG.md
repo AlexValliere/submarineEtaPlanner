@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.15
+
+- **Income** shows three summary cards above a tighter FC list with right-aligned amounts. The smaller **Balance** shortcut still opens balances for all visible FCs.
+- **Projection** groups exact and previous-rank counts in the farming subs card. Expand **How estimates work** for assumptions. The chart starts collapsed unless you have a saved preference. History keeps its own chart setting.
+- Expand an FC to see shared builds, routes and cycle times once above the submarine rows. Differences stay visible in the table. **History** puts first and last returns under **Salvage dates**.
+
 ## 1.2.14
 
 - **Unlocks** opens in **Tree** view. Amber arrows highlight discoveries you can attempt now. Hover to trace a path, click to pin it, or switch to **Map** to see the same sector in its geographical position.

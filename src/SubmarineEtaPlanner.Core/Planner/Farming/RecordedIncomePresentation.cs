@@ -56,6 +56,12 @@ internal static class IncomeHistoryPresentation
     public static string SummaryGross(IncomeSummaryMetrics summary)
         => summary.RecordedReturnCount == 0 ? "—" : ResultsViewState.FormatCompactGil(summary.GrossGil);
 
+    public static string ReturnCoverage(IncomeSummaryMetrics summary)
+        => summary.HistoryUnavailable ? "History unavailable"
+            : summary.RecordedReturnCount == 0 ? "No recorded returns"
+            : $"{summary.VoyageCount:N0} of {summary.RecordedReturnCount:N0} " +
+              (summary.RecordedReturnCount == 1 ? "return" : "returns");
+
     public static string? Coverage(IncomeSummaryMetrics summary)
     {
         if (summary.FcCount == 0) return null;

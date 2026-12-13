@@ -32,7 +32,7 @@ public sealed class IncomeProjectionConfigurationTests
         config.Migrate();
         Assert.Equal(IncomeDisplayMode.History, config.IncomeDisplayMode);
         Assert.Equal(IncomeProjectionHorizon.Days365, config.IncomeProjectionHorizon);
-        Assert.True(config.ShowIncomeProjectionChart);
+        Assert.False(config.ShowIncomeProjectionChart);
         Assert.True(config.AllowPreviousRankIncomeApproximations);
         Assert.Equal(IncomePeriod.Days90, config.IncomePeriod);
         Assert.Equal(IncomeSort.FcName, config.IncomeSort);
@@ -49,16 +49,30 @@ public sealed class IncomeProjectionConfigurationTests
         Assert.Equal(IncomeProjectionHorizon.Days365, config.IncomeProjectionHorizon);
         config.IncomeDisplayMode = IncomeDisplayMode.Projection;
         config.IncomeProjectionHorizon = IncomeProjectionHorizon.Days90;
-        config.ShowIncomeProjectionChart = false;
+        config.ShowIncomeProjectionChart = true;
         config.AllowPreviousRankIncomeApproximations = false;
         var restored = JsonSerializer.Deserialize<Configuration>(JsonSerializer.Serialize(config))!;
         restored.Migrate(); // Deserialization restores the default dictionary comparer; migration normalizes it.
         Assert.False(restored.Migrate());
         Assert.Equal(IncomeDisplayMode.Projection, restored.IncomeDisplayMode);
         Assert.Equal(IncomeProjectionHorizon.Days90, restored.IncomeProjectionHorizon);
-        Assert.False(restored.ShowIncomeProjectionChart);
+        Assert.True(restored.ShowIncomeProjectionChart);
         Assert.False(restored.AllowPreviousRankIncomeApproximations);
         Assert.True(restored.ShowIncomeChart);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void ChartPreferencesRemainIndependentOnUpgrade(bool history, bool projection)
+    {
+        var saved = new Configuration { Version = 13, ShowIncomeChart = history, ShowIncomeProjectionChart = projection };
+        var restored = JsonSerializer.Deserialize<Configuration>(JsonSerializer.Serialize(saved))!;
+        restored.Migrate();
+        Assert.Equal(history, restored.ShowIncomeChart);
+        Assert.Equal(projection, restored.ShowIncomeProjectionChart);
     }
 
     [Theory]

@@ -1,8 +1,6 @@
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
-using Dalamud.Interface.Utility;
 using SubmarineEtaPlanner.Planner;
-using System.Numerics;
 
 namespace SubmarineEtaPlanner.Ui;
 
@@ -10,8 +8,9 @@ public sealed partial class PlannerWindow
 {
     private readonly IncomeProjectionCache incomeProjectionCache = new();
 
-    private void DrawIncomeProjection(EtaPlannerSnapshot currentSnapshot)
+    private void DrawProjectionHorizonButtons()
     {
+        AlignIncomePeriods("30 days", "90 days", "365 days");
         var first = true;
         foreach (var horizon in new[] { IncomeProjectionHorizon.Days30, IncomeProjectionHorizon.Days90, IncomeProjectionHorizon.Days365 })
         {
@@ -24,8 +23,11 @@ public sealed partial class PlannerWindow
                 this.saveConfiguration();
             }
         }
+    }
+
+    private void DrawIncomeProjection(EtaPlannerSnapshot currentSnapshot)
+    {
         var allowPreviousRank = this.configuration.AllowPreviousRankIncomeApproximations;
-        PlannerUi.SameLineIfFits("Allow previous-rank approximations", ImGui.GetFrameHeight());
         if (ImGui.Checkbox("Allow previous-rank approximations", ref allowPreviousRank))
         {
             this.configuration.AllowPreviousRankIncomeApproximations = allowPreviousRank;
@@ -33,7 +35,6 @@ public sealed partial class PlannerWindow
         }
         PlannerUi.Tooltip("Saved automatically. When exact history is insufficient, allow at least 10 compatible returns from the immediately previous rank. Exact matches always take priority.");
         var selectedHorizon = this.configuration.IncomeProjectionHorizon;
-        PlannerUi.WrappedText($"Estimated over {(int)selectedHorizon} days at current pace · based on the last 90 days of history.", PlannerUi.Muted);
         var now = DateTimeOffset.UtcNow;
         var result = this.incomeProjectionCache.Get(currentSnapshot.FreeCompanies,
             this.configuration.FreeCompanyPreferences, this.configuration.Settings, this.catalog, this.operationalCatalog, now,
@@ -49,29 +50,18 @@ public sealed partial class PlannerWindow
             return;
         }
 
-        ImGui.Spacing();
-        if (ImGui.BeginTable("projection-summary", ImGui.GetContentRegionAvail().X < 680f * ImGuiHelpers.GlobalScale ? 2 : 3,
-                ImGuiTableFlags.SizingStretchSame))
-        {
-            ImGui.TableNextColumn();
-            PlannerUi.MetricCard(this.typography, "projection-total", FontAwesomeIcon.Coins,
-                FormatProjectedGil(totals.ProjectedGil(selectedHorizon), compact: true),
-                totals.IsPartial ? "Estimated gil · partial" : "Estimated gil",
-                totals.IsPartial || totals.IncludesApproximations ? PlannerUi.Amber : PlannerUi.Green);
-            ImGui.TableNextColumn();
-            PlannerUi.MetricCard(this.typography, "projection-rate", FontAwesomeIcon.CalendarDay,
-                FormatProjectedGil(totals.GilPerDay, compact: true), "Estimated gil / day", PlannerUi.Teal);
-            ImGui.TableNextColumn();
-            PlannerUi.MetricCard(this.typography, "projection-coverage", FontAwesomeIcon.Ship,
-                $"{totals.EstimatedSubmarines} / {totals.FarmingSubmarines}", "Farming submarines estimated", PlannerUi.Cyan);
-            ImGui.EndTable();
-        }
-        PlannerUi.WrappedText($"{fleets.Count} FCs shown · {totals.Coverage}" +
-            (totals.IsPartial ? " · Partial: total includes only submarines with an estimate." : string.Empty),
-            totals.IsPartial ? PlannerUi.Amber : PlannerUi.Muted);
-        PlannerUi.WrappedText(totals.MatchCoverage +
-            (totals.IncludesApproximations ? " · Total includes previous-rank approximations." : string.Empty),
-            totals.IncludesApproximations ? PlannerUi.Amber : PlannerUi.Muted);
+        DrawIncomeContext($"{fleets.Count} FC{(fleets.Count == 1 ? "" : "s")} · Farming · Next {(int)selectedHorizon} days");
+        DrawIncomeCards("projection-summary",
+            new(FontAwesomeIcon.Coins, totals.IsPartial ? PlannerUi.Amber : PlannerUi.Green, "Gross estimate",
+                FormatProjectedGil(totals.ProjectedGil(selectedHorizon), compact: true), "Before costs",
+                totals.IsPartial ? "· Partial" : null),
+            new(FontAwesomeIcon.CalendarDay, PlannerUi.Teal, "Est. gil / day",
+                FormatProjectedGil(totals.GilPerDay, compact: true), "90 days of history"),
+            new(FontAwesomeIcon.Ship, PlannerUi.Cyan, "Farming subs",
+                $"{totals.EstimatedSubmarines} / {totals.FarmingSubmarines}", $"{totals.ExactSubmarines} exact",
+                totals.IncludesApproximations ? $"· {totals.ApproximateSubmarines} prev. rank" : null));
+        if (totals.IsPartial)
+            PlannerUi.WrappedText("The total excludes farming submarines without an estimate. Expand an FC for details.", PlannerUi.Amber);
         if (totals.EstimatedSubmarines == 0)
             PlannerUi.WrappedText("No estimate is available yet. Expand an FC to see missing setup or matching history.", PlannerUi.Amber);
         if (result.HistoryNotices.Count > 0)
@@ -84,48 +74,32 @@ public sealed partial class PlannerWindow
                 PlannerUi.EndTooltip();
             }
         }
-        PlannerUi.WrappedText("Assumes current builds, routes and collection delays continue, fuel is replenished, and there is no additional downtime. Gross NPC salvage value; costs are not deducted.", PlannerUi.Muted);
-        PlannerUi.WrappedText("Requires 10 matching returns. Sample counts describe supporting history, not statistical confidence. Returns worth 0 gil are included.", PlannerUi.Muted);
-        if (allowPreviousRank)
-            PlannerUi.WrappedText("Approximate results reuse compatible history from one rank earlier at the current cycle duration. The historical average is not adjusted for changed stats or future leveling.", PlannerUi.Muted);
-        ImGui.Spacing();
         DrawIncomeProjectionChart(totals, selectedHorizon, now);
-        ImGui.Spacing();
 
         var layout = CalculateCompactFcHeaderLayout(
             [MeasureHeaderColumn(fleets.Select(fc => fc.FreeCompanyTag), "FC tag", 70f, 135f),
              MeasureHeaderColumn(fleets.Select(fc => fc.World), "World", 90f, 150f),
-             MeasureHeaderColumn(fleets.Select(fc => FormatProjectedGil(fc.Totals.ProjectedGil(selectedHorizon))), "Estimated gil", 115f, 190f),
-             MeasureHeaderColumn(fleets.Select(fc => FormatProjectedGil(fc.Totals.GilPerDay)), "Est. gil/day", 100f, 160f),
-             MeasureHeaderColumn(fleets.Select(fc => $"{fc.Totals.EstimatedSubmarines} / {fc.Totals.FarmingSubmarines}"), "Estimated subs", 105f, 130f)],
+             MeasureHeaderColumn(fleets.Select(fc => (fc.Totals.IsPartial ? "Partial  " : string.Empty)
+                 + FormatProjectedGil(fc.Totals.ProjectedGil(selectedHorizon))), "Est. gil", 110f, 220f),
+             MeasureHeaderColumn(fleets.Select(fc => FormatProjectedGil(fc.Totals.GilPerDay)), "Gil/day", 100f, 160f),
+             MeasureHeaderColumn(fleets.Select(fc => (fc.Totals.IncludesApproximations ? "Approx.  " : string.Empty)
+                 + $"{fc.Totals.EstimatedSubmarines} / {fc.Totals.FarmingSubmarines}"), "Subs", 80f, 150f)],
             [0f, 0f, 1f, 1f, 1f], 2, ImGui.GetContentRegionAvail().X - FavoriteControlWidth);
-        DrawCompactFcHeaderLegend(layout, ["FC tag", "World", "Estimated gil", "Est. gil/day", "Estimated subs"], centerFrom: 2);
+        DrawCompactFcHeaderLegend(layout, ["FC tag", "World", "Est. gil", "Gil/day", "Subs"], rightAlignFrom: 2);
         foreach (var fc in fleets) DrawIncomeProjectionFleet(fc, selectedHorizon, layout);
     }
 
     private void DrawIncomeProjectionFleet(IncomeFcProjection fc, IncomeProjectionHorizon horizon, CompactFcHeaderLayout layout)
     {
-        ImGui.Spacing();
-        DrawFavoriteControl(fc.FcIdKey);
-        if (this.expandIncomeFc == fc.FcIdKey)
-        {
-            ImGui.SetNextItemOpen(true, ImGuiCond.Always);
-            this.expandIncomeFc = null;
-        }
-        var origin = ImGui.GetCursorScreenPos();
-        var style = ImGui.GetStyle();
-        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(style.FramePadding.X,
-            Math.Max(0f, (layout.HeaderHeight - ImGui.GetTextLineHeight()) / 2f)));
-        ImGui.PushStyleColor(ImGuiCol.Header, PlannerUi.PanelBackgroundAlt);
-        var open = ImGui.CollapsingHeader($"###projection-fc-{fc.FcIdKey}");
-        ImGui.PopStyleColor();
-        ImGui.PopStyleVar();
-        var color = fc.Totals.IsPartial || fc.Totals.IncludesApproximations ? PlannerUi.Amber : ImGui.GetStyle().Colors[(int)ImGuiCol.Text];
-        DrawCompactFcHeaderCell(origin, layout, 0, fc.FreeCompanyTag, color);
-        DrawCompactFcHeaderCell(origin, layout, 1, string.IsNullOrWhiteSpace(fc.World) ? "—" : fc.World, color);
-        DrawCompactFcHeaderCell(origin, layout, 2, FormatProjectedGil(fc.Totals.ProjectedGil(horizon)), color, centered: true);
-        DrawCompactFcHeaderCell(origin, layout, 3, FormatProjectedGil(fc.Totals.GilPerDay), color, centered: true);
-        DrawCompactFcHeaderCell(origin, layout, 4, $"{fc.Totals.EstimatedSubmarines} / {fc.Totals.FarmingSubmarines}", color, centered: true);
+        var open = DrawIncomeFcHeader(fc.FcIdKey, $"projection-fc-{fc.FcIdKey}", fc.FreeCompanyTag, fc.World,
+            layout, out var origin);
+        var color = fc.Totals.GilPerDay is null ? PlannerUi.Muted : PlannerTheme.Text;
+        DrawCompactFcHeaderCell(origin, layout, 2, FormatProjectedGil(fc.Totals.ProjectedGil(horizon)), color,
+            rightAligned: true, warning: fc.Totals.IsPartial ? "Partial" : null);
+        DrawCompactFcHeaderCell(origin, layout, 3, FormatProjectedGil(fc.Totals.GilPerDay), color, rightAligned: true);
+        DrawCompactFcHeaderCell(origin, layout, 4, $"{fc.Totals.EstimatedSubmarines} / {fc.Totals.FarmingSubmarines}",
+            fc.Totals.EstimatedSubmarines == 0 ? PlannerUi.Amber : PlannerTheme.Text,
+            rightAligned: true, warning: fc.Totals.IncludesApproximations ? "Approx." : null);
         if (ImGui.IsItemHovered())
         {
             PlannerUi.BeginTooltip();
@@ -146,55 +120,6 @@ public sealed partial class PlannerWindow
             PlannerUi.WrappedText($"{sub.Name}: {sub.UnavailableReason}" +
                 (sub.Sample.ReturnCount < IncomeProjectionCalculator.MinimumReturns
                     ? $" · {FormatProjectionMatchCounts(sub)}." : string.Empty), PlannerUi.Amber);
-    }
-
-    private void DrawIncomeProjectionSubmarines(IncomeFcProjection fc, IncomeProjectionHorizon horizon)
-    {
-        string Route(IncomeSubmarineProjection sub) => RouteDisplayFormatter.FormatCompactRoute(sub.Route, this.catalog.PointName);
-        var layout = CalculateResponsiveTableLayout(ImGui.GetContentRegionAvail().X,
-            new ResponsiveTableColumn("Submarine", fc.Submarines.Select(sub => sub.Name), 120, 220, Flexible: true),
-            new ResponsiveTableColumn("Basis", fc.Submarines.Select(FormatProjectionBasis), 100, 140),
-            new ResponsiveTableColumn("Build", fc.Submarines.Select(sub => sub.Build.Code), 60, 100),
-            new ResponsiveTableColumn("Route", fc.Submarines.Select(Route), 85, 180),
-            new ResponsiveTableColumn("Full cycle", fc.Submarines.Select(sub => FormatProjectionCycle(sub.FullCycleDuration)), 85, 135),
-            new ResponsiveTableColumn("Gil/voyage", fc.Submarines.Select(sub => FormatProjectedGil(sub.AverageGilPerVoyage)), 95, 160),
-            new ResponsiveTableColumn("Estimated gil", fc.Submarines.Select(sub => FormatProjectedGil(sub.ProjectedGil(horizon))), 110, 185),
-            new ResponsiveTableColumn("Samples", fc.Submarines.Select(sub => sub.Sample.ReturnCount.ToString("N0")), 65, 100));
-        var flags = ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.NoSavedSettings | ImGuiTableFlags.SizingFixedFit;
-        if (layout.RequiresHorizontalScroll) flags |= ImGuiTableFlags.ScrollX;
-        if (!ImGui.BeginTable($"projection-subs-{fc.FcIdKey}", 8, flags,
-                new Vector2(-1, CalculateTableHeight(fc.Submarines.Count, layout.RequiresHorizontalScroll)),
-                layout.RequiresHorizontalScroll ? layout.InnerWidth : 0f)) return;
-        SetupResponsiveTableColumns(layout);
-        ImGui.TableSetupScrollFreeze(1, 1);
-        ImGui.TableHeadersRow();
-        foreach (var sub in fc.Submarines)
-        {
-            ImGui.TableNextRow();
-            DrawTableText(sub.Name);
-            DrawIncomeProjectionSubmarineTooltip(sub, horizon);
-            ImGui.PushStyleColor(ImGuiCol.Text, sub.IsApproximate || !sub.IsAvailable ? PlannerUi.Amber : PlannerUi.Muted);
-            DrawTableText(FormatProjectionBasis(sub));
-            ImGui.PopStyleColor();
-            DrawIncomeProjectionSubmarineTooltip(sub, horizon);
-            ImGui.TableNextColumn(); DrawCurrentBuild(sub.Build);
-            DrawTableText(Route(sub));
-            PlannerUi.Tooltip(sub.RouteSource switch
-            {
-                FarmingRouteSource.Pinned => "Pinned farming route",
-                FarmingRouteSource.CurrentTrackerRoute => "Current SubmarineTracker route",
-                _ => "No farming route is available.",
-            });
-            DrawTableText(FormatProjectionCycle(sub.FullCycleDuration));
-            PlannerUi.Tooltip($"Voyage: {FormatProjectionCycle(sub.VoyageDuration)} · collection delay: {FormatProjectionCycle(sub.CollectionDelay)}");
-            DrawTableText(FormatProjectedGil(sub.AverageGilPerVoyage), rightAligned: true);
-            DrawIncomeProjectionSubmarineTooltip(sub, horizon);
-            DrawTableText(FormatProjectedGil(sub.ProjectedGil(horizon)), rightAligned: true);
-            DrawIncomeProjectionSubmarineTooltip(sub, horizon);
-            DrawTableText(sub.Sample.ReturnCount.ToString("N0"), rightAligned: true);
-            DrawIncomeProjectionSubmarineTooltip(sub, horizon);
-        }
-        ImGui.EndTable();
     }
 
     private void DrawIncomeProjectionSubmarineTooltip(IncomeSubmarineProjection sub, IncomeProjectionHorizon horizon)

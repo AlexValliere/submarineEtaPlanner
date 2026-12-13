@@ -1,12 +1,12 @@
 # Submarine ETA Planner
 
 [![Build](https://github.com/AlexValliere/submarineEtaPlanner/actions/workflows/build.yml/badge.svg)](https://github.com/AlexValliere/submarineEtaPlanner/actions/workflows/build.yml)
-[![Version: 1.2.14](https://img.shields.io/badge/version-1.2.14-teal.svg)](CHANGELOG.md)
+[![Version: 1.2.15](https://img.shields.io/badge/version-1.2.15-teal.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-teal.svg)](LICENSE)
 
 Plan your Free Company submarine fleets from one place. See what is ready to collect, what returns next, when leveling fleets should reach their target, how much your current farmers could earn, and how long your farming fuel will last.
 
-The header's **Known recorded gil** total gives you a quick view of observed character wallets and FC chests across all visible FCs. Click it to open the Balances breakdown; Operations filters do not change its scope.
+The **Balance** shortcut in the header shows the last observed gil in character wallets and FC chests across all visible FCs. Click it to open the full breakdown. Operations filters do not change its scope.
 
 **1.0.0 is the first stable release**, shaped by player use and in-game validation. Six connected views bring daily operations, progression, income, and fleet setup into a compact graphite-and-teal interface that adapts to your window size. Existing users keep their saved settings and fleet preferences when updating.
 
@@ -120,6 +120,6 @@ For core-only validation with the .NET 10 SDK:
 dotnet test tests/SubmarineEtaPlanner.Tests/SubmarineEtaPlanner.Tests.csproj --configuration Release
 ```
 
-See the [Public Release Checklist](docs/PUBLIC_RELEASE_CHECKLIST.md) for release preparation and the [D17 Submission Template](docs/D17_SUBMISSION.md) for official Dalamud submissions. This release is named **1.2.14**, with **1.2.14.0** used in the plugin's four-part assembly and repository version fields.
+See the [Public Release Checklist](docs/PUBLIC_RELEASE_CHECKLIST.md) for release preparation and the [D17 Submission Template](docs/D17_SUBMISSION.md) for official Dalamud submissions. This release is named **1.2.15**, with **1.2.15.0** used in the plugin's four-part assembly and repository version fields.
 
 See the [Changelog](CHANGELOG.md) for release history.

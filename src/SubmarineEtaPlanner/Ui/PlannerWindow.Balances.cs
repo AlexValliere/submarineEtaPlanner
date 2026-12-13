@@ -1,8 +1,6 @@
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
-using Dalamud.Interface.Utility;
 using SubmarineEtaPlanner.Planner;
-using System.Numerics;
 
 namespace SubmarineEtaPlanner.Ui;
 
@@ -11,8 +9,8 @@ public sealed partial class PlannerWindow
     private sealed record BalanceFleet(FcState State, FcGilBalance Balance)
     {
         public bool IsPartial => Balance.WalletGil is null || Balance.ChestGil is null;
-        public string RecordedTotal => FormatBalanceGil(Balance.RecordedGil)
-            + (Balance.HasAnyObservation && IsPartial ? " · partial" : string.Empty);
+        public string RecordedTotal => FormatBalanceGil(Balance.RecordedGil);
+        public string? TotalWarning => Balance.HasAnyObservation && IsPartial ? "Partial" : null;
     }
 
     private sealed record BalanceTableRow(string Source, long? Gil, DateTimeOffset? ObservedAtUtc, bool IsLive = false,
@@ -35,15 +33,13 @@ public sealed partial class PlannerWindow
         var observedChests = fleets.Count(fc => fc.Balance.Chest is not null);
         var observedFleets = fleets.Count(fc => fc.Balance.HasAnyObservation);
 
-        PlannerUi.WrappedText("Last observed balances · locally recorded · excludes retainers", PlannerUi.Muted);
         if (this.getBalanceStorageStatus().Notice("Wallet and chest records") is { } notice)
             PlannerUi.WrappedText(notice, PlannerUi.Amber);
         DrawGilBalanceSummary(fleets, observedWallets, observedChests, observedFleets);
-        ImGui.Spacing();
-        PlannerUi.WrappedText($"{fleets.Length} visible FC{(fleets.Length == 1 ? string.Empty : "s")} · "
-            + $"{observedWallets} recorded wallet{(observedWallets == 1 ? string.Empty : "s")} · "
-            + $"{observedChests} of {fleets.Length} chests observed", PlannerUi.Muted);
-        PlannerUi.Tooltip("Wallet coverage describes characters observed by this plugin, not every member of an FC. Unknown amounts are excluded from recorded totals.");
+        if (IncomeDisclosure("balance-method", "When balances update", this.showBalanceMethod))
+            this.showBalanceMethod = !this.showBalanceMethod;
+        if (this.showBalanceMethod)
+            PlannerUi.WrappedText("Wallets update while logged in. FC chests update when open and ready. Totals combine observations from different times and exclude unknown amounts. Wallet counts cover only characters observed by this plugin.", PlannerUi.Muted);
 
         if (observedFleets == 0)
         {
@@ -55,9 +51,8 @@ public sealed partial class PlannerWindow
 
         if (fleets.Length > 0)
         {
-            ImGui.Spacing();
             var layout = CalculateBalanceHeaderLayout(fleets, ImGui.GetContentRegionAvail().X - FavoriteControlWidth);
-            DrawCompactFcHeaderLegend(layout, ["FC tag", "World", "Wallets", "FC chest", "Recorded total"], centerFrom: 2);
+            DrawCompactFcHeaderLegend(layout, ["FC tag", "World", "Wallets", "FC chest", "Recorded total"], rightAlignFrom: 2);
             foreach (var fc in fleets)
                 DrawGilBalanceFleet(fc, layout);
         }
@@ -77,8 +72,6 @@ public sealed partial class PlannerWindow
                 }
             }
         }
-        ImGui.Spacing();
-        PlannerUi.WrappedText("Last observed snapshots; balances may have changed. Wallets update while logged in; FC chest gil updates when the chest is open and ready. Totals combine observations taken at different times.", PlannerUi.Muted);
 
         // Opened here rather than inside the table so the popup ID matches the modal's ID stack.
         if (this.openForgetWalletModal)
@@ -132,20 +125,14 @@ public sealed partial class PlannerWindow
         var chestGil = SumKnownBalances(fleets.Select(fc => fc.Balance.ChestGil));
         var totalGil = SumKnownBalances(fleets.Select(fc => fc.Balance.RecordedGil));
         var partial = observedFleets < fleets.Count || fleets.Any(fc => fc.IsPartial);
-        var columns = ImGui.GetContentRegionAvail().X < 680f * ImGuiHelpers.GlobalScale ? 2 : 3;
-        if (!ImGui.BeginTable("gil-balance-summary", columns, ImGuiTableFlags.SizingStretchSame))
-            return;
-        ImGui.TableNextColumn();
-        PlannerUi.MetricCard(this.typography, "balance-wallet-total", FontAwesomeIcon.Coins,
-            FormatBalanceGil(walletGil, compact: true), $"Character wallets · {wallets} observed", PlannerUi.Green);
-        ImGui.TableNextColumn();
-        PlannerUi.MetricCard(this.typography, "balance-chest-total", FontAwesomeIcon.Building,
-            FormatBalanceGil(chestGil, compact: true), $"FC chests · {chests} of {fleets.Count} observed", PlannerUi.Teal);
-        ImGui.TableNextColumn();
-        PlannerUi.MetricCard(this.typography, "balance-recorded-total", FontAwesomeIcon.Coins,
-            FormatBalanceGil(totalGil, compact: true), "Known recorded gil" + (partial ? " · partial coverage" : string.Empty),
-            partial ? PlannerUi.Amber : PlannerUi.Cyan);
-        ImGui.EndTable();
+        DrawIncomeCards("gil-balance-summary",
+            new(FontAwesomeIcon.Coins, PlannerUi.Green, "Character wallets",
+                FormatBalanceGil(walletGil, compact: true), $"{wallets} observed"),
+            new(FontAwesomeIcon.Building, PlannerUi.Teal, "FC chests",
+                FormatBalanceGil(chestGil, compact: true), $"{chests} / {fleets.Count} observed"),
+            new(FontAwesomeIcon.Coins, partial ? PlannerUi.Amber : PlannerUi.Cyan, "Recorded total",
+                FormatBalanceGil(totalGil, compact: true), $"{fleets.Count} FC{(fleets.Count == 1 ? "" : "s")}",
+                partial ? "· Partial coverage" : null));
     }
 
     private static long? SumKnownBalances(IEnumerable<long?> values)
@@ -160,37 +147,22 @@ public sealed partial class PlannerWindow
              MeasureHeaderColumn(fleets.Select(fc => fc.State.World), "World", 90f, 150f),
              MeasureHeaderColumn(fleets.Select(fc => FormatBalanceGil(fc.Balance.WalletGil)), "Wallets", 100f, 170f),
              MeasureHeaderColumn(fleets.Select(fc => FormatBalanceGil(fc.Balance.ChestGil)), "FC chest", 100f, 170f),
-             MeasureHeaderColumn(fleets.Select(fc => fc.RecordedTotal), "Recorded total", 130f, 210f)],
+             MeasureHeaderColumn(fleets.Select(fc => fc.TotalWarning is { } warning
+                 ? $"{warning}  {fc.RecordedTotal}" : fc.RecordedTotal), "Recorded total", 130f, 210f)],
             [0f, 0f, 1f, 1f, 1f], 2, availableWidth);
 
     private void DrawGilBalanceFleet(BalanceFleet fleet, CompactFcHeaderLayout layout)
     {
         var fc = fleet.State;
         var balance = fleet.Balance;
-        ImGui.Spacing();
-        DrawFavoriteControl(fc.FcIdKey);
-        if (this.expandIncomeFc == fc.FcIdKey)
-        {
-            ImGui.SetNextItemOpen(true, ImGuiCond.Always);
-            this.expandIncomeFc = null;
-        }
-        var origin = ImGui.GetCursorScreenPos();
-        var style = ImGui.GetStyle();
-        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(style.FramePadding.X,
-            Math.Max(0f, (layout.HeaderHeight - ImGui.GetTextLineHeight()) / 2f)));
-        ImGui.PushStyleColor(ImGuiCol.Header, PlannerUi.PanelBackgroundAlt);
-        ImGui.PushStyleColor(ImGuiCol.HeaderHovered, PlannerTheme.Hover);
-        ImGui.PushStyleColor(ImGuiCol.HeaderActive, PlannerTheme.Selected);
-        var open = ImGui.CollapsingHeader($"###balance-fc-{fc.FcIdKey}");
-        ImGui.PopStyleColor(3);
-        ImGui.PopStyleVar();
-        var text = ImGui.GetStyle().Colors[(int)ImGuiCol.Text];
-        DrawCompactFcHeaderCell(origin, layout, 0, fc.FreeCompanyTag, text);
-        DrawCompactFcHeaderCell(origin, layout, 1, string.IsNullOrWhiteSpace(fc.World) ? "—" : fc.World, text);
-        DrawCompactFcHeaderCell(origin, layout, 2, FormatBalanceGil(balance.WalletGil), balance.WalletGil is null ? PlannerUi.Muted : text, centered: true);
-        DrawCompactFcHeaderCell(origin, layout, 3, FormatBalanceGil(balance.ChestGil), balance.ChestGil is null ? PlannerUi.Muted : text, centered: true);
+        var open = DrawIncomeFcHeader(fc.FcIdKey, $"balance-fc-{fc.FcIdKey}", fc.FreeCompanyTag, fc.World,
+            layout, out var origin);
+        DrawCompactFcHeaderCell(origin, layout, 2, FormatBalanceGil(balance.WalletGil),
+            balance.WalletGil is null ? PlannerUi.Muted : PlannerTheme.Text, rightAligned: true);
+        DrawCompactFcHeaderCell(origin, layout, 3, FormatBalanceGil(balance.ChestGil),
+            balance.ChestGil is null ? PlannerUi.Muted : PlannerTheme.Text, rightAligned: true);
         DrawCompactFcHeaderCell(origin, layout, 4, fleet.RecordedTotal,
-            !balance.HasAnyObservation ? PlannerUi.Muted : fleet.IsPartial ? PlannerUi.Amber : text, centered: true);
+            !balance.HasAnyObservation ? PlannerUi.Muted : PlannerTheme.Text, rightAligned: true, warning: fleet.TotalWarning);
         if (ImGui.IsItemHovered())
         {
             PlannerUi.BeginTooltip();
@@ -233,17 +205,8 @@ public sealed partial class PlannerWindow
         var forgettable = rows.Any(row => row.CharacterId is not null);
         if (forgettable)
             columns = [.. columns, new("##forget", ["Forget", "Logged in"], 70, 110)];
-        var layout = CalculateResponsiveTableLayout(ImGui.GetContentRegionAvail().X, columns);
-        var flags = ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.NoSavedSettings | ImGuiTableFlags.SizingFixedFit;
-        if (layout.RequiresHorizontalScroll)
-            flags |= ImGuiTableFlags.ScrollX;
-        if (!ImGui.BeginTable($"gil-balances-{id}", columns.Length, flags,
-            new Vector2(-1, CalculateTableHeight(rows.Count, layout.RequiresHorizontalScroll)),
-            layout.RequiresHorizontalScroll ? layout.InnerWidth : 0f))
-            return;
-        SetupResponsiveTableColumns(layout);
-        ImGui.TableSetupScrollFreeze(1, 1);
-        ImGui.TableHeadersRow();
+        if (!BeginIncomeDetailTable($"gil-balances-{id}", rows.Count, 1..2, columns)) return;
+
         foreach (var row in rows)
         {
             ImGui.TableNextRow();

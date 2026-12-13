@@ -1,6 +1,6 @@
 # Submarine ETA Planner user guide
 
-Detailed behavior, forecasting assumptions, and data handling for version 1.2.14. For installation and first steps, see the [README](../README.md).
+Detailed behavior, forecasting assumptions, and data handling for version 1.2.15. For installation and first steps, see the [README](../README.md).
 
 ## Defaults and saved settings
 
@@ -14,7 +14,7 @@ The installed plugin version appears at the bottom of the sidebar. When the wind
 
 Until SubmarineTracker has recorded at least one FC's submarines, each page shows **No submarines tracked yet** with any database warning. If SubmarineTracker already lists your submarines, check **Settings → Data source**.
 
-The header shows **Known recorded gil**, the combined last observed character wallets and FC chests across all visible FCs. This total stays independent of Operations search, role, sort, attention filters, and an individual FC's Income scope. Hidden FCs and unassigned characters are excluded. Click the total to open **Income → Balances** with the individual FC scope cleared. Hover it for separate wallet/chest amounts, observed-wallet and chest coverage, and freshness details. At narrow widths, the block moves below the title.
+The **Balance** shortcut in the header shows the combined last observed character wallets and FC chests across all visible FCs. This total stays independent of Operations search, role, sort, attention filters, and an individual FC's Income scope. Hidden FCs and unassigned characters are excluded. Click the total to open **Income → Balances** with the individual FC scope cleared. Hover it for separate wallet and chest amounts, coverage and freshness details. At narrow widths, the shortcut moves below the title.
 
 The header identifies partial coverage when amounts are missing. No recorded amounts display **—**, while an observed total of zero displays **0**. Its balance observations are separate from the forecast snapshot time: **Refresh** recalculates forecasts and does not make an offline wallet or closed chest current.
 
@@ -58,7 +58,9 @@ On **Unlocks**, search sector codes or names across all maps. In **Tree**, hover
 
 Amber arrows in the tree mark discoveries you can attempt now. A cyan ring marks an attempt underway. **Remaining only** keeps unfinished branches, their departure sectors and any pinned sector visible. The filter is disabled when the map is fully unlocked or tracker progress is unknown.
 
-Operations and Income headings keep **FC tag** and **World** in separate columns. Income shows gross gil, recorded average per day and salvage returns alongside them, or below them in narrow windows. Expand an FC for individual submarines and history coverage. The detail table scrolls horizontally when needed.
+Operations and Income keep **FC tag** and **World** in separate columns. Income aligns the amounts on the right, moving them below the FC name in narrow windows. Expand an FC to see its submarines. Shared details appear once above the table, and differences stay in individual columns. The table scrolls horizontally when needed.
+
+In **History**, the cards show gross gil, the daily average and gil per salvage return. The last card counts trips with tracked salvage out of all recorded returns. Open **What counts** for the calculation rules. Expand an FC and open **Salvage dates** for the first and last salvage times of each submarine.
 
 The History chart follows the selected fleets, FC scope and period. Short periods use daily bars, 1 year uses calendar weeks starting Monday, and Lifetime switches from days to weeks to months as its span grows. Hover a bar or gap for exact gil, recorded returns, contributing FCs and days with or without entries. Dates use local time. Today and partly included boundary periods are marked incomplete. Dots show recorded returns worth **0 gil**, while hatching marks days **without recorded returns**. Click the chart heading to collapse it. Chart visibility saves automatically.
 
@@ -128,15 +130,17 @@ Average gil per voyage is the sample's gross salvage value divided by all matchi
 
 Missing setup or fewer than 10 returns in every eligible sample produces an unavailable estimate, not zero income. Route changes can still leave too little history: four returns on a new route remain insufficient even when the old route has many recorded voyages. A build change, a larger rank gap, or history older than 90 days can also prevent a fallback.
 
-Submarine rows identify **Exact stats**, **Approximate**, or **Unavailable** in the Basis column. The overall summary and chart show the exact/approximate coverage breakdown; each FC's breakdown is available in its header tooltip. FC lists stay compact without a separate breakdown line beneath each header. **Partial** means some farmers remain unavailable; a partial total can also include approximations. Expand an FC for values and reasons; hover the figures, Basis, or sample count for current/sample stats, reference rank, sample dates, contributing FC count, and own/pooled provenance. Available sample counts describe only the returns actually used; separate pooled exact/previous-rank counts explain shortages. Sample counts describe supporting history, not statistical confidence, and “Exact stats” does not guarantee exact future earnings.
+The **Farming subs** card shows how many farmers have an estimate, with the exact and previous-rank counts together. An FC marked **Approx.** uses previous-rank history. **Partial** means the total excludes some farmers who lack estimates. Both can apply at once. Hover an FC for its counts or expand **How estimates work** for the assumptions.
 
-The collapsible chart uses daily bars for 30/90 days and calendar months for 365 days. Bars distribute the same estimated daily rate across elapsed time, with partial boundary periods marked `*`; the total matches the summary, including approximations. The chart and its tooltips identify when previous-rank approximations contribute. Dates use your local timezone. Calendar months, leap days, and daylight-saving changes are prorated by elapsed time. These bars are estimates, not recorded income or scheduled collections.
+Expand an FC for values and reasons. When every estimate matches current stats, **Exact stats** appears once above the table. Otherwise the **Basis** column identifies exact, approximate and unavailable results. Hover a submarine name, its figures or its sample count for current and sample stats, reference rank, sample dates, contributing FCs and the source of the history. Sample counts describe the returns used. They do not measure confidence in future earnings.
+
+The Projection chart starts collapsed unless you have a saved preference. History starts open and remembers its own setting. Select **Daily estimate** for the 30- and 90-day charts or **Monthly estimate** for 365 days. Each bar distributes the same daily rate over elapsed time. An asterisk marks partial periods. The total matches the summary, including approximations. Hover a bar for its dates, amount and matching history. Dates use your local timezone and account for calendar month lengths, leap days and daylight-saving changes. The bars do not predict collection times.
 
 The projection assumes current ranks, builds, routes, and collection delays continue; fuel is replenished; and there is no additional downtime. It is independent of current fuel stock and leveling forecast completion. Future leveling, upgrades, newly unlocked routes, manual income overrides, and expenses are not modeled. Values remain gross NPC salvage value, not proof of sales or net profit. Incomplete history can affect the estimate, and all processing stays local.
 
 ## Character wallets and FC chest gil
 
-Open **Income → Balances** to see character wallets and FC chest gil separately, with a combined recorded total for each visible FC. Expand an FC for a table of each character or source, its gil, and when it was last observed. **FC chest** uses the same row layout as the characters. Favorites, FC visibility, and selected FC scope apply to this view.
+Open **Income → Balances** to see character wallets and FC chest gil separately, with a combined recorded total for each visible FC. Select **When balances update** for observation rules. Expand an FC for a table of each character or source, its gil, and when it was last observed. **FC chest** uses the same row layout as the characters. Favorites, FC visibility, and selected FC scope apply to this view.
 
 Wallet gil is observed while a character is logged in. FC chest gil is recorded only when its chest is open and ready, with a valid matching FC identity. Log into each character and open each FC chest at least once to populate the view. After switching characters or closing a chest, its last recorded amount and timestamp remain available. This uses the same local observation pattern as fuel tracking; AutoRetainer is not required.
 

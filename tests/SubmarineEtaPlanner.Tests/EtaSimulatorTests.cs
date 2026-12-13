@@ -1398,17 +1398,20 @@ public sealed class EtaSimulatorTests
     [Fact]
     public void IncomeUiUsesPlainMetricNames()
     {
-        var repositoryRoot = Path.GetDirectoryName(FindRepoJson())!;
-        var incomePage = File.ReadAllText(Path.Combine(repositoryRoot, "src", "SubmarineEtaPlanner", "Ui", "PlannerWindow.Income.cs"));
-        var fleetHeaders = File.ReadAllText(Path.Combine(repositoryRoot, "src", "SubmarineEtaPlanner", "Ui", "PlannerWindow.FleetHeaders.cs"));
+        var ui = Path.Combine(Path.GetDirectoryName(FindRepoJson())!, "src", "SubmarineEtaPlanner", "Ui");
+        var incomePage = File.ReadAllText(Path.Combine(ui, "PlannerWindow.Income.cs"));
+        var details = File.ReadAllText(Path.Combine(ui, "PlannerWindow.IncomeDetails.cs"));
+        var chart = File.ReadAllText(Path.Combine(ui, "PlannerWindow.IncomeChart.cs"));
+        var fleetHeaders = File.ReadAllText(Path.Combine(ui, "PlannerWindow.FleetHeaders.cs"));
 
         Assert.DoesNotContain("covered day", incomePage, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("valid voyage", incomePage, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("\"Recorded avg / day\"", incomePage);
-        Assert.Contains("new ResponsiveTableColumn(\"Avg / day\"", incomePage);
-        Assert.Contains("\"Recorded avg/day\"", fleetHeaders);
+        Assert.Contains("\"Avg. gil / day\"", incomePage);
+        Assert.Contains("\"Avg / day\"", details);
+        Assert.Contains("\"Avg. gil/day\"", fleetHeaders);
         Assert.DoesNotContain("Observed run rate", incomePage, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("not guaranteed income", incomePage);
+        Assert.Contains("not guaranteed income", chart);
         Assert.Contains("\"Gil / salvage return\"", incomePage);
         Assert.Contains("\"Salvage returns\"", fleetHeaders);
         Assert.Contains("DrawIncomePeriodButton(\"1 year\", IncomePeriod.Days365)", incomePage);

@@ -38,7 +38,7 @@ public sealed class Configuration : IPluginConfiguration
 
     public IncomeProjectionHorizon IncomeProjectionHorizon { get; set; } = IncomeProjectionHorizon.Days365;
 
-    public bool ShowIncomeProjectionChart { get; set; } = true;
+    public bool ShowIncomeProjectionChart { get; set; }
 
     public bool AllowPreviousRankIncomeApproximations { get; set; } = true;
 

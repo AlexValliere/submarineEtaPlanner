@@ -25,8 +25,7 @@ public sealed partial class PlannerWindow
         OperationsHeaderColumn FarmReady,
         OperationsHeaderColumn Ranks);
 
-    private readonly record struct CompactFcHeaderColumn(
-        float Offset, float Width, int Line, float? CenteredValueWidth = null);
+    private readonly record struct CompactFcHeaderColumn(float Offset, float Width, int Line);
 
     private sealed record CompactFcHeaderLayout(
         float HeaderHeight, int LineCount, IReadOnlyList<CompactFcHeaderColumn> Columns);
@@ -72,7 +71,7 @@ public sealed partial class PlannerWindow
 
     private static void DrawCompactFcHeaderCell(
         Vector2 origin, CompactFcHeaderLayout layout, int index, string text,
-        Vector4 color, bool rightAligned = false, bool centered = false)
+        Vector4 color, bool rightAligned = false, string? warning = null)
     {
         var column = layout.Columns[index];
         var scale = ImGuiHelpers.GlobalScale;
@@ -83,27 +82,31 @@ public sealed partial class PlannerWindow
             + column.Line * (lineHeight + lineGap);
         var padding = 4f * scale;
         var available = Math.Max(1f, column.Width - padding * 2);
-        var textRegionWidth = rightAligned && column.CenteredValueWidth is { } valueWidth
-            ? Math.Clamp(valueWidth, 1f, available) : available;
-        var textRegionOffset = padding + (available - textRegionWidth) / 2;
-        var fitted = FitHeaderText(text, textRegionWidth);
-        var textWidth = ImGui.CalcTextSize(fitted).X;
-        var alignmentOffset = centered ? (textRegionWidth - textWidth) / 2
-            : rightAligned ? textRegionWidth - textWidth : 0f;
-        var x = origin.X + column.Offset + textRegionOffset + Math.Max(0f, alignmentOffset);
+        var fitted = FitHeaderText(text, available);
+        var left = origin.X + column.Offset + padding;
+        var x = rightAligned ? left + Math.Max(0f, available - ImGui.CalcTextSize(fitted).X) : left;
         var drawList = ImGui.GetWindowDrawList();
         drawList.PushClipRect(new(origin.X + column.Offset, y),
             new(origin.X + column.Offset + column.Width, y + lineHeight), true);
+        // A warning must never shift or truncate the amount it describes.
+        if (warning is not null)
+        {
+            var warningX = x - ImGui.CalcTextSize(warning).X - 5f * scale;
+            if (warningX >= left)
+                drawList.AddText(new(warningX, y), ImGui.ColorConvertFloat4ToU32(PlannerUi.Amber), warning);
+            else
+                color = PlannerUi.Amber;
+        }
         drawList.AddText(new(x, y), ImGui.ColorConvertFloat4ToU32(color), fitted);
         drawList.PopClipRect();
     }
 
     private static void DrawCompactFcHeaderLegend(
-        CompactFcHeaderLayout layout, IReadOnlyList<string> labels, int centerFrom = int.MaxValue)
+        CompactFcHeaderLayout layout, IReadOnlyList<string> labels, int rightAlignFrom = int.MaxValue)
     {
         var origin = ImGui.GetCursorScreenPos() + new Vector2(FavoriteControlWidth, 0);
         for (var index = 0; index < labels.Count; index++)
-            DrawCompactFcHeaderCell(origin, layout, index, labels[index], PlannerUi.Muted, centered: index >= centerFrom);
+            DrawCompactFcHeaderCell(origin, layout, index, labels[index], PlannerUi.Muted, rightAligned: index >= rightAlignFrom);
         ImGui.Dummy(new(ImGui.GetContentRegionAvail().X, layout.HeaderHeight));
     }
 
@@ -296,49 +299,44 @@ public sealed partial class PlannerWindow
         IEnumerable<IncomeFcHeaderPresentation> presentations, float availableWidth)
     {
         var values = presentations.ToArray();
-        // Keep FC identity sized to its contents and share spare width between metrics.
-        var metricWidth = Math.Max(
-            MeasureHeaderColumn(values.Select(value => value.GrossGil), "Gross gil", 100f, 170f),
-            Math.Max(
-                MeasureHeaderColumn(values.Select(value => value.RecordedAverageGilPerDay), "Recorded avg/day", 135f, 185f),
-                MeasureHeaderColumn(values.Select(value => value.Voyages), "Salvage returns", 105f, 150f)));
-        var layout = CalculateCompactFcHeaderLayout(
+        return CalculateCompactFcHeaderLayout(
             [
                 MeasureHeaderColumn(values.Select(value => value.FreeCompany), "FC tag", 70f, 135f),
                 MeasureHeaderColumn(values.Select(value => value.World), "World", 90f, 150f),
-                metricWidth,
-                metricWidth,
-                metricWidth,
+                MeasureHeaderColumn(values.Select(value => value.GrossGil), "Gross gil", 100f, 170f),
+                MeasureHeaderColumn(values.Select(value => value.RecordedAverageGilPerDay), "Avg. gil/day", 100f, 170f),
+                MeasureHeaderColumn(values.Select(value => value.Voyages), "Salvage returns", 105f, 150f),
             ],
             [0f, 0f, 1f, 1f, 1f], 2, availableWidth);
-        // Center one shared number block per column, measured across all visible FCs.
-        // Individual values align to its right edge, so shorter numbers keep aligned units.
-        float[] valueWidths =
-        [
-            values.Select(value => ImGui.CalcTextSize(value.GrossGil).X).DefaultIfEmpty(0f).Max(),
-            values.Select(value => ImGui.CalcTextSize(value.RecordedAverageGilPerDay).X).DefaultIfEmpty(0f).Max(),
-            values.Select(value => ImGui.CalcTextSize(value.Voyages).X).DefaultIfEmpty(0f).Max(),
-        ];
-        return layout with
-        {
-            Columns = layout.Columns.Select((column, index) => index < 2 ? column
-                : column with { CenteredValueWidth = valueWidths[index - 2] }).ToArray(),
-        };
     }
 
     private static void DrawIncomeHeaderLegend(CompactFcHeaderLayout layout)
-        => DrawCompactFcHeaderLegend(layout, ["FC tag", "World", "Gross gil", "Recorded avg/day", "Salvage returns"],
-            centerFrom: 2);
+        => DrawCompactFcHeaderLegend(layout, ["FC tag", "World", "Gross gil", "Avg. gil/day", "Salvage returns"],
+            rightAlignFrom: 2);
 
-    private static void DrawIncomeHeaderFields(Vector2 origin, CompactFcHeaderLayout layout,
-        IncomeFcHeaderPresentation presentation)
+    private bool DrawIncomeFcHeader(string fcId, string widgetId, string tag, string world,
+        CompactFcHeaderLayout layout, out Vector2 origin)
     {
-        var normal = ImGui.GetStyle().Colors[(int)ImGuiCol.Text];
-        DrawCompactFcHeaderCell(origin, layout, 0, presentation.FreeCompany, normal);
-        DrawCompactFcHeaderCell(origin, layout, 1, presentation.World, normal);
-        DrawCompactFcHeaderCell(origin, layout, 2, presentation.GrossGil, normal, rightAligned: true);
-        DrawCompactFcHeaderCell(origin, layout, 3, presentation.RecordedAverageGilPerDay, normal, rightAligned: true);
-        DrawCompactFcHeaderCell(origin, layout, 4, presentation.Voyages, normal, rightAligned: true);
+        var style = ImGui.GetStyle();
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(style.ItemSpacing.X, 3f * ImGuiHelpers.GlobalScale));
+        DrawFavoriteControl(fcId);
+        if (this.expandIncomeFc == fcId)
+        {
+            ImGui.SetNextItemOpen(true, ImGuiCond.Always);
+            this.expandIncomeFc = null;
+        }
+        origin = ImGui.GetCursorScreenPos();
+        var paddingY = Math.Max(0f, (layout.HeaderHeight - ImGui.GetTextLineHeight()) / 2f);
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(style.FramePadding.X, paddingY));
+        ImGui.PushStyleColor(ImGuiCol.Header, PlannerUi.PanelBackgroundAlt);
+        ImGui.PushStyleColor(ImGuiCol.HeaderHovered, PlannerTheme.Hover);
+        ImGui.PushStyleColor(ImGuiCol.HeaderActive, PlannerTheme.Selected);
+        var open = ImGui.CollapsingHeader($"###{widgetId}");
+        ImGui.PopStyleColor(3);
+        ImGui.PopStyleVar(2);
+        DrawCompactFcHeaderCell(origin, layout, 0, tag, open ? PlannerUi.Teal : PlannerTheme.Text);
+        DrawCompactFcHeaderCell(origin, layout, 1, string.IsNullOrWhiteSpace(world) ? "—" : world, PlannerUi.Muted);
+        return open;
     }
 
     private static void DrawIncomeHeaderTooltip(FcOperationalProjection projection, IncomeFcMetrics metric)

@@ -12,31 +12,23 @@ public sealed partial class PlannerWindow
     private void DrawIncomeChart(IReadOnlyList<FcState> source, IReadOnlySet<string> fcIds,
         TimeSpan? period, DateTimeOffset now)
     {
-        var scale = ImGuiHelpers.GlobalScale;
-        var origin = ImGui.GetCursorScreenPos();
-        var width = ImGui.GetContentRegionAvail().X;
-        ImGui.SetNextItemOpen(this.configuration.ShowIncomeChart, ImGuiCond.Always);
-        var open = ImGui.CollapsingHeader("###income-chart");
-        PlannerUi.Tooltip("Show or hide recorded income history. Saved automatically.");
-        if (open != this.configuration.ShowIncomeChart)
+        var open = this.configuration.ShowIncomeChart;
+        var series = this.incomeChartCache.Get(open, source, fcIds, period, now, TimeZoneInfo.Local);
+        if (IncomeDisclosure("income-chart", series?.Title ?? "Recorded income chart", open))
         {
-            this.configuration.ShowIncomeChart = open;
+            this.configuration.ShowIncomeChart = !open;
             this.saveConfiguration();
         }
-
-        var series = this.incomeChartCache.Get(open, source, fcIds, period, now, TimeZoneInfo.Local);
-        var title = FitHeaderText(series?.Title ?? "Recorded income history", Math.Max(1f, width - 56f * scale));
-        var titleSize = ImGui.CalcTextSize(title);
-        ImGui.GetWindowDrawList().AddText(origin + new Vector2(Math.Max(28f * scale, (width - titleSize.X) / 2),
-            (ImGui.GetFrameHeight() - titleSize.Y) / 2), ImGui.GetColorU32(ImGuiCol.Text), title);
-        if (series is null) return;
-        if (series.FcCount == 0)
+        PlannerUi.Tooltip("Show or hide recorded income history. Saved automatically.");
+        if (IncomeDisclosure("income-method", "What counts", this.showIncomeMethod, right: true))
+            this.showIncomeMethod = !this.showIncomeMethod;
+        if (this.showIncomeMethod)
         {
-            PlannerUi.WrappedText("No FCs in this view.", PlannerUi.Muted);
-            return;
+            PlannerUi.WrappedText("Gross gil values tracked accessories at NPC prices before costs. Recorded salvage is not guaranteed income. Only trips that brought back those items count toward gil per salvage return.", PlannerUi.Muted);
+            PlannerUi.WrappedText("The daily average starts at the first salvage return in this period and covers at least 24 hours. Fleet filters include all submarines in each matching FC.", PlannerUi.Muted);
         }
         // The summary owns coverage and recovery notices even when the chart is collapsed.
-        if (!series.HasRecordedReturns) return;
+        if (series is null || !series.HasRecordedReturns || !this.configuration.ShowIncomeChart) return;
 
         DrawIncomeChartCanvas(series);
         PlannerUi.WrappedText("Bars: recorded gil · Dots: 0 gil recorded · Hatching: days without entries · * Incomplete", PlannerUi.Muted);

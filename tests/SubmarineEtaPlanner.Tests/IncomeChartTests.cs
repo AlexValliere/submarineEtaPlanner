@@ -51,6 +51,7 @@ public sealed class IncomeChartTests
         Assert.True(partial.HistoryPartial);
         Assert.Equal("100k", IncomeHistoryPresentation.SummaryGross(partial));
         Assert.Contains("1 of 2 FCs included", IncomeHistoryPresentation.Coverage(partial));
+        Assert.Equal("1 of 2 returns", IncomeHistoryPresentation.ReturnCoverage(partial));
         Assert.Equal(2, partial.RecordedReturnCount);
         Assert.Equal(1, partial.VoyageCount);
         Assert.Equal(100_000, partial.GilPerVoyage);
@@ -58,15 +59,18 @@ public sealed class IncomeChartTests
         var available = Read("01").Summary;
         Assert.False(available.HistoryPartial);
         Assert.Contains("1 of 2 recorded returns", IncomeHistoryPresentation.Coverage(available));
+        Assert.Equal("1 of 2 returns", IncomeHistoryPresentation.ReturnCoverage(available));
 
         var (empty, noReturns) = Read("02");
         Assert.False(empty.HistoryUnavailable);
         Assert.Equal("—", IncomeHistoryPresentation.SummaryGross(empty));
         Assert.Contains("No recorded returns", IncomeHistoryPresentation.Coverage(empty));
+        Assert.Equal("No recorded returns", IncomeHistoryPresentation.ReturnCoverage(empty));
         AssertValues(noReturns, new("—", "—", "—", "No returns"));
 
         var (zero, noSalvage) = Read("03");
         Assert.Equal("0", IncomeHistoryPresentation.SummaryGross(zero));
+        Assert.Equal("0 of 1 return", IncomeHistoryPresentation.ReturnCoverage(zero));
         Assert.Equal(0, zero.VoyageCount);
         Assert.Equal(1, zero.RecordedReturnCount);
         AssertValues(noSalvage, new("0", "—", "—", "0"));
@@ -76,6 +80,7 @@ public sealed class IncomeChartTests
         Assert.False(missing.HistoryPartial);
         Assert.Equal("—", IncomeHistoryPresentation.SummaryGross(missing));
         Assert.Equal("History unavailable", IncomeHistoryPresentation.Coverage(missing));
+        Assert.Equal("History unavailable", IncomeHistoryPresentation.ReturnCoverage(missing));
         Assert.Equal("Missing loot table", IncomeHistoryPresentation.FleetNotice(unavailable));
         AssertValues(unavailable, new("—", "—", "—", "Unavailable"));
         if (!showChart) Assert.Equal(0, chart.BuildCount);
