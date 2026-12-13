@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.13
+
+- **Agenda** in Operations shows returns that are ready now and those due within your chosen window. The columns stay aligned as you scroll. Expand a submarine to see its current and next routes.
+- **Shopping list** totals the tanks to buy for 1, 3, 6 or 12 months across matching farming FCs. Each FC keeps its own safety stock and surplus. Excluded fleets show a reason.
+- **Check stock** flags counts recorded before a known departure. Use **Update stock** to enter a manual count or log in as the fuel holder. FC Setup now supports a separate collection delay for each farmer.
+- The planner rechecks pinned routes before recommending a send or estimating fuel and income. Mixed fleets respect Farming and Paused assignments. An unconfirmed return prompts a workshop check.
+- Leveling reports how many simulations reached the target and explains incomplete estimates. Income History distinguishes unavailable history, no returns and recorded zero gil.
+- Fixed the confirmation dialog for forgetting fuel observations. Fuel and balance records show when a save will retry or a file needs attention.
+- Reused fleet and fuel calculations between frames. Large history reads now process one voyage at a time and respond to cancellation.
+
 ## 1.2.12
 
 - Operations remembers your choice of **Time left** or **Local return**. The default **Time left** shows total remaining hours and minutes, including trips longer than a day. **Local return** replaces `+1` with day labels such as **Tomorrow**.

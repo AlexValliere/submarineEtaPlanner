@@ -7,7 +7,7 @@
   "ApplicableVersion": "any",
   "RepoUrl": "https://github.com/AlexValliere/submarineEtaPlanner",
   "IconUrl": "https://alexvalliere.github.io/submarineEtaPlanner/images/icon.png",
-  "Changelog": "Version 1.2.12 remembers your choice of Time left (total hours and minutes by default) or Local return in Operations. Day labels replace +1. Clearer status colors and optional Compact rows make fleets easier to scan.",
+  "Changelog": "Version 1.2.13 adds an Agenda for returns and a fuel Shopping list across FCs. Set collection delays per farming submarine, see which stock counts need checking, and review incomplete forecasts. Large history refreshes are faster and can be cancelled.",
   "Tags": [
     "Submarine",
     "ETA",
