@@ -10,7 +10,7 @@ repository = "https://github.com/AlexValliere/submarineEtaPlanner.git"
 commit = "<exact-public-release-commit>"
 owners = ["AlexValliere"]
 project_path = "src/SubmarineEtaPlanner"
-changelog = "Version 1.2.13 adds an Agenda for returns and a fuel Shopping list across FCs. Set collection delays per farming submarine, see which stock counts need checking, and review incomplete forecasts. Large history refreshes are faster and can be cancelled."
+changelog = "Version 1.2.14 adds an interactive sector unlock tree. Hover to trace a path, click to pin it, or switch to the geographical map. Remaining only keeps the departure sectors you need. Paths now show when to revisit the same sector."
 ```
 
 Copy `images/icon.png` to the D17 submission's `images/icon.png`. The current icon is 512×512 and AI-generated; either replace it with a genuinely human-created icon or keep the disclosure below.

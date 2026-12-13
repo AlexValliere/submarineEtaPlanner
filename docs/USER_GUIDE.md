@@ -1,6 +1,6 @@
 # Submarine ETA Planner user guide
 
-Detailed behavior, forecasting assumptions, and data handling for version 1.2.13. For installation and first steps, see the [README](../README.md).
+Detailed behavior, forecasting assumptions, and data handling for version 1.2.14. For installation and first steps, see the [README](../README.md).
 
 ## Defaults and saved settings
 
@@ -54,7 +54,9 @@ Each estimate counts scheduled sends from now up to the corresponding UTC calend
 
 ### Other fleet pages
 
-On **Unlocks**, search sector codes or names across all maps, click a sector to keep its details open, and follow prerequisite links between maps. **Remaining only** keeps required path context and any explicitly selected sector visible. Unknown tracker unlock state disables this filter.
+On **Unlocks**, search sector codes or names across all maps. In **Tree**, hover over a sector to trace its prerequisites and click to pin its details. Click it again or click empty space to clear the pin. Switch to **Map** to see the selected sector in its geographical position. The prerequisite links in the details panel can take you to another map.
+
+Amber arrows in the tree mark discoveries you can attempt now. A cyan ring marks an attempt underway. **Remaining only** keeps unfinished branches, their departure sectors and any pinned sector visible. The filter is disabled when the map is fully unlocked or tracker progress is unknown.
 
 Operations and Income headings keep **FC tag** and **World** in separate columns. Income shows gross gil, recorded average per day and salvage returns alongside them, or below them in narrow windows. Expand an FC for individual submarines and history coverage. The detail table scrolls horizontally when needed.
 

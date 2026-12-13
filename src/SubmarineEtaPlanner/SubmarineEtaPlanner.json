@@ -7,7 +7,7 @@
   "ApplicableVersion": "any",
   "RepoUrl": "https://github.com/AlexValliere/submarineEtaPlanner",
   "IconUrl": "https://alexvalliere.github.io/submarineEtaPlanner/images/icon.png",
-  "Changelog": "Version 1.2.13 adds an Agenda for returns and a fuel Shopping list across FCs. Set collection delays per farming submarine, see which stock counts need checking, and review incomplete forecasts. Large history refreshes are faster and can be cancelled.",
+  "Changelog": "Version 1.2.14 adds an interactive sector unlock tree. Hover to trace a path, click to pin it, or switch to the geographical map. Remaining only keeps the departure sectors you need. Paths now show when to revisit the same sector.",
   "Tags": [
     "Submarine",
     "ETA",

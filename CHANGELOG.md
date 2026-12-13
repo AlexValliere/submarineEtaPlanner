@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.14
+
+- **Unlocks** opens in **Tree** view. Amber arrows highlight discoveries you can attempt now. Hover to trace a path, click to pin it, or switch to **Map** to see the same sector in its geographical position.
+- **Remaining only** keeps unfinished branches and their departure sectors visible in the tree. The layout turns vertical in narrow windows.
+- Discovery paths now show repeated visits to a shared source. On Map 5, **L → N, L → Q** means you need to return to L after discovering N.
+
 ## 1.2.13
 
 - **Agenda** in Operations shows returns that are ready now and those due within your chosen window. The columns stay aligned as you scroll. Expand a submarine to see its current and next routes.

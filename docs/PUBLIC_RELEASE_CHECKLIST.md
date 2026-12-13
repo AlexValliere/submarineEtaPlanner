@@ -26,7 +26,8 @@
 - [ ] Verify an empty FC name does not block association when the character is on its home world with an FC tag and nonzero FC ID. Confirm a previously unassigned wallet moves into the FC total without resetting balances.
 - [ ] With the window open, collect or send a submarine and verify the affected FC updates automatically about 10 seconds after SubmarineTracker saves, without a full recalculation. Confirm a cancelled refresh pauses automatic updates until the next manual refresh.
 - [ ] Forget an offline wallet in Income → Balances (FC and unassigned tables): confirm the modal, verify it leaves the totals and `gil-balances.json`, and that the logged-in character shows **Logged in** instead of **Forget**.
-- [ ] Confirm the sidebar shows `v1.2.13` and that the compact sidebar's ship-icon tooltip includes it.
+- [ ] Confirm the sidebar shows `v1.2.14` and that the compact sidebar's ship-icon tooltip includes it.
+- [ ] In **Unlocks**, hover and pin a sector, then switch between **Tree** and **Map**. Verify the selection stays pinned. Check **Remaining only** keeps departure sectors visible and the tree stays readable at narrow widths.
 - [ ] Compare staggered and simultaneous arrivals across two FCs. Check that **Returning within** matches upcoming returns in **Agenda**, including paused voyages, and that due arrivals move to **Ready now**.
 - [ ] Switch between **Time left** and **Local return** for voyages spanning midnight and trips over 24 hours. Check the expanded rows and Agenda show the preferred reading first. Verify consistent spacing and aligned columns at 150% scaling and check the preference survives a restart.
 - [ ] Toggle **Compact rows** in Operations and Settings → Display. Verify both controls agree, the choice survives a restart, and both time readings remain visible in expanded rows at 100% and 150% scaling.
