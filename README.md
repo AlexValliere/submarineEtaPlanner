@@ -18,7 +18,7 @@ The planner uses local [Submarine Tracker](https://github.com/Infiziert90/Submar
 | --- | --- |
 | **Operations** | Check **Fleet rows** for actions, use **Agenda** to see returns in order, and plan tank purchases across FCs in **Shopping list**. |
 | **Leveling** | Forecast progress toward each FC's target rank, with routes, EXP, expected completion dates, and likely ranges. |
-| **Unlocks** | Explore sector maps, follow discovery prerequisites, and see unlock attempts shared across your FC fleet. |
+| **Unlocks** | Trace discovery paths in the unlock tree, check which sectors to visit next, or switch to the geographical map. |
 | **Income** | Compare recorded salvage value, project 30/90/365-day earnings, and inspect separately recorded character wallets and FC chest gil. |
 | **FC Setup** | Choose visible FCs and favorites; set targets, strategies, submarine roles, farming routes, collection delays, and fuel reserves. |
 | **Settings** | Adjust global simulation, route, data-source, build-profile, calculation-limit, and display preferences. |
@@ -52,6 +52,14 @@ If Submarine Tracker is unavailable, the planner keeps existing results visible,
 5. Use **Settings** for global preferences. Select **Save changes** to apply staged edits or **Discard changes** to abandon them.
 
 New installations start with target rank **90**, **Recommended** leveling, FC-wide simulation, a **120-minute** collection delay, and a **20-second per-FC** calculation limit. Updates preserve existing settings. **Reset defaults** opens a confirmed, staged preview that you can review before saving.
+
+### Reading the unlock tree
+
+**Unlocks** opens in **Tree** view. Follow the arrows from left to right, or from top to bottom in narrow windows. Amber arrows show discoveries you can attempt now. A cyan ring marks an attempt underway. **Remaining only** keeps the unfinished branches and the sectors you can visit to start them.
+
+Hover over a sector to trace its prerequisites. Click to pin the path, then click the sector again or click empty space to clear it. Switch to **Map** to see geographical positions with the same selection.
+
+When two sectors share a source, the remaining path repeats that source. On Map 5, **L → N, L → Q** means discover N from L first, then revisit L for a chance to discover Q.
 
 ## Understanding the numbers
 
