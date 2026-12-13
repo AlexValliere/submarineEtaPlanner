@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.16
+
+- **Unlocks** uses less memory when filtering the map with **Remaining only**. When another sector must be discovered first, the leveling forecast names the sector to visit on the way to the next submarine slot.
+- Unchanged fleets reuse their forecasts when a farming or paused submarine is idle below the target rank. Active voyages still count toward discoveries.
+- **Income → History** reports unavailable history if a recorded return date is invalid. The Lifetime chart can still open.
+- The planner leaves fuel and balance files from newer versions untouched. Repeated fuel read failures no longer flood the log.
+- If the saved leveling strategy is invalid, the planner restores **Recommended** and keeps the target rank.
+
 ## 1.2.15
 
 - **Income** shows three summary cards above a tighter FC list with right-aligned amounts. The smaller **Balance** shortcut still opens balances for all visible FCs.

@@ -38,7 +38,6 @@ internal sealed record OperationsFcHeaderPresentation(
     bool HasImmediateActions,
     bool IsFarming)
 {
-    public string RanksTooltip { get; init; } = string.Empty;
     public ForecastNotice? Notice { get; init; }
 
     public static OperationsFcHeaderPresentation Create(
@@ -77,8 +76,6 @@ internal sealed record OperationsFcHeaderPresentation(
             projection.RoleSummary is { HasFarming: true, HasLeveling: false, HasPaused: false })
         {
             Notice = projection.Notice,
-            RanksTooltip = string.Join("\n", submarines.Select(submarine =>
-                $"{submarine.Name}: R{submarine.Rank} · {submarine.EffectiveRole}")),
         };
     }
 
@@ -173,7 +170,9 @@ internal sealed record VoyageRoutePurposePresentation(string Label, string Toolt
         {
             UnlockObjectiveKind.ExploreSubmarineSlot => new VoyageRoutePurposePresentation(
                 "Unlock submarine slot",
-                $"Explore {target} to unlock the next submarine slot."),
+                objective.RequiredPoint == objective.TargetPoint
+                    ? $"Explore {target} to unlock the next submarine slot."
+                    : $"Visit {required} for a chance to discover {target} on the way to the next submarine slot."),
             UnlockObjectiveKind.MainProgression => new VoyageRoutePurposePresentation(
                 "Continue map progression",
                 $"Visit {required} to unlock the next progression destination, {target}."),

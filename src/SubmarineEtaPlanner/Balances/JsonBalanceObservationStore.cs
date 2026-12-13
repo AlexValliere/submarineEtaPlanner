@@ -32,13 +32,12 @@ internal sealed class JsonBalanceObservationStore : IBalanceObservationStore
         WritesBlocked = false;
         try
         {
-            using var stream = new FileStream(this.filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            var stored = JsonSerializer.Deserialize<StoredBalances>(stream, SerializerOptions)
-                ?? throw new JsonException("The observation file did not contain an object.");
-            if (stored.Version != CurrentVersion)
+            var stored = JsonObservationFile.Read<StoredBalances>(this.filePath, SerializerOptions,
+                CurrentVersion, out var version);
+            if (stored is null)
             {
                 WritesBlocked = true;
-                Warn(warnings, $"Gil observations use unsupported version {stored.Version}; the file was left unchanged.");
+                Warn(warnings, $"Gil observations use unsupported version {version}; the file was left unchanged.");
                 return GilBalanceSnapshot.Empty;
             }
             return GilBalanceCalculator.Normalize(new(

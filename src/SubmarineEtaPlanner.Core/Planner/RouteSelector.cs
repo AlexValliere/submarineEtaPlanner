@@ -80,9 +80,9 @@ public sealed class RouteSelector(ISubmarineCatalog catalog, RouteUnlockGraph un
 
     private RouteCandidate ReservePendingUnlocks(RouteCandidate route, UnlockState unlockState, bool fleetMode)
     {
-        var unlocks = unlockGraph.GetUnlockTargetsForRoute(route.Route, unlockState, rank: int.MaxValue);
-        if (fleetMode)
-            unlockGraph.ReserveRoute(route.Route, unlockState);
+        var unlocks = fleetMode
+            ? unlockGraph.ReserveRoute(route.Route, unlockState)
+            : unlockGraph.GetUnlockTargetsForRoute(route.Route, unlockState, rank: int.MaxValue);
 
         return route with { UnlockTargets = unlocks };
     }

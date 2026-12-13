@@ -337,14 +337,8 @@ public sealed class EtaSimulator(
                 }
 
                 var build = buildResolver.ResolveBuildForRank(mutable.Rank, settings);
-                var currentSub = mutable.Source with
-                {
-                    Rank = mutable.Rank,
-                    CurrentExp = mutable.CurrentExp,
-                    NextLevelExp = mutable.NextLevelExp,
-                };
                 var route = routeSelector.SelectNextRoute(
-                    currentSub,
+                    mutable.Source,
                     unlockState,
                     build,
                     settings,
@@ -373,7 +367,6 @@ public sealed class EtaSimulator(
                     mutable.CurrentExp,
                     mutable.NextLevelExp,
                     mutable.VoyageCount,
-                    fleetMode: true,
                     mutable.NextAvailableAt,
                     readyToDispatch.Count > 1
                         ? mutable.NextAvailableAt
@@ -537,7 +530,7 @@ public sealed class EtaSimulator(
         };
     }
 
-    private int CalculateBatchCount(
+    private static int CalculateBatchCount(
         RouteCandidate route,
         UnlockState unlockState,
         EtaSettings settings,
@@ -545,11 +538,10 @@ public sealed class EtaSimulator(
         uint currentExp,
         uint nextLevelExp,
         int voyageCount,
-        bool fleetMode,
         DateTimeOffset departAt,
         DateTimeOffset? nextFleetEventAt)
     {
-        if (!CanBatch(route, unlockState, settings, fleetMode))
+        if (!CanBatch(route, unlockState, settings))
             return 1;
 
         var remainingCap = settings.SimulationSafetyVoyageCapPerSubmarine - voyageCount;
@@ -562,7 +554,7 @@ public sealed class EtaSimulator(
 
         var voyagesToNextRank = (int)Math.Ceiling(expNeeded / (double)Math.Max(route.Exp, 1));
         var batchCount = Math.Clamp(voyagesToNextRank, 1, remainingCap);
-        if (fleetMode && nextFleetEventAt is not null)
+        if (nextFleetEventAt is not null)
         {
             var perVoyageDuration = route.Duration + TimeSpan.FromMinutes(settings.CollectionDelayMinutes);
             if (perVoyageDuration > TimeSpan.Zero)
@@ -579,7 +571,7 @@ public sealed class EtaSimulator(
         return batchCount;
     }
 
-    private bool CanBatch(RouteCandidate route, UnlockState unlockState, EtaSettings settings, bool fleetMode)
+    private static bool CanBatch(RouteCandidate route, UnlockState unlockState, EtaSettings settings)
     {
         if (settings.EtaModel != EtaModel.PracticalLeveling || route.AdvancesUnlockObjective)
             return false;

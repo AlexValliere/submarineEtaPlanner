@@ -93,7 +93,9 @@ public sealed class SubmarineTrackerStateReaderIntegrationTests
     [Theory]
     [InlineData("PrimaryCount = 'not-a-number'")]
     [InlineData("Sector = -1")]
-    public void InvalidLateLootRowCannotPublishPartialOrZeroGilHistory(string corruption)
+    [InlineData("Return = 0")]
+    [InlineData("Return = -1")]
+    public void InvalidLootRowCannotPublishPartialOrZeroGilHistory(string corruption)
     {
         var directory = Directory.CreateTempSubdirectory("seta-tracker-corrupt-row-");
         try
@@ -107,6 +109,12 @@ public sealed class SubmarineTrackerStateReaderIntegrationTests
             AssertHistoryUnavailable(fc);
             Assert.Empty(Assert.Single(fc.Submarines).VoyageHistory);
             Assert.Contains("Could not read", Assert.Single(warnings));
+
+            // A sentinel return would place local midnight before the earliest UTC date.
+            var zone = TimeZoneInfo.CreateCustomTimeZone("UTC+01", TimeSpan.FromHours(1), "UTC+01", "UTC+01");
+            var lifetime = IncomeChartSeriesBuilder.Build([fc], null, DateTimeOffset.UtcNow, zone);
+            Assert.True(lifetime.HistoryUnavailable);
+            Assert.Empty(lifetime.Buckets);
         }
         finally { directory.Delete(recursive: true); }
     }

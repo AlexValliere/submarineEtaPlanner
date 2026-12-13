@@ -862,6 +862,34 @@ public sealed class EtaSimulatorTests
         Assert.Equal(0, subResult.VoyageCount);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OnlyFleetSelectionReservesTheNextDiscoveryOnce(bool fleetMode)
+    {
+        var catalog = new ScriptedCatalog([new UnlockRule(1, 2, 1, 1), new UnlockRule(1, 3, 1, 1, IsMainProgression: true)]);
+        var selector = new RouteSelector(catalog, new RouteUnlockGraph(catalog));
+        var state = new UnlockState([1], [], [], []) { KnownSubmarineSlots = 4 };
+
+        var route = selector.SelectNextRoute(CreateSub(rank: 1), state,
+            catalog.ResolveBuild("TEST", 1), EtaSettings.CreateDefault(), fleetMode);
+
+        Assert.Equal([1u], route.Route);
+        Assert.Equal([2u], route.UnlockTargets);
+        if (fleetMode)
+        {
+            Assert.Equal(1u, Assert.Single(state.PendingExplorePoints));
+            Assert.Equal(2u, Assert.Single(state.PendingUnlockPoints));
+            Assert.Equal(new KeyValuePair<uint, int>(2, 1), Assert.Single(state.PendingUnlockAttempts));
+        }
+        else
+        {
+            Assert.Empty(state.PendingExplorePoints);
+            Assert.Empty(state.PendingUnlockPoints);
+            Assert.Empty(state.PendingUnlockAttempts);
+        }
+    }
+
     [Fact]
     public void UnlockEligibilityUsesSourceRankInsteadOfTargetRank()
     {

@@ -2,6 +2,35 @@ namespace SubmarineEtaPlanner.Planner;
 
 internal static class ForecastSnapshotPolicy
 {
+    internal static bool HasCrossedVoyageReturnBoundary(
+        EtaPlannerSnapshot snapshot, EtaSettings settings, IReadOnlyDictionary<string, FcPreferences> preferences,
+        int maximumRank, DateTimeOffset now)
+    {
+        var awaitingFcIds = snapshot.FcProgress
+            .Where(progress => progress.Status == FcCalculationStatus.AwaitingTrackerUpdate)
+            .Select(progress => progress.FcIdKey)
+            .ToHashSet();
+        foreach (var fc in snapshot.FreeCompanies)
+        {
+            var id = fc.FcIdKey;
+            var fleet = preferences.GetValueOrDefault(id);
+            if (fleet?.Hidden == true || awaitingFcIds.Contains(id))
+                continue;
+
+            int? targetRank = null;
+            foreach (var submarine in fc.Submarines)
+            {
+                if (!submarine.HasReturnedSince(snapshot.GeneratedAtUtc, now))
+                    continue;
+
+                targetRank ??= EffectiveEtaSettingsResolver.ResolveTargetRank(settings, fleet?.TargetRankOverride, maximumRank);
+                if (submarine.Rank < targetRank)
+                    return true;
+            }
+        }
+        return false;
+    }
+
     // Hide estimates immediately on save, even if the new calculation is cancelled
     // before it reads the tracker or the tracker is currently unavailable.
     internal static EtaPlannerSnapshot ForSettings(

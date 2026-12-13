@@ -157,7 +157,7 @@ public sealed class SubmarineTrackerStateReader(ISalvageValueCatalog? salvageVal
                 WarningsForFc(fcId, warnings, hiddenFreeCompanyIds));
             var returnSeconds = Convert.ToInt64(reader["Return"]);
             var hasValidReturn = returnSeconds > 0;
-            var returnAt = UnixSecondsToUtc(returnSeconds);
+            var returnAt = hasValidReturn ? DateTimeOffset.FromUnixTimeSeconds(returnSeconds) : DateTimeOffset.MinValue;
             var name = reader.GetString(3);
             var submarineId = Convert.ToInt64(reader["SubmarineId"]);
             var manualOverride = GetManualOverride(settings, fcId, submarineId);
@@ -275,9 +275,14 @@ public sealed class SubmarineTrackerStateReader(ISalvageValueCatalog? salvageVal
             }
             if (hidden) continue;
 
+            // Only the current submarine can be idle. Historical returns need a real date.
+            var returnSeconds = reader.GetInt64(2);
+            if (returnSeconds <= 0)
+                throw new InvalidDataException("A loot row has an invalid return timestamp.");
+
             // Typed ordinals avoid a name lookup and boxed value for every numeric field.
             yield return new VoyageObservationRawRow(
-                fcId, reader.GetInt64(1), UnixSecondsToUtc(reader.GetInt64(2)),
+                fcId, reader.GetInt64(1), DateTimeOffset.FromUnixTimeSeconds(returnSeconds),
                 checked((uint)reader.GetInt64(3)), checked((int)reader.GetInt64(4)),
                 checked((int)reader.GetInt64(5)), checked((int)reader.GetInt64(6)),
                 checked((int)reader.GetInt64(7)), checked((uint)reader.GetInt64(8)),
@@ -383,9 +388,6 @@ public sealed class SubmarineTrackerStateReader(ISalvageValueCatalog? salvageVal
             }
         }
     }
-
-    private static DateTimeOffset UnixSecondsToUtc(long seconds)
-        => seconds <= 0 ? DateTimeOffset.MinValue : DateTimeOffset.FromUnixTimeSeconds(seconds).ToUniversalTime();
 
     private static IReadOnlyList<uint> GetManualOverride(EtaSettings settings, byte[] fcId, long submarineId)
     {

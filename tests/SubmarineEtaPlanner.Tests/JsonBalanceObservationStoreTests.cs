@@ -47,16 +47,35 @@ public sealed class JsonBalanceObservationStoreTests
     }
 
     [Fact]
-    public void FutureVersionCannotBeOverwritten()
+    public void UnversionedBalancesLoadWithTheOriginalSchema()
     {
         using var directory = new TempDirectory();
-        const string original = "{\"Version\":99,\"Characters\":[],\"Chests\":[]}";
+        File.WriteAllText(directory.Path, """
+            {"Chests":[{"FreeCompanyId":10,"Gil":135,"ObservedAtUtc":"2026-10-26T10:00:00Z"}]}
+            """);
+        var warnings = new List<string>();
+        var store = new JsonBalanceObservationStore(directory.Path);
+
+        Assert.Equal(135, Assert.Single(store.Load(warnings).Chests).Gil);
+        Assert.False(store.WritesBlocked);
+        Assert.Empty(warnings);
+    }
+
+    [Theory]
+    [InlineData("{\"Version\":99,\"Characters\":[],\"Chests\":[]}")]
+    [InlineData("{\"Version\":99,\"Characters\":{}}")]
+    [InlineData("{\"Chests\":{},\"Version\":99}")]
+    public void FutureVersionCannotBeOverwritten(string original)
+    {
+        using var directory = new TempDirectory();
         File.WriteAllText(directory.Path, original);
         var warnings = new List<string>();
         var store = new JsonBalanceObservationStore(directory.Path);
         Assert.Empty(store.Load(warnings).Characters);
+        Assert.True(store.WritesBlocked);
         Assert.False(store.Save(GilBalanceSnapshot.Empty, warnings));
         Assert.Equal(original, File.ReadAllText(directory.Path));
+        Assert.Empty(Directory.GetFiles(directory.Directory, "*.corrupt-*.json"));
         Assert.Single(warnings);
     }
 

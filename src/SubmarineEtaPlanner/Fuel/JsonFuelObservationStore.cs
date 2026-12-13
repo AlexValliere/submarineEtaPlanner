@@ -47,20 +47,14 @@ internal sealed class JsonFuelObservationStore : IFuelObservationStore
 
         try
         {
-            using var stream = new FileStream(
-                this.filePath,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.Read);
-            var stored = JsonSerializer.Deserialize<StoredFuelObservationFile>(stream, SerializerOptions)
-                ?? throw new JsonException("The observation file did not contain a JSON object.");
-
-            if (stored.Version != CurrentVersion)
+            var stored = JsonObservationFile.Read<StoredFuelObservationFile>(this.filePath, SerializerOptions,
+                CurrentVersion, out var version);
+            if (stored is null)
             {
-                var versionKind = stored.Version > CurrentVersion ? "future version" : "version";
-                Warn(warnings, $"Workshop fuel observations use unsupported {versionKind} {stored.Version}; the file was left unchanged.");
+                var versionKind = version > CurrentVersion ? "future version" : "version";
+                Warn(warnings, $"Workshop fuel observations use unsupported {versionKind} {version}; the file was left unchanged.");
                 this.blockedSaveWarning =
-                    $"Workshop fuel observations were not saved because the existing file uses unsupported version {stored.Version}.";
+                    $"Workshop fuel observations were not saved because the existing file uses unsupported version {version}.";
                 return [];
             }
 

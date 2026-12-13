@@ -7,6 +7,7 @@ internal sealed class CurrentCharacterFuelReader : ICurrentCharacterFuelReader
 
     private readonly IGameFuelInventoryReader gameReader;
     private readonly Action<Exception, string> logError;
+    private bool readFailureLogged;
 
     public CurrentCharacterFuelReader(
         IGameFuelInventoryReader gameReader,
@@ -28,6 +29,7 @@ internal sealed class CurrentCharacterFuelReader : ICurrentCharacterFuelReader
             if (data is null || data.CharacterId == 0 || data.FreeCompanyId == 0)
                 return null;
 
+            this.readFailureLogged = false;
             return new CharacterFuelObservation(
                 data.CharacterId,
                 data.FreeCompanyId,
@@ -39,8 +41,13 @@ internal sealed class CurrentCharacterFuelReader : ICurrentCharacterFuelReader
         }
         catch (Exception ex)
         {
-            this.logError(ex, "Failed to read current character ceruleum stock.");
-            warnings.Add(ReadFailureWarning);
+            if (!this.readFailureLogged)
+            {
+                this.logError(ex, "Failed to read current character ceruleum stock.");
+                this.readFailureLogged = true;
+            }
+            if (!warnings.Contains(ReadFailureWarning))
+                warnings.Add(ReadFailureWarning);
             return null;
         }
     }

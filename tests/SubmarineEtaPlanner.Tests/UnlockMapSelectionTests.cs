@@ -12,7 +12,7 @@ public sealed class UnlockMapSelectionTests
         var results = UnlockMapSelection.Search(map, "a");
         Assert.Equal(2, results.Count);
         Assert.Equal(new uint[] { 1, 2 }, results.Select(item => item.Destination.MapId));
-        Assert.Equal(new uint[] { 1, 2, 3 }, UnlockMapSelection.Path(map, 3).Order());
+        Assert.Equal(new uint[] { 1, 2, 3 }, new UnlockMapSelection(map).Path(3).Order());
         Assert.Single(UnlockMapSelection.Search(map, "  deep sector  "));
     }
 
@@ -20,25 +20,27 @@ public sealed class UnlockMapSelectionTests
     public void RemainingFilterRetainsCompletedPrerequisitesAndExplicitSelection()
     {
         var map = Presentation();
-        Assert.Equal(new uint[] { 1, 2, 3 }, UnlockMapSelection.Visible(map, true, null).Order());
-        Assert.Equal(new uint[] { 1, 2, 3, 4 }, UnlockMapSelection.Visible(map, true, 4).Order());
-        Assert.Equal(4, UnlockMapSelection.Visible(map, false, null).Count);
-        Assert.Equal(4, UnlockMapSelection.Visible(map with { UnlockDataKnown = false }, true, null).Count);
-        Assert.Empty(UnlockMapSelection.Path(map, 99));
+        var selection = new UnlockMapSelection(map);
+        Assert.Equal(new uint[] { 1, 2, 3 }, selection.Visible(true, null).Order());
+        Assert.Equal(new uint[] { 1, 2, 3, 4 }, selection.Visible(true, 4).Order());
+        Assert.Equal(4, selection.Visible(false, null).Count);
+        Assert.Equal(4, new UnlockMapSelection(map with { UnlockDataKnown = false }).Visible(true, null).Count);
+        Assert.Empty(selection.Path(99));
     }
 
     [Fact]
     public void RemainingTreeKeepsCrossMapDepartureAndSelectionWithoutExpandingCompletedAncestors()
     {
         var map = Presentation();
-        Assert.Equal(new uint[] { 2, 3 }, UnlockMapSelection.TreeVisible(map, true, null).Order());
-        Assert.Equal(new uint[] { 2, 3 }, UnlockMapSelection.TreeVisible(map, true, 2).Order());
-        Assert.Equal(new uint[] { 2, 3, 4 }, UnlockMapSelection.TreeVisible(map, true, 4).Order());
-        Assert.Equal(new uint[] { 2, 3 }, UnlockMapSelection.TreeVisible(map, true, 99).Order());
-        Assert.Equal(4, UnlockMapSelection.TreeVisible(map, false, null).Count);
-        Assert.Equal(4, UnlockMapSelection.TreeVisible(map with { UnlockDataKnown = false }, true, null).Count);
-        Assert.Empty(UnlockMapSelection.TreePath(map, null));
-        Assert.Empty(UnlockMapSelection.TreePath(map, 99));
+        var selection = new UnlockMapSelection(map);
+        Assert.Equal(new uint[] { 2, 3 }, selection.TreeVisible(true, null).Order());
+        Assert.Equal(new uint[] { 2, 3 }, selection.TreeVisible(true, 2).Order());
+        Assert.Equal(new uint[] { 2, 3, 4 }, selection.TreeVisible(true, 4).Order());
+        Assert.Equal(new uint[] { 2, 3 }, selection.TreeVisible(true, 99).Order());
+        Assert.Equal(4, selection.TreeVisible(false, null).Count);
+        Assert.Equal(4, new UnlockMapSelection(map with { UnlockDataKnown = false }).TreeVisible(true, null).Count);
+        Assert.Empty(selection.TreePath(null));
+        Assert.Empty(selection.TreePath(99));
     }
 
     [Fact]
@@ -52,16 +54,17 @@ public sealed class UnlockMapSelectionTests
         var fc = new FcState([1], "FC", "World", new HashSet<uint> { L }, new HashSet<uint>(),
             [new([1], 1, "Sub", 10, 0, 0, SubmarineBuildParts.Empty, DateTimeOffset.UnixEpoch, [], true, [])]);
 
-        var before = UnlockMapPresentationBuilder.Build(fc, destinations, rules, DateTimeOffset.UnixEpoch);
-        Assert.Equal(new[] { L, N, Q }, UnlockMapSelection.TreePath(before, Q).Order());
-        Assert.Equal(new[] { L, N, Q, T }, UnlockMapSelection.TreePath(before, T).Order());
-        Assert.Equal(new[] { L, N, S }, UnlockMapSelection.TreePath(before, S).Order());
+        var before = new UnlockMapSelection(UnlockMapPresentationBuilder.Build(fc, destinations, rules, DateTimeOffset.UnixEpoch));
+        Assert.Equal(new[] { L, N, Q }, before.TreePath(Q).Order());
+        Assert.Equal(new[] { L, N, Q, T }, before.TreePath(T).Order());
+        Assert.Equal(new[] { L, N, S }, before.TreePath(S).Order());
 
-        var after = UnlockMapPresentationBuilder.Build(fc with { UnlockedPoints = new HashSet<uint> { L, N } },
-            destinations, rules, DateTimeOffset.UnixEpoch);
-        Assert.Equal(new[] { L, N, Q, S, T }, UnlockMapSelection.TreeVisible(after, true, Q).Order());
-        Assert.Equal(new[] { L, Q }, UnlockMapSelection.TreePath(after, Q).Order());
-        Assert.Equal(new[] { L, Q, T }, UnlockMapSelection.TreePath(after, T).Order());
+        var after = new UnlockMapSelection(UnlockMapPresentationBuilder.Build(
+            fc with { UnlockedPoints = new HashSet<uint> { L, N } }, destinations, rules, DateTimeOffset.UnixEpoch));
+        Assert.Equal(new[] { L, N, Q, S, T }, after.TreeVisible(true, Q).Order());
+        Assert.Equal(new[] { L, Q }, after.TreePath(Q).Order());
+        Assert.Equal(new[] { L, Q, T }, after.TreePath(T).Order());
+        Assert.Equal(new[] { L, N, Q, T }, after.Path(T).Order());
     }
 
     [Fact]
@@ -71,8 +74,34 @@ public sealed class UnlockMapSelectionTests
         var first = map.Maps[0];
         map = map with { Maps = [first with { Destinations = first.Destinations.Select(item => item.Destination.SectorId == 1
             ? item with { IncomingRule = new(2, 1, 1, 1) } : item).ToArray() }, map.Maps[1]] };
-        Assert.Equal(new uint[] { 1, 2, 3 }, UnlockMapSelection.Path(map, 3).Order());
-        Assert.Equal(new uint[] { 1, 2, 3 }, UnlockMapSelection.TreePath(map, 3).Order());
+        var selection = new UnlockMapSelection(map);
+        Assert.Equal(new uint[] { 1, 2, 3 }, selection.Path(3).Order());
+        Assert.Equal(new uint[] { 1, 2, 3 }, selection.TreePath(3).Order());
+        Assert.Equal(new uint[] { 1, 2, 3 }, selection.Visible(true, null).Order());
+    }
+
+    [Fact]
+    public void RemainingMapUnitesSharedCrossMapPathsWithoutChangingTheSelectedPath()
+    {
+        var map = Presentation();
+        var second = map.Maps[1];
+        var existing = Assert.Single(second.Destinations);
+        var sibling = existing with
+        {
+            Destination = existing.Destination with { SectorId = 5 },
+            IncomingRule = new(2, 5, 1, 1),
+            RemainingUnlockPath = [2, 3, 5],
+        };
+        var selection = new UnlockMapSelection(map with
+        {
+            Maps = [map.Maps[0], second with { Destinations = [existing, sibling] }],
+        });
+
+        Assert.Equal(new uint[] { 1, 2, 3, 4, 5 }, selection.Visible(true, 4).Order());
+        Assert.Equal(new uint[] { 1, 2, 3, 5 }, selection.Visible(true, null).Order());
+        Assert.Equal(new uint[] { 1, 2, 3 }, selection.Path(3).Order());
+        Assert.Equal(new uint[] { 1, 2, 3, 5 }, selection.Path(5).Order());
+        Assert.Equal(new uint[] { 2, 3, 5 }, selection.TreeVisible(true, null).Order());
     }
 
     private static FcUnlockMapsPresentation Presentation()

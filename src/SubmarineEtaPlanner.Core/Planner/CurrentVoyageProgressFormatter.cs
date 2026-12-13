@@ -28,8 +28,6 @@ internal sealed record FcCurrentVoyageProgressPresentation(
     IReadOnlyList<CurrentVoyageProgressPresentation> Voyages,
     int ReadyCount)
 {
-    public bool HasActiveVoyages => Primary is not null;
-
     public int CheckWorkshopCount => Voyages.Count(voyage => voyage.State == CurrentVoyageProgressState.ReturnDue);
 
     public string HeaderLabel => CheckWorkshopCount switch

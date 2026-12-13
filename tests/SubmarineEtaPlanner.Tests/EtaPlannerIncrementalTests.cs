@@ -177,6 +177,51 @@ public sealed class EtaPlannerIncrementalTests
         Assert.Equal(0, refreshed.Metrics!.ReusedFreeCompanies);
     }
 
+    [Theory]
+    [InlineData(SubmarineAssignment.Farming, null, FcCalculationStatus.Reused)]
+    [InlineData(SubmarineAssignment.Paused, null, FcCalculationStatus.Reused)]
+    [InlineData(SubmarineAssignment.Paused, -1, FcCalculationStatus.Complete)]
+    [InlineData(SubmarineAssignment.Paused, 1, FcCalculationStatus.AwaitingTrackerUpdate)]
+    public void MixedFleetIgnoresIdleNonLevelersButTracksUncollectedVoyages(
+        SubmarineAssignment assignment, int? returnMinutes, FcCalculationStatus expected)
+    {
+        var now = DateTimeOffset.UnixEpoch.AddDays(100);
+        var fc = CreateFc(1, 50, now.AddDays(1));
+        var leveler = fc.Submarines[0];
+        var passive = leveler with
+        {
+            SubmarineId = 2,
+            Name = "Passive",
+            ReturnAtUtc = returnMinutes is { } minutes ? now.AddMinutes(minutes) : DateTimeOffset.MinValue,
+            CurrentRoute = returnMinutes.HasValue ? [1] : [],
+            CurrentVoyageKnown = returnMinutes.HasValue,
+        };
+        var mixed = fc with { Submarines = [leveler, passive], DataFingerprint = default };
+        var simulator = new RecordingSimulator();
+        var service = new EtaPlannerService(new MutableStateReader([mixed]), simulator);
+        var request = new PlannerCalculationRequest(Settings(), new Dictionary<string, FcSimulationOverride>
+        {
+            [fc.FcIdKey] = new() { SubmarineAssignments = new Dictionary<long, SubmarineAssignment> { [2] = assignment } },
+        });
+        var first = service.Calculate(request, now, CancellationToken.None);
+        Assert.Equal(1L, Assert.Single(Assert.Single(simulator.Scopes)));
+        simulator.Calls.Clear();
+
+        var next = service.Calculate(request, now.AddMinutes(5), CancellationToken.None,
+            null, first, ForecastRefreshMode.Incremental);
+
+        Assert.Equal(expected, Assert.Single(next.FcProgress).Status);
+        if (expected == FcCalculationStatus.Complete)
+        {
+            Assert.Equal(fc.FcIdKey, Assert.Single(simulator.Calls));
+        }
+        else
+        {
+            Assert.Empty(simulator.Calls);
+            Assert.Same(Assert.Single(first.Results), Assert.Single(next.Results));
+        }
+    }
+
     [Fact]
     public void UnchangedIdleLevelingFcIsRecalculated()
     {

@@ -160,6 +160,9 @@ public sealed record SubmarineState(
 
     internal bool HasUnconfirmedVoyage => ReturnAtUtc != DateTimeOffset.MinValue && !CurrentVoyageKnown;
 
+    internal bool HasReturnedSince(DateTimeOffset since, DateTimeOffset now)
+        => ReturnAtUtc > since && ReturnAtUtc <= now && (CurrentRoute.Count > 0 || HasUnconfirmedVoyage);
+
     public SubmarineSalvageSummary Salvage { get; init; } = SubmarineSalvageSummary.Empty;
 
     public IReadOnlyList<VoyageObservation> VoyageHistory { get; init; } = [];
@@ -524,11 +527,13 @@ public sealed record EtaSettings
 
 public static class EffectiveEtaSettingsResolver
 {
+    internal static int ResolveTargetRank(EtaSettings global, int? targetRankOverride, int maximumRank)
+        => targetRankOverride is { } rank ? Math.Clamp(rank, 1, Math.Max(1, maximumRank)) : global.TargetRank;
+
     public static EtaSettings Resolve(EtaSettings global, FcSimulationOverride? simulationOverride, int maximumRank)
     {
         var effective = global.DeepClone();
-        if (simulationOverride?.TargetRank is { } targetRank)
-            effective.TargetRank = Math.Clamp(targetRank, 1, Math.Max(1, maximumRank));
+        effective.TargetRank = ResolveTargetRank(global, simulationOverride?.TargetRank, maximumRank);
 
         if (simulationOverride?.Strategy is not { } strategy)
             return effective;

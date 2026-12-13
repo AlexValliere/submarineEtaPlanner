@@ -20,11 +20,13 @@ public sealed class JsonFuelObservationStoreTests
         Assert.Empty(warnings);
     }
 
-    [Fact]
-    public void EmptyObservationFileLoadsAsEmptyWithoutWarning()
+    [Theory]
+    [InlineData("{\"Version\":1,\"Characters\":[]}")]
+    [InlineData("{\"Characters\":[]}")]
+    public void EmptyObservationFileLoadsAsEmptyWithoutWarning(string original)
     {
         using var directory = new TemporaryDirectory();
-        File.WriteAllText(directory.FilePath, "{\"Version\":1,\"Characters\":[]}");
+        File.WriteAllText(directory.FilePath, original);
         var warnings = new List<string>();
 
         var observations = CreateStore(directory.FilePath).Load(warnings);
@@ -136,11 +138,14 @@ public sealed class JsonFuelObservationStoreTests
         Assert.Equal(2, normalized.CeruleumTanks);
     }
 
-    [Fact]
-    public void MalformedJsonIsPreservedAndDoesNotThrow()
+    [Theory]
+    [InlineData("{ definitely not json")]
+    [InlineData("[]")]
+    [InlineData("{\"Version\":\"invalid\"}")]
+    public void MalformedJsonIsPreservedAndDoesNotThrow(string original)
     {
         using var directory = new TemporaryDirectory();
-        File.WriteAllText(directory.FilePath, "{ definitely not json");
+        File.WriteAllText(directory.FilePath, original);
         var warnings = new List<string>();
         var now = new DateTimeOffset(2026, 8, 9, 14, 25, 30, TimeSpan.Zero);
         var store = new JsonFuelObservationStore(
@@ -154,7 +159,7 @@ public sealed class JsonFuelObservationStoreTests
         Assert.Contains(warnings, warning => warning.Contains("could not be loaded", StringComparison.Ordinal));
         Assert.False(File.Exists(directory.FilePath));
         var corruptPath = Path.Combine(directory.Path, "workshop-fuel-observations.corrupt-20260809-142530.json");
-        Assert.Equal("{ definitely not json", File.ReadAllText(corruptPath));
+        Assert.Equal(original, File.ReadAllText(corruptPath));
     }
 
     [Fact]
@@ -175,19 +180,22 @@ public sealed class JsonFuelObservationStoreTests
         Assert.Equal(original, File.ReadAllText(directory.FilePath));
     }
 
-    [Fact]
-    public void UnsupportedFutureVersionIsNotLoadedOrOverwritten()
+    [Theory]
+    [InlineData("{\"Version\":999,\"Characters\":[]}")]
+    [InlineData("{\"Version\":999,\"Characters\":{}}")]
+    public void UnsupportedFutureVersionIsNotLoadedOrOverwritten(string original)
     {
         using var directory = new TemporaryDirectory();
-        var original = "{\"Version\":999,\"Characters\":[]}";
         File.WriteAllText(directory.FilePath, original);
         var warnings = new List<string>();
         var store = CreateStore(directory.FilePath);
 
         Assert.Empty(store.Load(warnings));
-        store.Save([Observation(1, 2, 3, Utc(1))], warnings);
+        Assert.True(store.WritesBlocked);
+        Assert.False(store.Save([Observation(1, 2, 3, Utc(1))], warnings));
 
         Assert.Equal(original, File.ReadAllText(directory.FilePath));
+        Assert.Empty(Directory.GetFiles(directory.Path, "*.corrupt-*.json"));
         Assert.Contains(warnings, warning => warning.Contains("future version 999", StringComparison.Ordinal));
         Assert.Contains(warnings, warning => warning.Contains("unsupported version 999", StringComparison.Ordinal));
     }

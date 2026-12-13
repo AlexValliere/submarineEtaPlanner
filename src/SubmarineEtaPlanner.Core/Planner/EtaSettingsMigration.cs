@@ -6,13 +6,17 @@ public static class EtaSettingsMigration
 
     public static bool Migrate(EtaSettings settings, ref int version)
     {
+        var invalidModel = !Enum.IsDefined(settings.EtaModel);
+        if (invalidModel)
+            settings.EtaModel = EtaModel.PracticalLeveling;
+
         if (version >= CurrentVersion)
         {
             var normalizedProbability = double.IsFinite(settings.UnlockSuccessProbability)
                 ? Math.Clamp(settings.UnlockSuccessProbability, 0.01, 1.0)
                 : 0.33;
             if (settings.UnlockSuccessProbability.Equals(normalizedProbability))
-                return false;
+                return invalidModel;
 
             settings.UnlockSuccessProbability = normalizedProbability;
             return true;

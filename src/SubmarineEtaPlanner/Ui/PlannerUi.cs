@@ -9,7 +9,6 @@ namespace SubmarineEtaPlanner.Ui;
 
 internal static class PlannerUi
 {
-    internal static readonly Vector4 WindowBackground = PlannerTheme.Window;
     internal static readonly Vector4 SidebarBackground = PlannerTheme.Sidebar;
     internal static readonly Vector4 PanelBackground = PlannerTheme.Panel;
     internal static readonly Vector4 PanelBackgroundAlt = PlannerTheme.Input;

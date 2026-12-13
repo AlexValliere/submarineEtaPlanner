@@ -98,10 +98,7 @@ public sealed partial class PlannerWindow
         DrawIncomeChart(currentSnapshot.FreeCompanies, includedFcIds, period, now);
         var incomeHeaders = metrics.ToDictionary(
             metric => metric.FcIdKey,
-            metric => IncomeFcHeaderPresentation.Create(
-                projections[metric.FcIdKey],
-                metric,
-                false));
+            metric => IncomeFcHeaderPresentation.Create(projections[metric.FcIdKey].State, metric));
         var incomeLayout = CalculateIncomeHeaderLayout(incomeHeaders.Values, ImGui.GetContentRegionAvail().X - FavoriteControlWidth);
         DrawIncomeHeaderLegend(incomeLayout);
         foreach (var metric in metrics)

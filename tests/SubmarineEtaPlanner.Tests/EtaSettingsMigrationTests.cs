@@ -37,6 +37,22 @@ public sealed class EtaSettingsMigrationTests
         Assert.Null(settings.SubmarineTrackerDatabasePathOverride);
     }
 
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(99)]
+    public void InvalidSavedModelFallsBackToRecommendedOnce(int invalidModel)
+    {
+        var configuration = new Configuration
+        {
+            Settings = EtaSettings.CreateDefault() with { EtaModel = (EtaModel)invalidModel, TargetRank = 114 },
+        };
+
+        Assert.True(configuration.Migrate());
+        Assert.Equal(EtaModel.PracticalLeveling, configuration.Settings.EtaModel);
+        Assert.Equal(114, configuration.Settings.TargetRank);
+        Assert.False(configuration.Migrate());
+    }
+
     [Fact]
     public void CurrentVersionMigrationPreservesExistingUserSettings()
     {

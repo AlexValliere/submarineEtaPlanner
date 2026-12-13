@@ -57,7 +57,6 @@ public sealed partial class PlannerWindow : Window
     private EtaPlannerSnapshot? refreshBaseSnapshot;
     private Task<EtaPlannerSnapshot>? refreshTask;
     private CancellationTokenSource? refreshCancellation;
-    private DateTimeOffset? refreshStartedAtUtc;
     private SubmarineTrackerDataFingerprint? snapshotDataFingerprint;
     private SubmarineTrackerDataFingerprint? refreshDataFingerprint;
     private DateTimeOffset nextTrackerDataCheckAtUtc = DateTimeOffset.MinValue;
@@ -416,7 +415,6 @@ public sealed partial class PlannerWindow : Window
         this.refreshCancellation?.Dispose();
         this.refreshCancellation = new CancellationTokenSource();
         var cancellationToken = this.refreshCancellation.Token;
-        this.refreshStartedAtUtc = DateTimeOffset.UtcNow;
         this.refreshBaseSnapshot = this.snapshot;
         var previousSnapshot = this.refreshBaseSnapshot;
         while (this.refreshProgress.TryDequeue(out _))
@@ -456,7 +454,6 @@ public sealed partial class PlannerWindow : Window
             return;
 
         this.refreshTask = null;
-        this.refreshStartedAtUtc = null;
         try
         {
             var result = task.GetAwaiter().GetResult();
@@ -588,34 +585,14 @@ public sealed partial class PlannerWindow : Window
             this.trackerDataSettleGate.Observe(current, now);
             this.trackerDataChanged = this.snapshotDataFingerprint is null ||
                                       current != this.snapshotDataFingerprint ||
-                                      HasCrossedVoyageReturnBoundary(this.snapshot, now);
+                                      ForecastSnapshotPolicy.HasCrossedVoyageReturnBoundary(
+                                          this.snapshot, this.configuration.Settings, this.configuration.FreeCompanyPreferences,
+                                          this.catalog.MaximumRank, now);
         }
         catch (Exception ex)
         {
             Plugin.Log.Warning(ex, "Could not check whether SubmarineTracker data changed.");
         }
-    }
-
-    private bool HasCrossedVoyageReturnBoundary(
-        EtaPlannerSnapshot snapshot,
-        DateTimeOffset now)
-    {
-        var awaitingFcIds = snapshot.FcProgress
-            .Where(progress => progress.Status == FcCalculationStatus.AwaitingTrackerUpdate)
-            .Select(progress => progress.FcIdKey)
-            .ToHashSet();
-        return snapshot.FreeCompanies
-            .Where(fc => this.configuration.IsFcVisible(fc.FcIdKey))
-            .Any(fc =>
-            !awaitingFcIds.Contains(fc.FcIdKey) &&
-            fc.Submarines.Any(submarine =>
-                submarine.Rank < EffectiveEtaSettingsResolver.Resolve(
-                    this.configuration.Settings,
-                    this.configuration.GetSimulationOverrides().GetValueOrDefault(fc.FcIdKey),
-                    this.catalog.MaximumRank).TargetRank &&
-                (submarine.CurrentRoute.Count > 0 || submarine.HasUnconfirmedVoyage) &&
-                submarine.ReturnAtUtc > snapshot.GeneratedAtUtc &&
-                submarine.ReturnAtUtc <= now));
     }
 
     private static EtaSettings CloneSettings(EtaSettings settings) => settings.DeepClone();

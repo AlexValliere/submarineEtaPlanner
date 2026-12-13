@@ -515,6 +515,32 @@ public sealed class FleetReworkTests
         Assert.NotEmpty(purpose.Tooltip);
     }
 
+    [Theory]
+    [InlineData(1, 2)]
+    [InlineData(3, 3)]
+    public void SubmarineSlotTooltipNamesTheSectorToVisit(int required, int target)
+    {
+        var plan = new VoyagePlan(
+            1, "Sub", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddHours(1), "TEST", [(uint)required], 100,
+            10, 11, 0, 0, [], [], TimeSpan.FromHours(1), 100, EtaModel.PracticalLeveling, false)
+        {
+            UnlockObjective = new UnlockObjective((uint)required, (uint)target, UnlockObjectiveKind.ExploreSubmarineSlot),
+        };
+
+        var purpose = VoyageRoutePurposePresentation.Create(plan, point => $"Point {point}");
+
+        if (required == target)
+        {
+            Assert.Contains($"Explore Point {required}", purpose.Tooltip);
+        }
+        else
+        {
+            Assert.Contains($"Visit Point {required}", purpose.Tooltip);
+            Assert.Contains($"chance to discover Point {target}", purpose.Tooltip);
+            Assert.DoesNotContain($"Explore Point {target}", purpose.Tooltip);
+        }
+    }
+
     [Fact]
     public void IncomeHeaderKeepsStableIdWhenLiveMetricsChange()
     {
@@ -524,116 +550,40 @@ public sealed class FleetReworkTests
             FreeCompanyTag = "INCOME",
             World = "Cerberus",
         };
-        var projection = FleetPresentationBuilder.Create(
-            fc,
-            CreateResult(fc, 90, now),
-            EtaSettings.CreateDefault() with { TargetRank = 90 },
-            new StubCatalog(),
-            now);
         IncomeFcMetrics Metrics(double recordedAverage) => new(
             fc.FcIdKey, fc.DisplayName, 10_000, 4, 2_500, 10, recordedAverage,
             now.AddDays(-10), now, []);
 
-        var before = IncomeFcHeaderPresentation.Create(projection, Metrics(1_000), favorite: true);
-        var after = IncomeFcHeaderPresentation.Create(projection, Metrics(999), favorite: true);
+        var before = IncomeFcHeaderPresentation.Create(fc, Metrics(1_000));
+        var after = IncomeFcHeaderPresentation.Create(fc, Metrics(999));
 
+        Assert.Equal($"income-{fc.FcIdKey}", before.WidgetId);
         Assert.Equal(before.WidgetId, after.WidgetId);
-        Assert.Equal("★ INCOME", before.FreeCompany);
+        Assert.Equal("INCOME", before.FreeCompany);
         Assert.Equal("Cerberus", before.World);
-        Assert.Equal("1 leveling", before.Mode);
         Assert.Equal(10_000.ToString("N0"), before.GrossGil);
         Assert.Equal("4", before.Voyages);
         Assert.NotEqual(before.RecordedAverageGilPerDay, after.RecordedAverageGilPerDay);
     }
 
     [Fact]
-    public void IncomeHeaderSplitsCurrentBuildsAndRanksIntoFourTrackedColumns()
+    public void OperationsRanksStayInSubmarineIdOrderWhenEarlierReturnsMoveToTheTop()
     {
         var now = DateTimeOffset.UnixEpoch.AddDays(10);
-        var original = CreateFc(115, now.AddHours(2), [1], currentKnown: true);
-        var ranks = new[] { 115, 115, 116, 114 };
+        var original = CreateFc(115, now.AddHours(4), [1], currentKnown: true);
         var fc = original with
         {
-            FreeCompanyTag = "INCOME",
-            Submarines = ranks.Select((rank, index) => original.Submarines[0] with
+            Submarines = new[] { 115, 115, 116, 114 }.Select((rank, index) => original.Submarines[0] with
             {
                 SubmarineId = index + 1,
-                Name = $"Sub {index + 1}",
                 Rank = rank,
+                ReturnAtUtc = now.AddHours(4 - index),
             }).ToArray(),
         };
-        var projection = FleetPresentationBuilder.Create(
-            fc,
-            CreateResult(fc, 120, now),
-            EtaSettings.CreateDefault() with { TargetRank = 120 },
-            new StubCatalog(),
-            now);
-        var builds = new[] { "WSCC", "WCSS", "WCUS", "S+C+U+S+" };
-        var metric = new IncomeFcMetrics(
-            fc.FcIdKey,
-            fc.DisplayName,
-            0,
-            0,
-            0,
-            0,
-            0,
-            null,
-            null,
-            ranks.Select((rank, index) => new IncomeSubmarineMetrics(index + 1, $"Sub {index + 1}", 0, 0, 0, 0, 0, null, null)
-            {
-                Rank = rank,
-                CurrentBuild = CurrentBuildPresentation.Create(new SubmarineBuild(builds[index], rank, 0, 0, 0, 0, 0)),
-            }).ToArray());
+        var projection = FleetPresentationBuilder.Create(fc, null, EtaSettings.CreateDefault(), new StubCatalog(), now);
 
-        var header = IncomeFcHeaderPresentation.Create(projection, metric, favorite: false);
-
-        Assert.Equal("WSCC · R115", header.Submarine1);
-        Assert.Equal("WCSS · R115", header.Submarine2);
-        Assert.Equal("WCUS · R116", header.Submarine3);
-        Assert.Equal("SCUS++ · R114", header.Submarine4);
+        Assert.Equal([4L, 3L, 2L, 1L], projection.Submarines.Select(sub => sub.SubmarineId));
         Assert.Equal("[R115·115·116·114]", OperationsFcHeaderPresentation.Create(projection, false, now).Ranks);
-    }
-
-    [Fact]
-    public void IncomeHeaderRetainsRepeatedCurrentBuildCodes()
-    {
-        var now = DateTimeOffset.UnixEpoch.AddDays(10);
-        var fc = CreateFc(115, now.AddHours(2), [1], currentKnown: true);
-        var projection = FleetPresentationBuilder.Create(
-            fc,
-            CreateResult(fc, 120, now),
-            EtaSettings.CreateDefault() with { TargetRank = 120 },
-            new StubCatalog(),
-            now);
-        var metric = new IncomeFcMetrics(
-            fc.FcIdKey,
-            fc.DisplayName,
-            0,
-            0,
-            0,
-            0,
-            0,
-            null,
-            null,
-            [
-                new IncomeSubmarineMetrics(1, "One", 0, 0, 0, 0, 0, null, null)
-                {
-                    Rank = 115,
-                    CurrentBuild = new CurrentBuildPresentation("WSCC", null),
-                },
-                new IncomeSubmarineMetrics(2, "Two", 0, 0, 0, 0, 0, null, null)
-                {
-                    Rank = 116,
-                    CurrentBuild = new CurrentBuildPresentation("WSCC", null),
-                },
-            ]);
-
-        var header = IncomeFcHeaderPresentation.Create(projection, metric, favorite: false);
-
-        Assert.Equal("WSCC · R115", header.Submarine1);
-        Assert.Equal("WSCC · R116", header.Submarine2);
-        Assert.Equal("—", header.Submarine3);
-        Assert.Equal("—", header.Submarine4);
     }
 
     [Fact]

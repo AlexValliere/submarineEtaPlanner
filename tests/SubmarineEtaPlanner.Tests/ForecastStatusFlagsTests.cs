@@ -9,6 +9,54 @@ namespace SubmarineEtaPlanner.Tests;
 public sealed class ForecastStatusFlagsTests
 {
     [Fact]
+    public void ReturnCheckExcludesTheSnapshotTimeAndIncludesReturnsDueNowEvenWithoutARoute()
+    {
+        var start = DateTimeOffset.UnixEpoch;
+        var now = start.AddHours(1);
+        var fc = CreateFc([1], "ALPHA", rank: 50);
+        var settings = CreateSettings(targetRank: 90);
+        var preferences = new Dictionary<string, FcPreferences>();
+        bool Crossed(DateTimeOffset returned, bool routeKnown, params uint[] route)
+        {
+            var sub = fc.Submarines[0] with { ReturnAtUtc = returned, CurrentVoyageKnown = routeKnown, CurrentRoute = route };
+            var snapshot = new EtaPlannerSnapshot(start, [fc with { Submarines = [sub] }], [], [], CalculationStatus.Complete, null);
+            return ForecastSnapshotPolicy.HasCrossedVoyageReturnBoundary(snapshot, settings, preferences, 120, now);
+        }
+
+        Assert.False(Crossed(start, true, 1));
+        Assert.False(Crossed(now.AddTicks(1), true, 1));
+        Assert.True(Crossed(now, true, 1));
+        Assert.True(Crossed(now, false));
+        Assert.False(Crossed(now, true));
+        Assert.Empty(preferences);
+    }
+
+    [Fact]
+    public void ReturnCheckRespectsClampedFleetTargetsVisibilityAndPendingTrackerUpdates()
+    {
+        var start = DateTimeOffset.UnixEpoch;
+        var now = start.AddHours(1);
+        var fc = CreateFc([1], "ALPHA", rank: 120);
+        var first = fc.Submarines[0] with { CurrentRoute = [1], ReturnAtUtc = now };
+        fc = fc with { Submarines = [first, first with { SubmarineId = 2, Rank = 100 }] };
+        var snapshot = new EtaPlannerSnapshot(start, [fc], [], [], CalculationStatus.Complete, null);
+        var settings = CreateSettings(targetRank: 90);
+        var preferences = new Dictionary<string, FcPreferences> { [fc.FcIdKey] = new() };
+        bool Crossed(int maximumRank = 120)
+            => ForecastSnapshotPolicy.HasCrossedVoyageReturnBoundary(snapshot, settings, preferences, maximumRank, now);
+
+        Assert.False(Crossed());
+        preferences[fc.FcIdKey].TargetRankOverride = 999;
+        Assert.False(Crossed(maximumRank: 100));
+        Assert.True(Crossed());
+        preferences[fc.FcIdKey].Hidden = true;
+        Assert.False(Crossed());
+        preferences[fc.FcIdKey].Hidden = false;
+        snapshot = snapshot with { FcProgress = [new(fc.FcIdKey, fc.DisplayName, FcCalculationStatus.AwaitingTrackerUpdate)] };
+        Assert.False(Crossed());
+    }
+
+    [Fact]
     public void WarningWordingAloneDoesNotMakeSnapshotPartial()
     {
         var service = new EtaPlannerService(

@@ -133,6 +133,7 @@ public sealed class EtaPlannerService(
             if (CanReuseCompletedResult(
                     fc,
                     effectiveSettings[fc.FcIdKey].TargetRank,
+                    simulationScopes[fc.FcIdKey],
                     effectiveSettingsFingerprints[fc.FcIdKey],
                     now,
                     previousSnapshot,
@@ -339,6 +340,7 @@ public sealed class EtaPlannerService(
     private static bool CanReuseCompletedResult(
         FcState fc,
         int targetRank,
+        EtaSimulationScope scope,
         CalculationSettingsFingerprint effectiveSettingsFingerprint,
         DateTimeOffset now,
         EtaPlannerSnapshot? previousSnapshot,
@@ -372,15 +374,18 @@ public sealed class EtaPlannerService(
 
         awaitingTracker = wasAwaitingTracker || fc.Submarines.Any(submarine =>
             submarine.Rank < targetRank &&
-            (submarine.CurrentRoute.Count > 0 || submarine.HasUnconfirmedVoyage) &&
-            submarine.ReturnAtUtc > previousSnapshot.GeneratedAtUtc &&
-            submarine.ReturnAtUtc <= now);
+            submarine.HasReturnedSince(previousSnapshot.GeneratedAtUtc, now));
         if (awaitingTracker)
             return true;
 
-        var wasAlreadyIdle = previousState.Submarines.Any(submarine =>
-            submarine.Rank < targetRank && submarine.ReturnAtUtc <= previousSnapshot.GeneratedAtUtc);
-        if (wasAlreadyIdle)
+        // Only levelers need a new departure time in port. An uncollected passive voyage
+        // can still affect the fleet's unlocks, so retain its collection-time check.
+        var needsNewStartTime = previousState.Submarines.Any(submarine =>
+            submarine.Rank < targetRank &&
+            submarine.ReturnAtUtc <= previousSnapshot.GeneratedAtUtc &&
+            (scope.TargetSubmarineIds.Contains(submarine.SubmarineId) ||
+             submarine.CurrentRoute.Count > 0 || submarine.HasUnconfirmedVoyage));
+        if (needsNewStartTime)
         {
             previousResult = null;
             return false;

@@ -29,11 +29,6 @@ public sealed partial class PlannerWindow
             .OrderByDescending(fc => this.configuration.GetFcPreferences(fc.FcIdKey).Favorite)
             .ThenBy(fc => fc.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ToArray();
-        if (orderedFcs.Length == 0)
-        {
-            PlannerUi.Callout("unlock-no-fcs", FontAwesomeIcon.Building, "No free companies", "No FC unlock data is available from SubmarineTracker.", PlannerUi.Muted);
-            return;
-        }
 
         if (this.selectedUnlockFcId is null || orderedFcs.All(fc => fc.FcIdKey != this.selectedUnlockFcId))
         {
@@ -85,20 +80,20 @@ public sealed partial class PlannerWindow
         ImGui.Spacing();
         DrawUnlockMapTabs(presentation.Maps);
         var selectedMap = presentation.Maps.First(map => map.MapId == this.selectedUnlockMapId);
-        var all = presentation.Maps.SelectMany(map => map.Destinations).ToDictionary(item => item.Destination.SectorId);
+        var selection = new UnlockMapSelection(presentation);
         DrawRemainingFilter(selectedMap);
         ImGui.Spacing();
         DrawUnlockLegend(selectedMap);
         ImGui.Spacing();
         if (this.showGeographicUnlockMap)
-            DrawUnlockMapCanvas(presentation, selectedMap, all);
+            DrawUnlockMapCanvas(selection, selectedMap);
         else
-            DrawUnlockTree(presentation, selectedMap, all);
-        DrawSelectedUnlockSector(all);
+            DrawUnlockTree(selection, selectedMap);
+        DrawSelectedUnlockSector(selection.Destinations);
         if (this.showGeographicUnlockMap || selectedMap.RemainingDestinations > 0)
         {
             ImGui.Spacing();
-            DrawRemainingUnlocks(selectedMap, all);
+            DrawRemainingUnlocks(selectedMap, selection.Destinations);
         }
     }
 
@@ -262,9 +257,9 @@ public sealed partial class PlannerWindow
         if (map.Destinations.Any(d => d.HasActiveAttempt)) Key("Active attempt", PlannerUi.Cyan, true);
     }
 
-    private void DrawUnlockMapCanvas(FcUnlockMapsPresentation presentation, UnlockMapPresentation map,
-        IReadOnlyDictionary<uint, UnlockMapDestinationPresentation> allDestinations)
+    private void DrawUnlockMapCanvas(UnlockMapSelection selection, UnlockMapPresentation map)
     {
+        var allDestinations = selection.Destinations;
         var scale = ImGuiHelpers.GlobalScale;
         var canvasSize = new Vector2(
             Math.Max(1f, ImGui.GetContentRegionAvail().X),
@@ -283,8 +278,8 @@ public sealed partial class PlannerWindow
             canvasSize.Y,
             50f * scale,
             nodeRadius);
-        var visible = UnlockMapSelection.Visible(presentation, this.remainingUnlocksOnly && map.RemainingDestinations > 0, this.selectedUnlockSectorId);
-        var selectedPath = UnlockMapSelection.Path(presentation, this.selectedUnlockSectorId);
+        var visible = selection.Visible(this.remainingUnlocksOnly && map.RemainingDestinations > 0, this.selectedUnlockSectorId);
+        var selectedPath = selection.Path(this.selectedUnlockSectorId);
 
         drawList.PushClipRect(origin, end, true);
         void DrawArrow(Vector2 from, Vector2 to, Vector4 color, bool trimStart, bool trimEnd)

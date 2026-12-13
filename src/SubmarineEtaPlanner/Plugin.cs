@@ -128,8 +128,8 @@ public sealed class Plugin : IDalamudPlugin
         this.windowSystem.AddWindow(this.plannerWindow);
 
         PluginInterface.UiBuilder.Draw += Draw;
-        PluginInterface.UiBuilder.OpenConfigUi += OpenConfigUi;
-        PluginInterface.UiBuilder.OpenMainUi += OpenMainUi;
+        PluginInterface.UiBuilder.OpenConfigUi += this.plannerWindow.OpenSettings;
+        PluginInterface.UiBuilder.OpenMainUi += this.plannerWindow.OpenResults;
         Framework.Update += OnFrameworkUpdate;
         CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
@@ -145,8 +145,8 @@ public sealed class Plugin : IDalamudPlugin
         Framework.Update -= OnFrameworkUpdate;
         CommandManager.RemoveHandler(CommandName);
         PluginInterface.UiBuilder.Draw -= Draw;
-        PluginInterface.UiBuilder.OpenConfigUi -= OpenConfigUi;
-        PluginInterface.UiBuilder.OpenMainUi -= OpenMainUi;
+        PluginInterface.UiBuilder.OpenConfigUi -= this.plannerWindow.OpenSettings;
+        PluginInterface.UiBuilder.OpenMainUi -= this.plannerWindow.OpenResults;
         if (!this.plannerWindow.StopRefresh(RefreshStopTimeout))
             Log.Warning("A submarine ETA calculation did not stop within {TimeoutSeconds} s of unloading.",
                 RefreshStopTimeout.TotalSeconds);
@@ -210,18 +210,6 @@ public sealed class Plugin : IDalamudPlugin
         {
             Log.Error(ex, "Error while drawing Submarine ETA Planner UI.");
         }
-    }
-
-    private void OpenConfigUi()
-    {
-        this.plannerWindow.OpenSettings();
-        SaveConfiguration();
-    }
-
-    private void OpenMainUi()
-    {
-        this.plannerWindow.OpenResults();
-        SaveConfiguration();
     }
 
     private void OnCommand(string command, string arguments)

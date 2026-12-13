@@ -10,7 +10,7 @@ repository = "https://github.com/AlexValliere/submarineEtaPlanner.git"
 commit = "<exact-public-release-commit>"
 owners = ["AlexValliere"]
 project_path = "src/SubmarineEtaPlanner"
-changelog = "Version 1.2.15 makes Income easier to scan with right-aligned totals, shorter FC rows and shared submarine details. Expand How estimates work or Salvage dates for more detail. The Projection chart starts collapsed unless you already saved a preference."
+changelog = "Version 1.2.16 reduces work when filtering the unlock map and refreshing mixed fleets. Slot guidance now names the sector to visit. Invalid return dates no longer break the Lifetime chart, and the planner leaves newer fuel and balance files untouched."
 ```
 
 Copy `images/icon.png` to the D17 submission's `images/icon.png`. The current icon is 512×512 and AI-generated; either replace it with a genuinely human-created icon or keep the disclosure below.

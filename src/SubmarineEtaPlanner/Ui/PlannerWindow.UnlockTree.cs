@@ -7,14 +7,11 @@ namespace SubmarineEtaPlanner.Ui;
 
 public sealed partial class PlannerWindow
 {
-    private void DrawUnlockTree(
-        FcUnlockMapsPresentation presentation,
-        UnlockMapPresentation map,
-        IReadOnlyDictionary<uint, UnlockMapDestinationPresentation> all)
+    private void DrawUnlockTree(UnlockMapSelection selection, UnlockMapPresentation map)
     {
         var scale = ImGuiHelpers.GlobalScale;
-        var visible = UnlockMapSelection.TreeVisible(presentation,
-            this.remainingUnlocksOnly && map.RemainingDestinations > 0, this.selectedUnlockSectorId);
+        var all = selection.Destinations;
+        var visible = selection.TreeVisible(this.remainingUnlocksOnly && map.RemainingDestinations > 0, this.selectedUnlockSectorId);
         var sectors = map.Destinations.Select(item => item.Destination)
             .Where(sector => visible.Contains(sector.SectorId)).ToArray();
         if (sectors.Length == 0) return;
@@ -69,7 +66,7 @@ public sealed partial class PlannerWindow
         }
 
         var focus = this.selectedUnlockSectorId ?? hovered?.Destination.SectorId;
-        var path = UnlockMapSelection.TreePath(presentation, focus);
+        var path = selection.TreePath(focus);
         var draw = ImGui.GetWindowDrawList();
         draw.PushClipRect(origin, end, true);
         draw.AddRectFilled(origin, end, ImGui.ColorConvertFloat4ToU32(PlannerTheme.Panel), PlannerTheme.PanelRounding * scale);

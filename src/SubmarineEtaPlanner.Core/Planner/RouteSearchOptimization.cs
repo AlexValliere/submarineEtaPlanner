@@ -22,8 +22,6 @@ internal sealed class BoundedLruCache<TKey, TValue>
         this.getWeight = getWeight ?? (_ => 1);
     }
 
-    public int Count => this.entries.Count;
-
     public long CurrentWeight => this.currentWeight;
 
     public bool TryGetValue(TKey key, out TValue value)

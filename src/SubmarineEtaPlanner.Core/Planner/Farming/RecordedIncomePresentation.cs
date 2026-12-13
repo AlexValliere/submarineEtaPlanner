@@ -91,43 +91,19 @@ internal sealed record IncomeFcHeaderPresentation(
     string WidgetId,
     string FreeCompany,
     string World,
-    string Mode,
     string GrossGil,
     string RecordedAverageGilPerDay,
-    string GilPerVoyage,
-    string Voyages,
-    string Submarine1,
-    string Submarine2,
-    string Submarine3,
-    string Submarine4,
-    bool IsFarming)
+    string Voyages)
 {
-    public static IncomeFcHeaderPresentation Create(
-        FcOperationalProjection projection,
-        IncomeFcMetrics metric,
-        bool favorite)
+    public static IncomeFcHeaderPresentation Create(FcState fc, IncomeFcMetrics metric)
     {
-        var submarines = metric.Submarines
-            .Take(4)
-            .Select(submarine => $"{submarine.CurrentBuild.Code} · R{submarine.Rank}")
-            .Concat(Enumerable.Repeat("—", 4))
-            .Take(4)
-            .ToArray();
-
         var values = IncomeHistoryValues.ForFleet(metric);
         return new IncomeFcHeaderPresentation(
             $"income-{metric.FcIdKey}",
-            $"{(favorite ? "★ " : string.Empty)}{projection.State.FreeCompanyTag}",
-            string.IsNullOrWhiteSpace(projection.State.World) ? "—" : projection.State.World,
-            FcRoleSummaryFormatter.Format(projection.RoleSummary),
+            fc.FreeCompanyTag,
+            string.IsNullOrWhiteSpace(fc.World) ? "—" : fc.World,
             values.GrossGil,
             values.RecordedAverageGilPerDay,
-            values.GilPerVoyage,
-            values.SalvageReturns,
-            submarines[0],
-            submarines[1],
-            submarines[2],
-            submarines[3],
-            projection.RoleSummary is { HasFarming: true, HasLeveling: false, HasPaused: false });
+            values.SalvageReturns);
     }
 }
