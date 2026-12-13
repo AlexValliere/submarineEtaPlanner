@@ -1,4 +1,20 @@
+using System.Globalization;
+
 namespace SubmarineEtaPlanner.Planner;
+
+/// <summary>Wrap whole entries, keeping a four-submarine group balanced at narrow widths.</summary>
+internal readonly record struct ReturnSlotLayout(int Columns, int Rows, float Width, float Gap)
+{
+    public static ReturnSlotLayout Measure(int count, float availableWidth, float widestLabel, float scale)
+    {
+        var gap = 3f * scale;
+        var capacity = (int)MathF.Floor((availableWidth - gap) / (widestLabel + gap * 2));
+        var columns = Math.Clamp(capacity, 1, Math.Max(1, count));
+        if (count == 4 && columns == 3) columns = 2;
+        var rows = Math.Max(1, (count + columns - 1) / columns);
+        return new(columns, rows, Math.Max(1f, (availableWidth - gap * (columns + 1)) / columns), gap);
+    }
+}
 
 /// <summary>One tracked voyage, independent of the FC's next action and future farming schedule.</summary>
 internal readonly record struct OperationsReturn(
@@ -30,17 +46,56 @@ internal readonly record struct OperationsReturn(
             .ThenBy(item => item.Fleet.FcIdKey, StringComparer.Ordinal)
             .ThenBy(item => item.Submarine.SubmarineId);
 
-    public string Label(DateTimeOffset now, TimeZoneInfo zone)
+    public string TimeLeftLabel(DateTimeOffset now)
     {
-        if (Submarine.State == OperationalState.ReadyToCollect) return "Ready";
-        if (ReturnAtUtc is { } at && at > now)
+        if (ReturnAtUtc is not { } at || !IsUpcoming(now)) return StateLabel;
+        var minutes = (at - now).Ticks / TimeSpan.TicksPerMinute;
+        return minutes switch
         {
-            var local = TimeZoneInfo.ConvertTime(at, zone);
-            var days = (local.Date - TimeZoneInfo.ConvertTime(now, zone).Date).Days;
-            var time = local.ToString("HH':'mm");
-            return days > 0 ? $"{time}+{days}" : time;
-        }
-        if (Submarine.State != OperationalState.Idle) return "Syncing";
-        return Submarine.EffectiveRole == EffectiveSubmarineRole.Paused ? "Paused" : "Idle";
+            0 => "<1m",
+            < 60 => $"{minutes}m",
+            _ => $"{minutes / 60}h {minutes % 60}m",
+        };
     }
+
+    public string LocalReturnLabel(DateTimeOffset now, TimeZoneInfo zone)
+    {
+        if (ReturnAtUtc is not { } at || !IsUpcoming(now)) return StateLabel;
+        var local = TimeZoneInfo.ConvertTime(at, zone);
+        return $"{LocalDay(local, TimeZoneInfo.ConvertTime(now, zone))} {LocalClock(local)}";
+    }
+
+    // Share only the day, never a return time. Mixed days or states label each slot individually.
+    public static (string Day, string[] Slots) HeaderLabels(OperationsReturn[] slots,
+        OperationsTimeMode mode, DateTimeOffset now, TimeZoneInfo zone)
+    {
+        if (mode != OperationsTimeMode.LocalReturn)
+            return (string.Empty, slots.Select(s => s.TimeLeftLabel(now)).ToArray());
+        if (slots.Length > 1 && slots.All(s => s.IsUpcoming(now)))
+        {
+            var local = slots.Select(s => TimeZoneInfo.ConvertTime(s.ReturnAtUtc!.Value, zone)).ToArray();
+            if (local.All(t => t.Date == local[0].Date))
+                return (LocalDay(local[0], TimeZoneInfo.ConvertTime(now, zone)), local.Select(LocalClock).ToArray());
+        }
+        return (string.Empty, slots.Select(s => s.LocalReturnLabel(now, zone)).ToArray());
+    }
+
+    private static string LocalClock(DateTimeOffset local) => local.ToString("HH:mm", CultureInfo.InvariantCulture);
+
+    private static string LocalDay(DateTimeOffset local, DateTimeOffset localNow)
+        => (local.Date - localNow.Date).Days switch
+        {
+            0 => "Today",
+            1 => "Tomorrow",
+            >= 2 and < 7 => local.ToString("ddd", CultureInfo.InvariantCulture),
+            _ => local.ToString("d MMM", CultureInfo.InvariantCulture),
+        };
+
+    private string StateLabel => Submarine.State switch
+    {
+        OperationalState.ReadyToCollect => "Ready",
+        OperationalState.Idle when Submarine.EffectiveRole == EffectiveSubmarineRole.Paused => "Paused",
+        OperationalState.Idle => "Idle",
+        _ => "Syncing",
+    };
 }

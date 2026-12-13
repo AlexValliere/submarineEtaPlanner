@@ -10,6 +10,8 @@ public sealed partial class PlannerWindow
 {
     private OperationsAttentionFilter attentionFilter;
     private bool returnTimeline;
+    private bool ShowLocalReturn => this.configuration.OperationsTimeMode == OperationsTimeMode.LocalReturn;
+    private string ReturnColumnTitle => ShowLocalReturn ? "Local return" : "Time left";
 
     private void DrawOperationsPage()
     {
@@ -47,7 +49,12 @@ public sealed partial class PlannerWindow
         DrawAttentionCounters(OperationsAttentionSummary.Create(matched, fuel, now, returnWindow), returnWindowHours);
         var filtered = matched.Where(fc => OperationsAttentionSummary.MatchesFleet(
             fc, fuel[fc.State.FcIdKey], this.attentionFilter, now, returnWindow)).ToArray();
-        PlannerUi.WrappedText($"{filtered.Length} fleets shown of {all.Count} visible", PlannerUi.Muted);
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(PlannerUi.Muted, $"{filtered.Length} of {all.Count} fleets");
+        DrawOperationsTimeToggle();
+        PlannerUi.SameLineIfFits("Compact rows", ImGui.GetFrameHeight() + ImGui.GetStyle().ItemInnerSpacing.X);
+        DrawCompactRowsToggle(previewingReset: false);
+        PlannerUi.Tooltip("Use less space between Operations rows. Saved automatically.");
         if (filtered.Length == 0)
         {
             PlannerUi.WrappedText("No fleets match these filters.");
@@ -73,10 +80,31 @@ public sealed partial class PlannerWindow
         var separateList = ImGui.GetContentRegionAvail().Y - ImGui.GetScrollY() >= 5 * ImGui.GetFrameHeightWithSpacing();
         if (!separateList || ImGui.BeginChild(timeline ? "return-timeline" : "operation-fleets", new Vector2(-1, -1), false))
         {
+            using var rowSpacing = PlannerTheme.OperationsRows(this.configuration.Settings.CompactOperationsRows);
             if (timeline) DrawReturnTimeline(filtered, now, returnWindow);
             else DrawOperationsFleetList(filtered, fuel, now, returnWindow);
         }
         if (separateList) ImGui.EndChild();
+    }
+
+    private void DrawOperationsTimeToggle()
+    {
+        var style = ImGui.GetStyle();
+        PlannerUi.SameLineIfFits("Time left", ImGui.CalcTextSize("Local return").X +
+            style.FramePadding.X * 2 + style.ItemInnerSpacing.X);
+        ImGui.BeginGroup();
+        var local = ShowLocalReturn;
+        var clickedTimeLeft = PlannerUi.SegmentedButton("ops-time-left", "Time left", !local);
+        PlannerUi.Tooltip("Remaining hours and minutes, including trips over 24 hours. Saved automatically.");
+        ImGui.SameLine(0, style.ItemInnerSpacing.X);
+        var clickedLocal = PlannerUi.SegmentedButton("ops-local-return", "Local return", local);
+        PlannerUi.Tooltip("Return day and time in your local time zone. Saved automatically.");
+        ImGui.EndGroup();
+        if ((clickedTimeLeft && local) || (clickedLocal && !local))
+        {
+            this.configuration.OperationsTimeMode = clickedLocal ? OperationsTimeMode.LocalReturn : OperationsTimeMode.TimeLeft;
+            this.saveConfiguration();
+        }
     }
 
     private void DrawOperationsFleetList(IReadOnlyList<FcOperationalProjection> filtered,
@@ -92,18 +120,19 @@ public sealed partial class PlannerWindow
             fc => OperationsFcHeaderPresentation.Create(fc, false, now));
         var layout = CalculateCompactOperationsHeaderLayout(headers.Values, fuel.Values,
             ImGui.GetContentRegionAvail().X - FavoriteControlWidth);
-        DrawCompactFcHeaderLegend(layout, ["FC tag", "World", "Role", "Ranks", "Returns · local time", "Fuel"]);
+        DrawCompactFcHeaderLegend(layout, ["FC tag", "World", "Role", "Ranks", ReturnColumnTitle, "Fuel"]);
         foreach (var fc in fleets)
             DrawOperationsFleetGroup(fc, fuel[fc.State.FcIdKey], now, returnWindow, headers[fc.State.FcIdKey], layout);
     }
 
-    private static void DrawReturnTimeline(IReadOnlyList<FcOperationalProjection> fleets,
+    private void DrawReturnTimeline(IReadOnlyList<FcOperationalProjection> fleets,
         DateTimeOffset now, TimeSpan returnWindow)
     {
         if (!ImGui.BeginTable("arrivals", 4, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp |
                 ImGuiTableFlags.NoSavedSettings)) return;
-        ImGui.TableSetupColumn("Local return", ImGuiTableColumnFlags.WidthStretch, 1.1f);
-        ImGui.TableSetupColumn("In", ImGuiTableColumnFlags.WidthStretch, .8f);
+        ImGui.TableSetupColumn(ReturnColumnTitle, ImGuiTableColumnFlags.WidthStretch, ShowLocalReturn ? 1.25f : .8f);
+        ImGui.TableSetupColumn(ShowLocalReturn ? "Time left" : "Local return",
+            ImGuiTableColumnFlags.WidthStretch, ShowLocalReturn ? .8f : 1.25f);
         ImGui.TableSetupColumn("FC · World", ImGuiTableColumnFlags.WidthStretch, 1.25f);
         ImGui.TableSetupColumn("Submarine", ImGuiTableColumnFlags.WidthStretch, 1.45f);
         ImGui.TableHeadersRow();
@@ -113,10 +142,13 @@ public sealed partial class PlannerWindow
             var sub = arrival.Submarine;
             ImGui.TableNextRow();
             ImGui.TableNextColumn();
-            PlannerUi.WrappedText($"{at.LocalDateTime:ddd HH:mm}", PlannerUi.Cyan);
+            var left = arrival.TimeLeftLabel(now);
+            var local = arrival.LocalReturnLabel(now, TimeZoneInfo.Local);
+            PlannerUi.WrappedText(ShowLocalReturn ? local : left, PlannerUi.Cyan);
             if (ImGui.IsItemHovered()) PlannerUi.Tooltip($"{at.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}");
             ImGui.TableNextColumn();
-            PlannerUi.WrappedText(CurrentVoyageProgressFormatter.FormatCountdown(at - now));
+            PlannerUi.WrappedText(ShowLocalReturn ? left : local, PlannerUi.Muted);
+            if (ImGui.IsItemHovered()) PlannerUi.Tooltip($"{at.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}");
             ImGui.TableNextColumn();
             PlannerUi.WrappedText(arrival.Fleet.DisplayName);
             ImGui.TableNextColumn();
@@ -131,27 +163,29 @@ public sealed partial class PlannerWindow
         ImGui.Spacing();
         var items = new[]
         {
-            (OperationsAttentionFilter.Collect, "Ready to collect: ", counts.Collect, "subs"),
-            (OperationsAttentionFilter.ReturningSoon, $"Returning within {returnWindowHours}h: ", counts.ReturningSoon, "subs"),
-            (OperationsAttentionFilter.LowFuel, "Low fuel: ", counts.LowFuel, "FCs"),
-            (OperationsAttentionFilter.NeedsSetup, "Needs setup: ", counts.NeedsSetup, "FCs"),
+            (OperationsAttentionFilter.Collect, "Ready to collect: ", counts.Collect, "subs", FontAwesomeIcon.BoxOpen, PlannerUi.Amber),
+            (OperationsAttentionFilter.ReturningSoon, $"Returning within {returnWindowHours}h: ", counts.ReturningSoon, "subs", FontAwesomeIcon.Clock, PlannerUi.Cyan),
+            (OperationsAttentionFilter.LowFuel, "Low fuel: ", counts.LowFuel, "FCs", FontAwesomeIcon.GasPump, PlannerUi.Red),
+            (OperationsAttentionFilter.NeedsSetup, "Needs setup: ", counts.NeedsSetup, "FCs", FontAwesomeIcon.Wrench, PlannerUi.Teal),
         };
         var style = ImGui.GetStyle();
         var comboWidth = ImGui.CalcTextSize("24h").X + style.FramePadding.X * 2 + ImGui.GetFrameHeight();
         var first = true;
-        foreach (var (filter, prefix, count, unit) in items)
+        foreach (var (filter, prefix, count, unit, icon, color) in items)
         {
             var label = $"{prefix}{count} {unit}";
             var hasReturnWindow = filter == OperationsAttentionFilter.ReturningSoon;
-            if (!first) PlannerUi.SameLineIfFits(label, hasReturnWindow ? style.ItemSpacing.X + comboWidth : 0);
+            if (!first) PlannerUi.SameLineIfFits(label, PlannerUi.ButtonIconSpace +
+                (hasReturnWindow ? style.ItemSpacing.X + comboWidth : 0));
             var availableWidth = ImGui.GetContentRegionAvail().X;
             ImGui.BeginGroup();
-            if (PlannerUi.SegmentedButton($"attention-{filter}", label, this.attentionFilter == filter, count.ToString(), prefix.Length))
+            if (PlannerUi.SegmentedButton($"attention-{filter}", label, this.attentionFilter == filter,
+                    count.ToString(), prefix.Length, icon, color))
                 this.attentionFilter = this.attentionFilter == filter ? OperationsAttentionFilter.None : filter;
             if (hasReturnWindow)
             {
                 PlannerUi.Tooltip($"Filter fleets returning in the next {returnWindowHours} hours, then choose the return timeline for individual arrivals.");
-                var counterWidth = ImGui.CalcTextSize(label).X + style.FramePadding.X * 2;
+                var counterWidth = ImGui.GetItemRectSize().X;
                 if (counterWidth + style.ItemSpacing.X + comboWidth <= availableWidth) ImGui.SameLine();
                 DrawReturnWindowCombo(returnWindowHours, comboWidth);
             }
@@ -219,7 +253,8 @@ public sealed partial class PlannerWindow
                 MeasureHeaderColumn(values.Select(value => value.World), "World", 90f, 150f),
                 MeasureHeaderColumn(values.Select(value => value.Mode), "Role", 85f, 145f),
                 MeasureHeaderColumn(values.Select(value => value.Ranks), "Ranks", 110f, 160f),
-                ImGui.CalcTextSize("00:00+1").X * 4 + 30f * ImGuiHelpers.GlobalScale,
+                Math.Max(ImGui.CalcTextSize("00h 00m").X * 4,
+                    ImGui.CalcTextSize("Tomorrow").X + ImGui.CalcTextSize("00:00").X * 4) + 36f * ImGuiHelpers.GlobalScale,
                 MeasureHeaderColumn(fuels.Select(fuel => CompactFuelLabel(fuel, true)), "Fuel", 155f, 210f),
             ],
             [0.5f, 0.8f, 0.6f, 0.5f, 1.5f, 1f], 4, availableWidth);
@@ -229,30 +264,48 @@ public sealed partial class PlannerWindow
         FleetFuelPresentation fuel, CompactFcHeaderLayout layout, DateTimeOffset now, TimeSpan returnWindow)
     {
         var origin = ImGui.GetCursorScreenPos();
-        PlannerUi.DrawProgressBackground(origin, new Vector2(ImGui.GetContentRegionAvail().X, layout.HeaderHeight),
-            null, PlannerUi.Cyan, PlannerUi.PanelBackground, 5f * ImGuiHelpers.GlobalScale);
+        var scale = ImGuiHelpers.GlobalScale;
+        var lineHeight = ImGui.GetTextLineHeight();
+        var slots = OperationsReturn.ForHeader(fc);
+        var (day, labels) = OperationsReturn.HeaderLabels(slots, this.configuration.OperationsTimeMode, now, TimeZoneInfo.Local);
+        var dayWidth = day.Length == 0 ? 0f : ImGui.CalcTextSize(day).X + 6f * scale;
+        var widest = 0f;
+        foreach (var label in labels) widest = Math.Max(widest, ImGui.CalcTextSize(label).X);
+        var grid = ReturnSlotLayout.Measure(slots.Length, layout.Columns[4].Width - dayWidth, widest, scale);
+        var height = layout.HeaderHeight + (grid.Rows - 1) * (lineHeight + 6f * scale);
+        PlannerUi.DrawProgressBackground(origin, new Vector2(ImGui.GetContentRegionAvail().X, height),
+            null, PlannerUi.Cyan, PlannerUi.PanelBackground, 5f * scale);
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(ImGui.GetStyle().FramePadding.X,
-            (layout.HeaderHeight - ImGui.GetTextLineHeight()) / 2));
+            (height - lineHeight) / 2));
         ImGui.PushStyleColor(ImGuiCol.Header, Vector4.Zero);
         var open = ImGui.CollapsingHeader($"###operations-fc-{fc.State.FcIdKey}");
         ImGui.PopStyleColor();
         ImGui.PopStyleVar();
         if (!ImGui.IsItemVisible()) return open;
+        if (open)
+        {
+            var draw = ImGui.GetWindowDrawList();
+            var end = ImGui.GetItemRectMax();
+            draw.AddRectFilled(origin, end, ImGui.GetColorU32(PlannerTheme.WithAlpha(PlannerUi.Teal, .09f)), 5f * scale);
+            draw.AddRectFilled(origin, new(origin.X + 2f * scale, end.Y), ImGui.GetColorU32(PlannerUi.Teal), scale);
+        }
         var normal = ImGui.GetStyle().Colors[(int)ImGuiCol.Text];
-        DrawCompactFcHeaderCell(origin, layout, 0, presentation.FreeCompany, normal);
-        DrawCompactFcHeaderCell(origin, layout, 1, presentation.World, normal);
-        DrawCompactFcHeaderCell(origin, layout, 2, presentation.Mode, normal);
-        DrawCompactFcHeaderCell(origin, layout, 3, presentation.Ranks, normal);
-        var slots = OperationsReturn.ForHeader(fc);
-        DrawSubmarineReturns(origin, layout, slots, now, returnWindow);
-        DrawCompactFcHeaderCell(origin, layout, 5, CompactFuelLabel(fuel, true), FuelStatusColor(fuel));
+        var fields = layout.LineCount == 1 && grid.Rows > 1 ? layout with { HeaderHeight = height } : layout;
+        DrawCompactFcHeaderCell(origin, fields, 0, presentation.FreeCompany, open ? PlannerUi.Teal : normal);
+        DrawCompactFcHeaderCell(origin, fields, 1, presentation.World, normal);
+        DrawCompactFcHeaderCell(origin, fields, 2, presentation.Mode, normal);
+        DrawCompactFcHeaderCell(origin, fields, 3, presentation.Ranks, normal);
+        DrawSubmarineReturns(origin, layout, slots, labels, day, dayWidth, grid, now, returnWindow);
+        DrawCompactFcHeaderCell(origin, fields, 5, CompactFuelLabel(fuel, true), FuelStatusColor(fuel));
         if (ImGui.IsItemHovered())
         {
             var details = slots.Select(slot =>
             {
                 var sub = slot.Submarine;
                 var when = slot.ReturnAtUtc is { } at ? $" · {at.ToLocalTime():ddd d MMM HH:mm zzz}" : "";
-                return $"{sub.Name} · R{sub.Rank} · {sub.EffectiveRole} · {sub.StateLabel}{when}";
+                var status = sub.State == OperationalState.Underway && slot.IsUpcoming(now)
+                    ? $"Returns in {slot.TimeLeftLabel(now)}" : sub.StateLabel;
+                return $"{sub.Name} · R{sub.Rank} · {sub.EffectiveRole} · {status}{when}";
             });
             PlannerUi.Tooltip($"{presentation.FreeCompany} · {presentation.World}\n{presentation.Mode}" +
                 (presentation.Notice is { } notice ? "\n" + notice.Detail : "") +
@@ -262,72 +315,56 @@ public sealed partial class PlannerWindow
         return open;
     }
 
-    private static void DrawSubmarineReturns(Vector2 origin, CompactFcHeaderLayout layout, OperationsReturn[] slots,
-        DateTimeOffset now, TimeSpan returnWindow)
+    private static Vector4 ReturnColor(OperationsReturn slot, DateTimeOffset now, TimeSpan window)
     {
-        var column = layout.Columns[4];
+        if (slot.Submarine.State == OperationalState.ReadyToCollect) return PlannerUi.Amber;
+        if (slot.IsUpcoming(now)) return slot.IsWithin(now, window) ? PlannerUi.Cyan : PlannerTheme.Underway;
+        return slot.Submarine.State == OperationalState.Idle && slot.Submarine.EffectiveRole != EffectiveSubmarineRole.Paused
+            ? PlannerUi.Teal : PlannerUi.Muted;
+    }
+
+    private static void DrawSubmarineReturns(Vector2 origin, CompactFcHeaderLayout layout, OperationsReturn[] slots,
+        string[] labels, string day, float dayWidth, ReturnSlotLayout grid, DateTimeOffset now, TimeSpan returnWindow)
+    {
         if (slots.Length == 0)
         {
             DrawCompactFcHeaderCell(origin, layout, 4, "—", PlannerUi.Muted);
             return;
         }
 
+        var column = layout.Columns[4];
         var scale = ImGuiHelpers.GlobalScale;
         var lineHeight = ImGui.GetTextLineHeight();
-        var gap = 3f * scale;
-        var width = (column.Width - gap * (slots.Length + 1)) / slots.Length;
-        var labels = slots.Select(s => s.Label(now, TimeZoneInfo.Local)).ToArray();
-        // Never clip a day suffix off a clock time. The tooltip still lists every voyage.
-        if (labels.Any(label => ImGui.CalcTextSize(label).X + gap > width))
-        {
-            var ready = slots.Count(s => s.Submarine.State == OperationalState.ReadyToCollect);
-            var idle = slots.Count(s => s.Submarine.State == OperationalState.Idle &&
-                s.Submarine.EffectiveRole != EffectiveSubmarineRole.Paused);
-            var upcoming = slots.Where(s => s.IsUpcoming(now)).OrderBy(s => s.ReturnAtUtc).ToArray();
-            var parts = new List<string>();
-            if (ready > 0) parts.Add($"{ready} ready");
-            if (idle > 0) parts.Add($"{idle} idle");
-            if (upcoming.Length > 0)
-                parts.Add(upcoming[0].Label(now, TimeZoneInfo.Local) + (upcoming.Length > 1 ? $" +{upcoming.Length - 1} more" : ""));
-            var summary = parts.Count > 0 ? string.Join(" · ", parts) : "No known return";
-            if (upcoming.Length > 0 && ImGui.CalcTextSize(summary).X + 8f * scale > column.Width)
-            {
-                parts[^1] = $"{upcoming.Length} away";
-                summary = string.Join(" · ", parts);
-            }
-            DrawCompactFcHeaderCell(origin, layout, 4, summary, ready > 0 ? PlannerUi.Amber : PlannerUi.Muted);
-            return;
-        }
-
         var lineStride = lineHeight + 2f * scale;
         var top = origin.Y + (layout.HeaderHeight - lineHeight - (layout.LineCount - 1) * lineStride) / 2 +
             column.Line * lineStride;
+        var left = origin.X + column.Offset;
         var draw = ImGui.GetWindowDrawList();
+        if (day.Length > 0) draw.AddText(new(left + grid.Gap, top), ImGui.GetColorU32(PlannerTheme.Text), day);
         for (var i = 0; i < slots.Length; i++)
         {
             var slot = slots[i];
-            var color = slot.Submarine.State == OperationalState.ReadyToCollect ? PlannerUi.Amber :
-                slot.IsWithin(now, returnWindow) ? PlannerUi.Cyan :
-                slot.Submarine.State == OperationalState.Idle && slot.Submarine.EffectiveRole != EffectiveSubmarineRole.Paused
-                    ? PlannerUi.Teal : PlannerUi.Muted;
-            var x = origin.X + column.Offset + gap + i * (width + gap);
-            draw.AddRectFilled(new(x, top - scale), new(x + width, top + lineHeight + scale),
-                ImGui.ColorConvertFloat4ToU32(PlannerTheme.WithAlpha(color, .12f)), 3f * scale);
+            var color = ReturnColor(slot, now, returnWindow);
+            var soon = slot.IsWithin(now, returnWindow);
+            var x = left + dayWidth + grid.Gap + (i % grid.Columns) * (grid.Width + grid.Gap);
+            var y = top + (i / grid.Columns) * (lineHeight + 6f * scale);
+            draw.AddRectFilled(new(x, y - scale), new(x + grid.Width, y + lineHeight + scale),
+                ImGui.GetColorU32(PlannerTheme.WithAlpha(color, soon ? .20f : .10f)), 3f * scale);
             var textWidth = ImGui.CalcTextSize(labels[i]).X;
-            draw.AddText(new(x + (width - textWidth) / 2, top), ImGui.ColorConvertFloat4ToU32(color), labels[i]);
+            draw.AddText(new(x + (grid.Width - textWidth) / 2, y), ImGui.GetColorU32(color), labels[i]);
             if (slot.IsUpcoming(now) && slot.Submarine.CurrentVoyageFraction is > 0f and var fraction)
-                draw.AddRectFilled(new(x, top + lineHeight), new(x + width * fraction, top + lineHeight + scale),
-                    ImGui.ColorConvertFloat4ToU32(color));
+                draw.AddRectFilled(new(x, y + lineHeight), new(x + grid.Width * fraction, y + lineHeight + scale),
+                    ImGui.GetColorU32(PlannerTheme.WithAlpha(color, soon ? 1f : .55f)));
         }
     }
 
-    private static bool BeginOperationsTable(string id, bool narrow)
+    private bool BeginOperationsTable(string id, bool narrow)
     {
         if (!ImGui.BeginTable(id, narrow ? 3 : 5, ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.NoSavedSettings))
             return false;
         ImGui.TableSetupColumn("Submarine", ImGuiTableColumnFlags.WidthStretch, narrow ? 1.5f : 1.25f);
         ImGui.TableSetupColumn("Status", ImGuiTableColumnFlags.WidthStretch, .9f);
-        ImGui.TableSetupColumn("Return time", ImGuiTableColumnFlags.WidthStretch, 1.1f);
+        ImGui.TableSetupColumn(ReturnColumnTitle, ImGuiTableColumnFlags.WidthStretch, 1.25f);
         if (!narrow)
         {
             ImGui.TableSetupColumn("Route", ImGuiTableColumnFlags.WidthStretch, 1.7f);
@@ -359,8 +396,11 @@ public sealed partial class PlannerWindow
             var nameOffset = lineHeight + ImGui.GetStyle().ItemInnerSpacing.X;
             var available = Math.Max(1f, ImGui.GetContentRegionAvail().X);
             var nameWidth = Math.Max(1f, available - nameOffset);
-            var nameHeight = Math.Max(lineHeight, ImGui.CalcTextSize(submarine.Name, false, nameWidth).Y);
-            if (ImGui.Selectable($"##expand-{key}", false, ImGuiSelectableFlags.SpanAllColumns, new Vector2(0, nameHeight)))
+            var arrival = OperationsReturn.Create(fc.State, submarine);
+            var rowHeight = Math.Max(lineHeight, ImGui.CalcTextSize(submarine.Name, false, nameWidth).Y);
+            if (arrival.IsUpcoming(now))
+                rowHeight = Math.Max(rowHeight, 2 * lineHeight + ImGui.GetStyle().ItemSpacing.Y);
+            if (ImGui.Selectable($"##expand-{key}", false, ImGuiSelectableFlags.SpanAllColumns, new Vector2(0, rowHeight)))
             {
                 if (!this.expandedSubmarines.Add(key)) this.expandedSubmarines.Remove(key);
                 expanded = !expanded;
@@ -373,12 +413,25 @@ public sealed partial class PlannerWindow
             ImGui.TextUnformatted(submarine.Name);
             ImGui.PopTextWrapPos();
             ImGui.SetCursorScreenPos(after);
-            ImGui.TableNextColumn(); PlannerUi.WrappedText(row.Status);
+            var color = ReturnColor(arrival, now, returnWindow);
+            ImGui.TableNextColumn(); PlannerUi.WrappedText(row.Status, color);
             ImGui.TableNextColumn();
-            PlannerUi.WrappedText(submarine.State == OperationalState.Idle ? "—" :
-                tracked.ReturnAtUtc > now ? $"In {FormatDuration(tracked.ReturnAtUtc - now)}" :
-                submarine.State == OperationalState.ReadyToCollect ? "Ready" : "Awaiting tracker");
-            if (tracked.ReturnAtUtc != DateTimeOffset.MinValue) PlannerUi.Tooltip($"Return: {tracked.ReturnAtUtc.LocalDateTime:g}");
+            ImGui.BeginGroup();
+            if (arrival.IsUpcoming(now))
+            {
+                var left = arrival.TimeLeftLabel(now);
+                var local = arrival.LocalReturnLabel(now, TimeZoneInfo.Local);
+                PlannerUi.WrappedText(ShowLocalReturn ? local : left, color);
+                PlannerUi.WrappedText(ShowLocalReturn ? left : local, PlannerUi.Muted);
+            }
+            else
+            {
+                PlannerUi.WrappedText(submarine.State == OperationalState.Idle ? "—" :
+                    submarine.State == OperationalState.ReadyToCollect ? "Ready" : "Awaiting tracker", color);
+            }
+            ImGui.EndGroup();
+            if (arrival.ReturnAtUtc is { } at && ImGui.IsItemHovered())
+                PlannerUi.Tooltip($"Return: {at.ToLocalTime():ddd d MMM yyyy HH:mm:ss zzz}");
             if (!narrow)
             {
                 ImGui.TableNextColumn(); DrawOperationsRoutes(row);

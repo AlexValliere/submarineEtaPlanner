@@ -7,7 +7,7 @@
   "ApplicableVersion": "any",
   "RepoUrl": "https://github.com/AlexValliere/submarineEtaPlanner",
   "IconUrl": "https://alexvalliere.github.io/submarineEtaPlanner/images/icon.png",
-  "Changelog": "Version 1.2.11 shows how many ceruleum tanks to buy for 1, 3, 6 or 12 months. Operations shows each submarine’s return time and a timeline across FCs. Search FC selectors and return to your place in Operations or Leveling.",
+  "Changelog": "Version 1.2.12 remembers your choice of Time left (total hours and minutes by default) or Local return in Operations. Day labels replace +1. Clearer status colors and optional Compact rows make fleets easier to scan.",
   "Tags": [
     "Submarine",
     "ETA",

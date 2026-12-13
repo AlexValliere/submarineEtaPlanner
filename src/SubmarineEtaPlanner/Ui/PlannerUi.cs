@@ -433,26 +433,40 @@ internal static class PlannerUi
             ImGui.GetColorU32(ImGuiCol.Text));
     }
 
-    internal static bool SegmentedButton(string id, string label, bool selected, string? emphasis = null, int? emphasisStart = null)
+    internal static float ButtonIconSpace => ImGui.GetTextLineHeight() + ImGui.GetStyle().ItemInnerSpacing.X;
+
+    internal static bool SegmentedButton(string id, string label, bool selected, string? emphasis = null,
+        int? emphasisStart = null, FontAwesomeIcon? icon = null, Vector4? accent = null)
     {
         using var selection = PlannerTheme.Selection(selected);
-        if (emphasis is not null) ImGui.PushStyleColor(ImGuiCol.Text, Vector4.Zero);
-        var clicked = ImGui.Button($"{label}##{id}");
-        if (emphasis is not null)
+        var styled = emphasis is not null || icon.HasValue;
+        var width = icon.HasValue ? ImGui.CalcTextSize(label).X + ImGui.GetStyle().FramePadding.X * 2 + ButtonIconSpace : 0f;
+        if (styled) ImGui.PushStyleColor(ImGuiCol.Text, Vector4.Zero);
+        var clicked = ImGui.Button($"{label}##{id}", new Vector2(width, 0));
+        if (styled)
         {
             ImGui.PopStyleColor();
-            var start = emphasisStart ?? label.IndexOf(emphasis, StringComparison.Ordinal);
             var position = ImGui.GetItemRectMin() + ImGui.GetStyle().FramePadding;
             var draw = ImGui.GetWindowDrawList();
             var textColor = ImGui.GetColorU32(ImGuiCol.Text);
-            if (start < 0)
+            var accentColor = ImGui.GetColorU32(accent ?? Teal);
+            if (icon is { } symbol)
+            {
+                var glyph = symbol.ToIconString();
+                var side = ImGui.GetTextLineHeight();
+                using (Plugin.PluginInterface.UiBuilder.IconFontHandle.Push())
+                    draw.AddText(position + (new Vector2(side) - ImGui.CalcTextSize(glyph)) / 2, accentColor, glyph);
+                position.X += ButtonIconSpace;
+            }
+            var start = emphasis is null ? -1 : emphasisStart ?? label.IndexOf(emphasis, StringComparison.Ordinal);
+            if (start < 0 || emphasis is null)
                 draw.AddText(position, textColor, label);
             else
             {
                 var prefix = label[..start];
                 draw.AddText(position, textColor, prefix);
                 position.X += ImGui.CalcTextSize(prefix).X;
-                draw.AddText(position, ImGui.GetColorU32(Teal), emphasis);
+                draw.AddText(position, accentColor, emphasis);
                 position.X += ImGui.CalcTextSize(emphasis).X;
                 draw.AddText(position, textColor, label[(start + emphasis.Length)..]);
             }

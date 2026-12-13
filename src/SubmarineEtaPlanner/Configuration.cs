@@ -18,6 +18,8 @@ public sealed class Configuration : IPluginConfiguration
 
     public OperationsSort OperationsSort { get; set; } = OperationsSort.NextReturnActionsFirst;
 
+    public OperationsTimeMode OperationsTimeMode { get; set; } = OperationsTimeMode.TimeLeft;
+
     public int OperationsReturnWindowHours { get; set; } = OperationsReturnWindowPreferences.DefaultHours;
 
     public LevelingSort LevelingSort { get; set; } = LevelingSort.FarmReadyEta;
@@ -108,6 +110,7 @@ public sealed class Configuration : IPluginConfiguration
         var changed = false;
         if (!Enum.IsDefined(OperationsView) || OperationsView == global::SubmarineEtaPlanner.OperationsView.ReturningSoon) { OperationsView = global::SubmarineEtaPlanner.OperationsView.AllFleets; changed = true; }
         if (!Enum.IsDefined(OperationsSort)) { OperationsSort = global::SubmarineEtaPlanner.OperationsSort.NextReturnActionsFirst; changed = true; }
+        if (!Enum.IsDefined(OperationsTimeMode)) { OperationsTimeMode = global::SubmarineEtaPlanner.OperationsTimeMode.TimeLeft; changed = true; }
         var normalizedReturnWindow = OperationsReturnWindowPreferences.Normalize(OperationsReturnWindowHours);
         if (OperationsReturnWindowHours != normalizedReturnWindow) { OperationsReturnWindowHours = normalizedReturnWindow; changed = true; }
         if (!Enum.IsDefined(LevelingSort)) { LevelingSort = global::SubmarineEtaPlanner.LevelingSort.FarmReadyEta; changed = true; }

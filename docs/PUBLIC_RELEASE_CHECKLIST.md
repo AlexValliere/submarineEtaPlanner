@@ -26,8 +26,10 @@
 - [ ] Verify an empty FC name does not block association when the character is on its home world with an FC tag and nonzero FC ID. Confirm a previously unassigned wallet moves into the FC total without resetting balances.
 - [ ] With the window open, collect or send a submarine and verify the affected FC updates automatically about 10 seconds after SubmarineTracker saves, without a full recalculation. Confirm a cancelled refresh pauses automatic updates until the next manual refresh.
 - [ ] Forget an offline wallet in Income → Balances (FC and unassigned tables): confirm the modal, verify it leaves the totals and `gil-balances.json`, and that the logged-in character shows **Logged in** instead of **Forget**.
-- [ ] Confirm the sidebar shows `v1.2.11` and that the compact sidebar's ship-icon tooltip includes it.
+- [ ] Confirm the sidebar shows `v1.2.12` and that the compact sidebar's ship-icon tooltip includes it.
 - [ ] Compare staggered and simultaneous arrivals across two FCs. Verify that **Returning within** and **Show return timeline** count the same submarines, including paused voyages.
+- [ ] Switch between **Time left** and **Local return** for voyages spanning midnight and trips over 24 hours. Check the expanded rows and timeline show the preferred reading first. Verify mixed days remain clear at 150% scaling and the preference survives a restart.
+- [ ] Toggle **Compact rows** in Operations and Settings → Display. Verify both controls agree, the choice survives a restart, and both time readings remain visible in expanded rows at 100% and 150% scaling.
 - [ ] Compare **Tanks to buy** in Operations and FC Setup for 1, 3, 6 and 12 months with the same saved settings. Verify stale stock or an incomplete farming route hides the estimates.
 - [ ] Search for a fleet in Operations, open its setup, then go back. Verify the search and scroll position survive and that Leveling keeps a separate search.
 - [ ] A readable, empty SubmarineTracker database shows **No submarines tracked yet**. A missing or unreadable database shows **Fleet refresh failed** and keeps previously loaded fleets. Check **Retry refresh** after restoring the database.
