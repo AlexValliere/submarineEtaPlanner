@@ -1,7 +1,7 @@
 # Submarine ETA Planner
 
 [![Build](https://github.com/AlexValliere/submarineEtaPlanner/actions/workflows/build.yml/badge.svg)](https://github.com/AlexValliere/submarineEtaPlanner/actions/workflows/build.yml)
-[![Version: 1.2.11](https://img.shields.io/badge/version-1.2.11-teal.svg)](CHANGELOG.md)
+[![Version: 1.2.12](https://img.shields.io/badge/version-1.2.12-teal.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-teal.svg)](LICENSE)
 
 Plan your Free Company submarine fleets from one place. See what is ready to collect, what returns next, when leveling fleets should reach their target, how much your current farmers could earn, and how long your farming fuel will last.
@@ -16,7 +16,7 @@ The planner uses local [Submarine Tracker](https://github.com/Infiziert90/Submar
 
 | View | What you can do |
 | --- | --- |
-| **Operations** | Prioritize ready submarines, upcoming returns, low fuel, and fleets needing setup. Inspect current voyages and recommended next actions. |
+| **Operations** | Prioritize ready submarines, upcoming returns, low fuel, and fleets needing setup. Choose **Time left** or **Local return** and turn on **Compact rows** to see more fleets. |
 | **Leveling** | Forecast progress toward each FC's target rank, with routes, EXP, expected completion dates, and likely ranges. |
 | **Unlocks** | Explore sector maps, follow discovery prerequisites, and see unlock attempts shared across your FC fleet. |
 | **Income** | Compare recorded salvage value, project 30/90/365-day earnings, and inspect separately recorded character wallets and FC chest gil. |
@@ -110,6 +110,6 @@ For core-only validation with the .NET 10 SDK:
 dotnet test tests/SubmarineEtaPlanner.Tests/SubmarineEtaPlanner.Tests.csproj --configuration Release
 ```
 
-See the [Public Release Checklist](docs/PUBLIC_RELEASE_CHECKLIST.md) for release preparation and the [D17 Submission Template](docs/D17_SUBMISSION.md) for official Dalamud submissions. This release is named **1.2.11**, with **1.2.11.0** used in the plugin's four-part assembly and repository version fields.
+See the [Public Release Checklist](docs/PUBLIC_RELEASE_CHECKLIST.md) for release preparation and the [D17 Submission Template](docs/D17_SUBMISSION.md) for official Dalamud submissions. This release is named **1.2.12**, with **1.2.12.0** used in the plugin's four-part assembly and repository version fields.
 
 See the [Changelog](CHANGELOG.md) for release history.

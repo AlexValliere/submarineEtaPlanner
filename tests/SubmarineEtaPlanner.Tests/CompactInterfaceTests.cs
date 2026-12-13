@@ -9,6 +9,55 @@ public sealed class CompactInterfaceTests
     private static readonly DateTimeOffset Now = new(2026, 9, 6, 12, 0, 0, TimeSpan.Zero);
     private static readonly TimeSpan ReturnWindow = TimeSpan.FromHours(4);
 
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public void ReturnLabelsWrapAsWholeSlotsAtBothUiScales(float scale)
+    {
+        var compact = ReturnSlotLayout.Measure(4, 225 * scale, 47 * scale, scale);
+        Assert.Equal((4, 1), (compact.Columns, compact.Rows));
+        Assert.True(compact.Width >= 47 * scale);
+        var mixed = ReturnSlotLayout.Measure(4, 306 * scale, 90 * scale, scale);
+        Assert.Equal((2, 2), (mixed.Columns, mixed.Rows));
+        Assert.True(mixed.Width >= 90 * scale);
+        Assert.Equal(306 * scale, 2 * mixed.Width + 3 * mixed.Gap);
+        var narrow = ReturnSlotLayout.Measure(4, 140 * scale, 90 * scale, scale);
+        Assert.Equal((1, 4), (narrow.Columns, narrow.Rows));
+        Assert.Equal(1, ReturnSlotLayout.Measure(0, 0, 0, scale).Rows);
+    }
+
+    [Fact]
+    public void HeaderSharesOnlyTheLocalDayAndKeepsStaggeredAndSimultaneousTimes()
+    {
+        var now = new DateTimeOffset(2026, 12, 13, 3, 20, 30, TimeSpan.Zero);
+        var slots = OperationsReturn.ForHeader(Fleet(
+            Enumerable.Range(1, 4).Select(id => Sub(id, OperationalState.Underway)).ToArray(),
+            [now.AddHours(23).AddMinutes(23).AddSeconds(45), now.AddHours(24).AddMinutes(25),
+                now.AddHours(24).AddMinutes(41).AddSeconds(45), now.AddHours(24).AddMinutes(41).AddSeconds(45)]));
+        var remaining = OperationsReturn.HeaderLabels(slots, OperationsTimeMode.TimeLeft, now, TimeZoneInfo.Utc);
+        Assert.Empty(remaining.Day);
+        Assert.Equal(["23h 23m", "24h 25m", "24h 41m", "24h 41m"], remaining.Slots);
+        var local = OperationsReturn.HeaderLabels(slots, OperationsTimeMode.LocalReturn, now, TimeZoneInfo.Utc);
+        Assert.Equal("Tomorrow", local.Day);
+        Assert.Equal(["02:44", "03:45", "04:02", "04:02"], local.Slots);
+        Assert.Equal("Today", OperationsReturn.HeaderLabels(slots, OperationsTimeMode.LocalReturn,
+            now.AddHours(21), TimeZoneInfo.Utc).Day);
+    }
+
+    [Fact]
+    public void MixedDatesOrStatesNeverShareADayLabel()
+    {
+        var slots = OperationsReturn.ForHeader(Fleet([Sub(1, OperationalState.Underway),
+            Sub(2, OperationalState.Underway), Sub(3, OperationalState.Idle)],
+            [Now.AddHours(2), Now.AddDays(1), DateTimeOffset.MinValue]));
+        var mixed = OperationsReturn.HeaderLabels(slots[..2], OperationsTimeMode.LocalReturn, Now, TimeZoneInfo.Utc);
+        Assert.Empty(mixed.Day);
+        Assert.Equal(["Today 14:00", "Tomorrow 12:00"], mixed.Slots);
+        var idle = OperationsReturn.HeaderLabels(slots[1..], OperationsTimeMode.LocalReturn, Now, TimeZoneInfo.Utc);
+        Assert.Empty(idle.Day);
+        Assert.Equal(["Tomorrow 12:00", "Idle"], idle.Slots);
+    }
+
     [Fact]
     public void HeaderKeepsRankOrderAndDistinguishesReadyIdlePausedAndNextDayReturns()
     {
@@ -17,9 +66,72 @@ public sealed class CompactInterfaceTests
                 Sub(1, OperationalState.ReadyToCollect), Sub(2, OperationalState.Idle)],
             [DateTimeOffset.MinValue, Now.AddHours(13), Now.AddMinutes(-2), DateTimeOffset.MinValue]);
         var slots = OperationsReturn.ForHeader(fleet);
-        Assert.Equal(["Ready", "Idle", "Paused", "01:00+1"], slots.Select(s => s.Label(Now, TimeZoneInfo.Utc)));
-        Assert.Equal(["Ready", "Idle", "Paused", "01:00+1"], OperationsReturn.ForHeader(
-            fleet with { Submarines = fleet.Submarines.Reverse().ToArray() }).Select(s => s.Label(Now, TimeZoneInfo.Utc)));
+        Assert.Equal(["Ready", "Idle", "Paused", "13h 0m"], slots.Select(s => s.TimeLeftLabel(Now)));
+        Assert.Equal(["Ready", "Idle", "Paused", "Tomorrow 01:00"], OperationsReturn.ForHeader(
+            fleet with { Submarines = fleet.Submarines.Reverse().ToArray() }).Select(s => s.LocalReturnLabel(Now, TimeZoneInfo.Utc)));
+    }
+
+    [Theory]
+    [InlineData(0, 0, 1, "<1m")]
+    [InlineData(0, 0, 59, "<1m")]
+    [InlineData(0, 1, 0, "1m")]
+    [InlineData(0, 45, 59, "45m")]
+    [InlineData(0, 59, 59, "59m")]
+    [InlineData(1, 0, 0, "1h 0m")]
+    [InlineData(23, 23, 0, "23h 23m")]
+    [InlineData(24, 0, 0, "24h 0m")]
+    [InlineData(30, 45, 59, "30h 45m")]
+    public void TimeLeftUsesTotalHoursAndWholeRemainingMinutes(int hours, int minutes, int seconds, string expected)
+    {
+        var fleet = Fleet([Sub(1, OperationalState.Underway)], [Now.AddHours(hours).AddMinutes(minutes).AddSeconds(seconds)]);
+        Assert.Equal(expected, Assert.Single(OperationsReturn.ForHeader(fleet)).TimeLeftLabel(Now));
+    }
+
+    [Fact]
+    public void ReturnClockUsesTheSelectedLocalCalendarDay()
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Paris");
+        var now = new DateTimeOffset(2026, 9, 5, 16, 0, 0, TimeSpan.Zero); // Saturday, 18:00 in Paris.
+        var fleet = Fleet(Enumerable.Range(1, 4).Select(id => Sub(id, OperationalState.Underway)).ToArray(),
+            [now.AddMinutes(20), now.AddHours(6).AddMinutes(44), now.AddHours(8).AddMinutes(44),
+                now.AddHours(32).AddMinutes(44)]);
+        Assert.Equal(["Today 18:20", "Tomorrow 00:44", "Tomorrow 02:44", "Mon 02:44"],
+            OperationsReturn.ForHeader(fleet).Select(row => row.LocalReturnLabel(now, zone)));
+    }
+
+    [Fact]
+    public void SpringClockChangeSkipsAnHourWithoutAddingTimeToTheCountdown()
+    {
+        var now = new DateTimeOffset(2026, 3, 29, 0, 30, 0, TimeSpan.Zero);
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Paris");
+        var fleet = Fleet([Sub(1, OperationalState.Underway)], [now.AddMinutes(45)]);
+        var row = Assert.Single(OperationsReturn.ForHeader(fleet));
+        Assert.Equal("Today 03:15", row.LocalReturnLabel(now, zone));
+        Assert.Equal("45m", row.TimeLeftLabel(now));
+    }
+
+    [Fact]
+    public void ReturnLabelsShowActivePausedVoyagesButNeverInventTimesForReadyOrSyncingSubs()
+    {
+        var fleet = Fleet(
+            [Sub(1, OperationalState.Underway, EffectiveSubmarineRole.Paused), Sub(2, OperationalState.ReadyToCollect),
+                Sub(3, OperationalState.Syncing), Sub(4, OperationalState.Syncing)],
+            [Now.AddMinutes(45), Now.AddHours(1), Now.AddMinutes(-1), DateTimeOffset.MinValue]);
+        var slots = OperationsReturn.ForHeader(fleet);
+        Assert.Equal(["45m", "Ready", "Syncing", "Syncing"], slots.Select(s => s.TimeLeftLabel(Now)));
+        Assert.Equal(["Today 12:45", "Ready", "Syncing", "Syncing"], slots.Select(s => s.LocalReturnLabel(Now, TimeZoneInfo.Utc)));
+    }
+
+    [Fact]
+    public void KnownSyncingReturnShowsADateBeyondTheCurrentWeekAndExpiresAtTheExactInstant()
+    {
+        var at = Now.AddDays(7);
+        var fleet = Fleet([Sub(1, OperationalState.Syncing)], [at]);
+        var row = Assert.Single(OperationsReturn.ForHeader(fleet));
+        Assert.Equal("13 Sep 12:00", row.LocalReturnLabel(Now, TimeZoneInfo.Utc));
+        Assert.Equal("<1m", row.TimeLeftLabel(at.AddTicks(-1)));
+        Assert.Equal("Syncing", row.TimeLeftLabel(at));
+        Assert.Equal("Syncing", row.LocalReturnLabel(at, TimeZoneInfo.Utc));
     }
 
     [Fact]
@@ -48,7 +160,8 @@ public sealed class CompactInterfaceTests
         var fleet = Fleet([Sub(1, OperationalState.Underway), Sub(2, OperationalState.Underway)],
             [now.AddMinutes(90), now.AddMinutes(30)]);
         var rows = OperationsReturn.Timeline([fleet], now, ReturnWindow).ToArray();
-        Assert.Equal(["02:30", "02:30"], rows.Select(row => row.Label(now, zone)));
+        Assert.Equal(["Today 02:30", "Today 02:30"], rows.Select(row => row.LocalReturnLabel(now, zone)));
+        Assert.Equal(["30m", "1h 30m"], rows.Select(row => row.TimeLeftLabel(now)));
         Assert.Equal([2L, 1L], rows.Select(row => row.Submarine.SubmarineId));
     }
 

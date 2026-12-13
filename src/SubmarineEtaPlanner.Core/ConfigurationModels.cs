@@ -2,6 +2,12 @@ using SubmarineEtaPlanner.Planner;
 
 namespace SubmarineEtaPlanner;
 
+public enum OperationsTimeMode
+{
+    TimeLeft = 0,
+    LocalReturn = 1,
+}
+
 public enum FuelStockMode
 {
     Automatic = 0,

@@ -19,6 +19,7 @@ internal static class PlannerTheme
     internal static readonly Vector4 Border = Rgb(0x303D45);
     internal static readonly Vector4 Teal = Rgb(0x66D9CA);
     internal static readonly Vector4 Cyan = Rgb(0x73CCEB);
+    internal static readonly Vector4 Underway = Rgb(0xADCDF4);
     internal static readonly Vector4 Amber = Rgb(0xEFBD6D);
     internal static readonly Vector4 Green = Rgb(0x8DD6AA);
     internal static readonly Vector4 Red = Rgb(0xF49196);
@@ -81,6 +82,18 @@ internal static class PlannerTheme
         foreach (var (target, value) in Spacing) ImGui.PushStyleVar(target, value * scale);
         foreach (var (target, value) in Geometry) ImGui.PushStyleVar(target, value * scale);
         return new Scope(Colors.Length, Spacing.Length + Geometry.Length);
+    }
+
+    internal static Scope OperationsRows(bool compact)
+    {
+        if (!compact) return default;
+
+        // Keep text, hit targets and column widths identical in both densities.
+        var style = ImGui.GetStyle();
+        var scale = ImGuiHelpers.GlobalScale;
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(style.ItemSpacing.X, 3f * scale));
+        ImGui.PushStyleVar(ImGuiStyleVar.CellPadding, new Vector2(style.CellPadding.X, 2f * scale));
+        return new Scope(0, 2);
     }
 
     internal static Scope PrimaryButton()

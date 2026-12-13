@@ -287,6 +287,24 @@ public sealed partial class PlannerWindow
         EndSettingsCard();
     }
 
+    private void DrawCompactRowsToggle(bool previewingReset)
+    {
+        var settings = previewingReset ? this.draftSettings : this.configuration.Settings;
+        var compact = settings.CompactOperationsRows;
+        if (!ImGui.Checkbox("Compact rows##operations-compact", ref compact)) return;
+
+        settings.CompactOperationsRows = compact;
+        if (previewingReset)
+        {
+            this.draftDirty = true;
+            return;
+        }
+
+        // A live toggle should survive saving unrelated edits, without replacing a staged reset.
+        if (!this.resetDefaultsPreviewActive) this.draftSettings.CompactOperationsRows = compact;
+        this.saveConfiguration();
+    }
+
     private void DrawDisplaySettings()
     {
         var previewingReset = this.resetDefaultsPreviewActive;
@@ -296,6 +314,9 @@ public sealed partial class PlannerWindow
             previewingReset
                 ? "Review the staged display defaults. They will be saved with Save changes."
                 : "Saved automatically. Display preferences do not restart the forecast.");
+
+        using (PlannerUi.SettingRow("Operations", "Reduce vertical spacing in fleet rows, submarine details and the return timeline."))
+            DrawCompactRowsToggle(previewingReset);
 
         var showDiagnostics = previewingReset
             ? this.draftSettings.ShowRouteDiagnostics

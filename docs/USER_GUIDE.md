@@ -1,6 +1,6 @@
 # Submarine ETA Planner user guide
 
-Detailed behavior, forecasting assumptions, and data handling for version 1.2.11. For installation and first steps, see the [README](../README.md).
+Detailed behavior, forecasting assumptions, and data handling for version 1.2.12. For installation and first steps, see the [README](../README.md).
 
 ## Defaults and saved settings
 
@@ -20,7 +20,11 @@ The header identifies partial coverage when amounts are missing. No recorded amo
 
 Operations shows submarine, status, return time, route, and next action. Expand a submarine to inspect rank, build, expected EXP, target ETA, uncertainty, and missing-data explanations. At narrow widths, route and action move beneath the submarine row. Current voyages and proposed or pinned next routes are labeled separately; workshop actions must still be performed in game.
 
-Collapsed Operations rows show each submarine's return beside the rank group. The ranks and returns use the same submarine ID order, even when the expanded rows reorder by action. Times are local. A suffix such as **+1** means tomorrow. **Ready** means a voyage can be collected, **Idle** means the submarine is in port, and **Paused** marks a paused submarine in port. Paused submarines at sea still show their return. At narrow widths the row can summarize the group. Hover over the heading for every name, rank, role and known return.
+Choose **Time left** or **Local return** beside the fleet count in Operations. The planner remembers the choice. **Time left** is the default and shows total remaining hours and minutes, such as **30h 45m**. **Local return** shows a day and local clock time, such as **Tomorrow 06:45**. If every submarine in the FC returns on the same day, the row shows the day once. Expand the FC to see both readings with your selection first.
+
+Collapsed rows keep ranks and returns in submarine ID order, even when expanded rows reorder by action. Blue indicates a voyage underway. Brighter cyan marks returns within the selected window. **Ready** means a voyage can be collected, **Idle** means the submarine is in port, and **Paused** marks a paused submarine in port. Paused submarines at sea still show their return. Narrow windows wrap the times onto additional lines. Hover over the heading for every name, rank, role and known return.
+
+Turn on **Compact rows** next to the time controls or in **Settings → Display** to fit more fleets on screen. It reduces vertical spacing in Operations, including expanded submarine rows and the return timeline. Text size and both time readings stay the same. The option starts off and saves automatically.
 
 Select **Returning within** and then **Show return timeline** to see individual arrivals across the matching FCs in chronological order. Each submarine has its own entry, even when several return together. Choose **Show fleet rows** to see the rest of each FC again.
 

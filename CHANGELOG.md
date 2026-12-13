@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.12
+
+- Operations remembers your choice of **Time left** or **Local return**. The default **Time left** shows total remaining hours and minutes, including trips longer than a day. **Local return** replaces `+1` with day labels such as **Tomorrow**.
+- Blue marks voyages underway and bright cyan highlights submarines returning within the selected window. Turn on **Compact rows** in Operations to fit more fleets on screen.
+
 ## 1.2.11
 
 - **Tanks to buy** in Operations and FC Setup estimates additional ceruleum for 1, 3, 6 or 12 calendar months. Each estimate accounts for individual departure schedules, available stock and reserves.

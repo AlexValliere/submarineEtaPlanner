@@ -37,6 +37,7 @@ public sealed partial class PlannerWindow
     private static System.Numerics.Vector4 FuelStatusColor(FleetFuelPresentation fuel)
         => fuel.Forecast.Status switch
         {
+            FuelRunwayStatus.Healthy when fuel.HasFarming => PlannerUi.Green,
             FuelRunwayStatus.Critical => PlannerUi.Red,
             FuelRunwayStatus.Low => PlannerUi.Amber,
             FuelRunwayStatus.Unavailable => PlannerUi.Muted,
