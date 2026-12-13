@@ -12,6 +12,7 @@ public enum OperationalState
     Underway,
     ReadyToCollect,
     Syncing,
+    ReturnDue,
 }
 
 public enum RoutePurpose
@@ -67,6 +68,8 @@ public sealed record SubmarineOperationalProjection(
     internal float? CurrentVoyageFraction { get; init; }
 
     public bool IsTargetComplete => Rank >= EffectiveTargetRank;
+
+    public bool IsReturnDue => State is OperationalState.ReadyToCollect or OperationalState.ReturnDue;
 }
 
 public sealed record FcOperationalProjection(

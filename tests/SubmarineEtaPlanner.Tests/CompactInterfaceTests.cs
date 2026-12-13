@@ -1,5 +1,6 @@
 using System.Globalization;
 using SubmarineEtaPlanner.Planner;
+using SubmarineEtaPlanner.SubmarineTrackerCompat;
 using Xunit;
 
 namespace SubmarineEtaPlanner.Tests;
@@ -150,6 +151,61 @@ public sealed class CompactInterfaceTests
         Assert.Equal([1d, 2d, 3d, 3d, 4d], rows.Select(r => (r.ReturnAtUtc!.Value - Now).TotalHours));
         Assert.All(rows, row => Assert.True(OperationsAttentionSummary.MatchesSubmarine(
             row.Submarine, row.Fleet, OperationsAttentionFilter.ReturningSoon, Now, ReturnWindow)));
+    }
+
+    [Theory]
+    [InlineData(SubmarineAssignment.Leveling)]
+    [InlineData(SubmarineAssignment.Farming)]
+    [InlineData(SubmarineAssignment.Paused)]
+    public void UnknownRouteMovesFromTimelineToWorkshopCheckUntilTrackerSyncs(SubmarineAssignment assignment)
+    {
+        var tracked = Tracked(1, Now) with { CurrentRoute = [], CurrentVoyageKnown = false };
+        var fleet = new FcState([1], "Test", "World", new HashSet<uint>(), new HashSet<uint>(), [tracked]);
+        var settings = EtaSettings.CreateDefault() with { TargetRank = 100 };
+        var catalog = new CompatSubmarineCatalog();
+        var assignments = new Dictionary<long, SubmarineAssignment> { [1] = assignment };
+        var fuel = Fuel(FuelRunwayStatus.Healthy);
+        var fuelByFc = new Dictionary<string, FleetFuelPresentation> { [fleet.FcIdKey] = fuel };
+
+        var before = Now.AddTicks(-1);
+        var underway = FleetPresentationBuilder.Create(fleet, null, settings, catalog, before, assignments);
+        Assert.Equal(OperationalState.Syncing, Assert.Single(underway.Submarines).State);
+        Assert.Single(OperationsReturn.Timeline([underway], before, ReturnWindow));
+        Assert.Equal(new OperationsAttentionSummary(0, 1, 0, 0),
+            OperationsAttentionSummary.Create([underway], fuelByFc, before, ReturnWindow));
+
+        foreach (var now in new[] { Now, Now.AddTicks(1) })
+        {
+            var due = FleetPresentationBuilder.Create(fleet, null, settings, catalog, now, assignments);
+            var sub = Assert.Single(due.Submarines);
+            Assert.Equal(OperationalState.ReturnDue, sub.State);
+            Assert.True(sub.NeedsImmediateAction);
+            Assert.Equal(now, sub.NextActionAtUtc);
+            Assert.Null(due.EarliestFutureReturnAtUtc);
+            Assert.Equal(RecommendedAction.CheckWorkshop, sub.Action);
+            Assert.Empty(OperationsReturn.Timeline([due], now, ReturnWindow));
+            Assert.True(OperationsAttentionSummary.MatchesFleet(due, fuel, OperationsAttentionFilter.Collect, now, ReturnWindow));
+            var counts = OperationsAttentionSummary.Create([due], fuelByFc, now, ReturnWindow);
+            Assert.Equal((1, 1, 0), (counts.Collect, counts.CheckWorkshopCount, counts.ReturningSoon));
+            var summary = CurrentVoyageProgressFormatter.CreateForFc(fleet.Submarines, catalog, now);
+            Assert.Equal("1 due · check workshop", summary.HeaderLabel);
+            var slot = Assert.Single(OperationsReturn.ForHeader(due));
+            Assert.Equal("Check workshop", slot.TimeLeftLabel(now));
+            Assert.Equal("Check workshop", slot.LocalReturnLabel(now, TimeZoneInfo.Utc));
+            Assert.Equal("Check workshop", OperationsFcHeaderPresentation.Create(due, false, now).Attention);
+            Assert.Equal("Check workshop", CompactOperationalStatePresentation.Create(sub, now).Label);
+            var row = CompactSubmarinePresentation.Create(sub, tracked, Plan());
+            Assert.StartsWith("Return due", row.Status);
+            if (assignment == SubmarineAssignment.Paused) Assert.Contains("Paused", row.Status);
+            Assert.Equal("Check workshop", row.ActionLabel);
+            Assert.Empty(row.NextRoute);
+        }
+
+        var collected = fleet with { Submarines = [tracked with { ReturnAtUtc = DateTimeOffset.MinValue }] };
+        var idle = FleetPresentationBuilder.Create(collected, null, settings, catalog, Now, assignments);
+        Assert.Equal(OperationalState.Idle, Assert.Single(idle.Submarines).State);
+        Assert.Equal(assignment != SubmarineAssignment.Paused, idle.Submarines[0].NeedsImmediateAction);
+        Assert.Equal(0, OperationsAttentionSummary.Create([idle], fuelByFc, Now, ReturnWindow).Collect);
     }
 
     [Fact]

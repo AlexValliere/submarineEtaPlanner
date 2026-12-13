@@ -251,7 +251,7 @@ public sealed class EtaSimulator(
                 continue;
             }
 
-            if (state.Source.ReturnAtUtc <= now && currentRoute.Count == 0)
+            if (!state.Source.HasUnconfirmedVoyage && currentRoute.Count == 0)
                 state.CurrentVoyageApplied = true;
 
             queue.Enqueue(state.Source.SubmarineId, state.NextAvailableAt);
@@ -300,7 +300,7 @@ public sealed class EtaSimulator(
                     continue;
                 }
 
-                if (!mutable.CurrentVoyageApplied && !mutable.Source.CurrentVoyageKnown && mutable.Source.ReturnAtUtc > now)
+                if (!mutable.CurrentVoyageApplied && mutable.Source.HasUnconfirmedVoyage)
                 {
                     var warning = $"Current voyage route is unknown for {mutable.Source.Name}.";
                     warnings.Add(warning);
@@ -328,7 +328,7 @@ public sealed class EtaSimulator(
                 var mutable = states[submarineId];
                 if (mutable.VoyageCount >= settings.SimulationSafetyVoyageCapPerSubmarine)
                 {
-                    var warning = $"Simulation stopped for {mutable.Source.Name} after {settings.SimulationSafetyVoyageCapPerSubmarine} voyages.";
+                    var warning = $"Simulation stopped for {mutable.Source.Name} at the {settings.SimulationSafetyVoyageCapPerSubmarine}-voyage cap.";
                     warnings.Add(warning);
                     perSubWarnings[submarineId].Add(warning);
                     perSubIncompleteReasons.TryAdd(submarineId, warning);
@@ -437,7 +437,7 @@ public sealed class EtaSimulator(
             {
                 CurrentRoute = GetCurrentRoute(state.Source),
                 CurrentReturnAtUtc = GetCurrentReturnAtUtc(state.Source),
-                CurrentVoyageUnknown = IsCurrentVoyageUnknown(state.Source, now),
+                CurrentVoyageUnknown = state.Source.HasUnconfirmedVoyage,
                 IncludedInLevelingTarget = true,
             };
         }).ToArray();
@@ -605,12 +605,9 @@ public sealed class EtaSimulator(
     }
 
     private static DateTimeOffset? GetCurrentReturnAtUtc(SubmarineState sub)
-        => sub.CurrentVoyageKnown && GetKnownCurrentRoute(sub).Count > 0
+        => sub.HasUnconfirmedVoyage || sub.CurrentVoyageKnown && GetKnownCurrentRoute(sub).Count > 0
             ? sub.ReturnAtUtc
             : null;
-
-    private static bool IsCurrentVoyageUnknown(SubmarineState sub, DateTimeOffset now)
-        => sub.ReturnAtUtc > now && !sub.CurrentVoyageKnown;
 
     private static UnlockState CreateUnlockState(FcState fc) => new(
         new HashSet<uint>(fc.UnlockedPoints),
@@ -623,7 +620,7 @@ public sealed class EtaSimulator(
 
     private static DateTimeOffset GetStartingAvailableTime(SubmarineState sub, EtaSettings settings, DateTimeOffset now)
     {
-        return sub.ReturnAtUtc > now || sub.CurrentVoyageKnown && GetKnownCurrentRoute(sub).Count > 0
+        return GetCurrentReturnAtUtc(sub) is not null
             ? GetProjectedCollectionAt(sub, settings, now)
             : now;
     }
@@ -638,9 +635,9 @@ public sealed class EtaSimulator(
         => deadlineUtc is not null && DateTimeOffset.UtcNow >= deadlineUtc.Value;
 
     private static string CreateTimeLimitReason(FcState fc)
-        => $"Calculation time limit reached while simulating {fc.DisplayName}; results are partial.";
+        => $"Calculation time limit reached for {fc.DisplayName}.";
 
-    private EtaResult AggregateProbabilityTrials(
+    internal EtaResult AggregateProbabilityTrials(
         FcState fc,
         EtaSettings settings,
         DateTimeOffset now,
@@ -651,30 +648,43 @@ public sealed class EtaSimulator(
             throw new InvalidOperationException($"No probability samples were produced for {fc.DisplayName}.");
 
         var completed = trials.Where(result => result.IsComplete).OrderBy(result => result.FcCompletionAtUtc).ToArray();
-        var fcForecast = completed.Length == 0
+        var completedRange = completed.Length == 0
             ? null
             : CreatePercentiles(completed.Select(result => result.FcCompletionAtUtc), completed.Length);
+        var timedOut = stoppedByDeadline || trials.Any(trial => trial.TimedOut);
+        var coverage = DescribeCoverage(trials.Count, completedRange,
+            trials.Where(trial => !trial.IsComplete).Select(trial => trial.IncompleteReason));
+        var complete = !timedOut && completed.Length == trials.Count && completed.Length >= MinimumProbabilitySamples;
         // A stopped trial still has a useful route preview, but its stop time is not an ETA.
-        var representative = fcForecast is null
+        var representative = completedRange is null
             ? trials.OrderByDescending(trial => trial.PerSubResults.Count(sub => sub.IncludedInLevelingTarget && sub.IsComplete))
                 .ThenByDescending(trial => trial.VoyageCount)
                 .First()
-            : completed.OrderBy(result => Math.Abs((result.FcCompletionAtUtc - fcForecast.P50AtUtc).Ticks))
+            : completed.OrderBy(result => Math.Abs((result.FcCompletionAtUtc - completedRange.P50AtUtc).Ticks))
                 .ThenBy(result => result.VoyageCount)
                 .First();
-        var usable = completed.Length > 0 ? completed : trials;
 
         var perSubResults = representative.PerSubResults.Select(selected =>
         {
-            var sampled = usable
+            if (!selected.IncludedInLevelingTarget)
+                return selected;
+
+            // A fleetmate failing must neither discard this submarine's results nor bias its route probabilities.
+            var sampled = trials
                 .SelectMany(result => result.PerSubResults)
                 .Where(result => result.SubmarineId == selected.SubmarineId)
                 .ToArray();
-            // A submarine can reach its own target even if a fleetmate never does.
-            var finished = fcForecast is null ? sampled.Where(result => result.IsComplete).ToArray() : sampled;
-            var forecast = finished.Length == 0
+            var finished = sampled.Where(result => result.IsComplete).ToArray();
+            var range = finished.Length == 0
                 ? null
                 : CreatePercentiles(finished.Select(result => result.EtaAtUtc), finished.Length);
+            // Optimistic simulation can time out before visiting every submarine in the last trial.
+            var stops = sampled.Where(result => !result.IsComplete).Select(result => result.IncompleteReason);
+            if (sampled.Length < trials.Count)
+                stops = stops.Concat(Enumerable.Repeat(CreateTimeLimitReason(fc), trials.Count - sampled.Length));
+            var subCoverage = DescribeCoverage(trials.Count, range, stops);
+            var reliable = finished.Length == trials.Count && finished.Length >= MinimumProbabilitySamples;
+            var forecast = reliable ? range : null;
             var outcomes = sampled
                 .Where(result => result.NextRoute.Count > 0)
                 .GroupBy(result => string.Join(",", result.NextRoute))
@@ -697,44 +707,52 @@ public sealed class EtaSimulator(
                 Remaining = forecast is null ? selected.Remaining : forecast.P50AtUtc - now,
                 VoyagePreview = preview,
                 EtaForecast = forecast,
+                Coverage = subCoverage,
+                Status = reliable ? CalculationStatus.Complete : CalculationStatus.Partial,
+                IncompleteReason = reliable ? null : selected.IncompleteReason ?? subCoverage.Detail,
                 NextRouteOutcomes = outcomes,
             };
         }).ToArray();
 
-        var sampleWarning = completed.Length switch
-        {
-            0 => $"None of the {MinimumProbabilitySamples} minimum probability samples completed. Fleet ETA unavailable.",
-            < MinimumProbabilitySamples => $"Only {completed.Length} of {MinimumProbabilitySamples} minimum probability samples completed. ETA ranges are partial.",
-            _ => null,
-        };
+        var sampleWarning = completed.Length < MinimumProbabilitySamples
+            ? $"{coverage.Summary} Fleet ETA requires {MinimumProbabilitySamples} minimum probability samples."
+            : coverage.Completed < coverage.Attempted ? coverage.Detail : null;
         var warnings = representative.Warnings
             .Concat(sampleWarning is null ? [] : [sampleWarning])
             .Distinct()
             .ToArray();
-        var status = sampleWarning is null && representative.IsComplete
-            ? CalculationStatus.Complete
-            : CalculationStatus.Partial;
-        var timedOut = status != CalculationStatus.Complete &&
-                       (stoppedByDeadline || trials.Any(trial => trial.TimedOut));
-        var reason = status == CalculationStatus.Complete
+        var reason = complete
             ? null
             : timedOut
                 ? CreateTimeLimitReason(fc)
-                : representative.IncompleteReason ?? trials.FirstOrDefault(trial => !trial.IsComplete)?.IncompleteReason ?? sampleWarning;
+                : representative.IncompleteReason ?? coverage.Detail;
 
         return representative with
         {
             PerSubResults = perSubResults,
-            FcCompletionAtUtc = fcForecast?.P50AtUtc ?? representative.FcCompletionAtUtc,
+            FcCompletionAtUtc = completedRange?.P50AtUtc ?? representative.FcCompletionAtUtc,
             PlannedRoutes = representative.PlannedRoutes.Select(plan => MarkProjectedPlan(plan, fc.UnlockedPoints)).ToArray(),
             Warnings = warnings,
-            Status = status,
+            Status = complete ? CalculationStatus.Complete : CalculationStatus.Partial,
             IncompleteReason = reason,
-            CompletionForecast = fcForecast,
+            CompletionForecast = complete ? completedRange : null,
             ActiveUnlockAttempts = GetActiveUnlockAttempts(fc, settings, now),
-            ProbabilitySampleCount = completed.Length,
+            Coverage = coverage,
             TimedOut = timedOut,
         };
+    }
+
+    private static SimulationCoverage DescribeCoverage(
+        int attempted, EtaPercentiles? range, IEnumerable<string?> stopReasons)
+    {
+        var completed = range?.SampleCount ?? 0;
+        var stops = stopReasons
+            .GroupBy(reason => reason ?? "The target was not reached.")
+            .Select(group => new SimulationStop(group.Key, group.Count()))
+            .OrderByDescending(stop => stop.Count)
+            .ToArray();
+        return new SimulationCoverage(attempted, completed, stops,
+            completed >= MinimumProbabilitySamples && completed < attempted ? range : null);
     }
 
     private static VoyagePlan MarkProjectedPlan(VoyagePlan plan, IReadOnlySet<uint> initiallyUnlocked)
@@ -917,7 +935,8 @@ public sealed class EtaSimulator(
             [],
             [],
             []);
-        var exactForecast = new EtaPercentiles(now, now, now, MinimumProbabilitySamples);
+        // No leveling targets means no probability trials were needed.
+        var exactForecast = new EtaPercentiles(now, now, now, 0);
         return result with
         {
             CompletionForecast = exactForecast,
@@ -925,7 +944,6 @@ public sealed class EtaSimulator(
                 .Select(submarine => submarine with { EtaForecast = exactForecast })
                 .ToArray(),
             ActiveUnlockAttempts = GetActiveUnlockAttempts(fc, settings, now),
-            ProbabilitySampleCount = MinimumProbabilitySamples,
         };
     }
 
@@ -958,7 +976,7 @@ public sealed class EtaSimulator(
             IncludedInLevelingTarget = false,
             CurrentRoute = GetCurrentRoute(submarine),
             CurrentReturnAtUtc = GetCurrentReturnAtUtc(submarine),
-            CurrentVoyageUnknown = IsCurrentVoyageUnknown(submarine, now),
+            CurrentVoyageUnknown = submarine.HasUnconfirmedVoyage,
         };
 
     private sealed class MutableSubState(

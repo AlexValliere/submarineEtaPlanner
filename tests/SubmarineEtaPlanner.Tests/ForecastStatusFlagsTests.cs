@@ -1,3 +1,4 @@
+using MessagePack;
 using SubmarineEtaPlanner.Planner;
 using SubmarineEtaPlanner.SubmarineTrackerCompat;
 using SubmarineEtaPlanner.TrackerData;
@@ -91,6 +92,150 @@ public sealed class ForecastStatusFlagsTests
     }
 
     [Fact]
+    public void MixedTrialsShowConditionalCoverageWithoutOrdinaryReadinessOrRange()
+    {
+        var (fc, settings, now) = CreateCoverageCase(cap: 1);
+        var service = new EtaPlannerService(new StubStateReader([fc]), CreateSimulator());
+
+        var snapshot = service.Calculate(settings, now);
+        var result = Assert.Single(snapshot.Results);
+        var progress = Assert.Single(snapshot.FcProgress);
+        var projection = FleetPresentationBuilder.Create(fc, result, settings, new CompatSubmarineCatalog(), now);
+
+        Assert.False(snapshot.IsComplete);
+        Assert.False(result.IsComplete);
+        Assert.False(result.TimedOut);
+        Assert.Equal(FcCalculationStatus.Partial, progress.Status);
+        Assert.Equal(192, result.Coverage?.Attempted);
+        Assert.Equal(64, result.ProbabilitySampleCount);
+        var stop = Assert.Single(result.Coverage!.Stops);
+        Assert.Equal(128, stop.Count);
+        Assert.Contains("Forecast Fixture", stop.Reason);
+        Assert.Contains("64 of 192", snapshot.IncompleteReason);
+        var notice = ForecastNotice.Create(progress, result, readFailed: false);
+        Assert.Contains("64 of 192", notice?.Detail);
+        Assert.Contains("Conditional", notice?.Detail);
+        Assert.Contains("completed simulations only", notice?.Detail);
+        Assert.NotNull(result.Coverage.ConditionalRange);
+        Assert.Null(result.CompletionForecast);
+        Assert.Null(projection.CompletionP50AtUtc);
+        Assert.DoesNotContain("Likely", OperationsCompletionPresentation.Create(projection).Label);
+        var sub = Assert.Single(result.PerSubResults);
+        Assert.Equal(192, sub.Coverage?.Attempted);
+        Assert.Equal(64, sub.Coverage?.Completed);
+        Assert.False(sub.IsComplete);
+        Assert.Null(sub.EtaForecast);
+        Assert.Null(Assert.Single(projection.Submarines).TargetEtaAtUtc);
+        Assert.NotEmpty(sub.VoyagePreview);
+        Assert.True(sub.NextRouteOutcomes.Count >= 2);
+    }
+
+    [Fact]
+    public void ConvergenceCountsOnlyAttemptedTrialsAndKeepsOrdinaryForecast()
+    {
+        var (fc, settings, now) = CreateCoverageCase(cap: 2);
+        var snapshot = new EtaPlannerService(new StubStateReader([fc]), CreateSimulator()).Calculate(settings, now);
+        var result = Assert.Single(snapshot.Results);
+        var projection = FleetPresentationBuilder.Create(fc, result, settings, new CompatSubmarineCatalog(), now);
+
+        Assert.True(snapshot.IsComplete);
+        Assert.True(result.IsComplete);
+        Assert.Equal(64, result.Coverage?.Attempted);
+        Assert.Equal(64, result.ProbabilitySampleCount);
+        Assert.Empty(result.Coverage!.Stops);
+        Assert.Null(result.Coverage.ConditionalRange);
+        Assert.NotNull(result.CompletionForecast);
+        Assert.NotNull(Assert.Single(result.PerSubResults).EtaForecast);
+        Assert.Contains("64 of 64", OperationsCompletionPresentation.Create(projection).Tooltip);
+        Assert.Null(snapshot.IncompleteReason);
+    }
+
+    [Fact]
+    public void NoSuccessesReportTheActualAttemptCountAndGroupTheStopReason()
+    {
+        var (fc, settings, now) = CreateCoverageCase(cap: 1);
+        settings.TargetRank = 50;
+        var snapshot = new EtaPlannerService(new StubStateReader([fc]), CreateSimulator()).Calculate(settings, now);
+        var result = Assert.Single(snapshot.Results);
+
+        Assert.False(result.IsComplete);
+        Assert.False(result.TimedOut);
+        Assert.Equal(256, result.Coverage?.Attempted);
+        Assert.Equal(0, result.ProbabilitySampleCount);
+        Assert.Equal(256, Assert.Single(result.Coverage!.Stops).Count);
+        Assert.Contains("0 of 256", snapshot.IncompleteReason);
+        Assert.Null(result.Coverage.ConditionalRange);
+        Assert.Null(result.CompletionForecast);
+    }
+
+    private static (FcState Fc, EtaSettings Settings, DateTimeOffset Now) CreateCoverageCase(int cap)
+    {
+        var now = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var id = MessagePackSerializer.Serialize(9_876_543_210UL);
+        var sub = new SubmarineState(id, 42, "Forecast Fixture", 10, 1_600, 5_800,
+            new SubmarineBuildParts(1, 2, 3, 4), now.AddHours(1), [5], true, []);
+        var fc = new FcState(id, "TEST", "Cerberus", new HashSet<uint> { 5 }, new HashSet<uint> { 5 }, [sub]);
+        var settings = EtaSettings.CreateDefault() with { TargetRank = 11, SimulationSafetyVoyageCapPerSubmarine = cap };
+        return (fc, settings, now);
+    }
+
+    [Fact]
+    public void TimeoutAfterMinimumSuccessesCannotSilentlyReplaceAReliableEstimate()
+    {
+        var (fc, settings, now) = CreateCoverageCase(cap: 2);
+        var simulator = CreateSimulator();
+        var reader = new StubStateReader([fc]);
+        var previous = new EtaPlannerService(reader, simulator).Calculate(settings, now);
+        var complete = Assert.Single(previous.Results);
+        var retryAt = now.AddMinutes(1);
+        var interrupted = simulator.Simulate(fc, settings, retryAt, DateTimeOffset.MinValue);
+        // Force a deterministic mid-trial timeout after the success threshold, without sleeping.
+        var result = simulator.AggregateProbabilityTrials(fc, settings, retryAt,
+            [.. Enumerable.Repeat(complete, 64), interrupted], stoppedByDeadline: true);
+        var retry = new EtaPlannerService(reader, new RecordedSimulator(result)).Calculate(settings, retryAt);
+
+        Assert.False(result.IsComplete);
+        Assert.True(result.TimedOut);
+        Assert.Equal(65, result.Coverage?.Attempted);
+        Assert.Equal(64, result.ProbabilitySampleCount);
+        Assert.Equal(1, Assert.Single(result.Coverage!.Stops).Count);
+        Assert.Null(result.CompletionForecast);
+        Assert.Null(Assert.Single(result.PerSubResults).EtaForecast);
+        var retained = ForecastSnapshotPolicy.Merge(retry, previous, TimeoutResultBehavior.KeepLastComplete);
+        Assert.Same(complete, Assert.Single(retained.Results));
+        var notice = ForecastNotice.Create(Assert.Single(retained.FcProgress), complete, readFailed: false);
+        Assert.Equal("Timed out", notice?.Label);
+        Assert.Contains("64 of 65", notice?.Detail);
+        Assert.Contains("last complete forecast", notice?.Detail);
+        var partial = ForecastSnapshotPolicy.Merge(retry, previous, TimeoutResultBehavior.ShowPartial);
+        Assert.Same(result, Assert.Single(partial.Results));
+        Assert.Null(FleetPresentationBuilder.Create(fc, result, settings, new CompatSubmarineCatalog(), retryAt)
+            .CompletionP50AtUtc);
+    }
+
+    [Fact]
+    public void DeadlineBetweenTrialsStopsSamplingWithoutCountingAnExtraAttempt()
+    {
+        var (fc, settings, now) = CreateCoverageCase(cap: 2);
+        var simulator = CreateSimulator();
+        var complete = simulator.Simulate(fc, settings, now);
+        var result = simulator.AggregateProbabilityTrials(fc, settings, now,
+            Enumerable.Repeat(complete, 63).ToArray(), stoppedByDeadline: true);
+
+        Assert.True(result.TimedOut);
+        Assert.False(result.IsComplete);
+        Assert.Equal(63, result.Coverage?.Attempted);
+        Assert.Equal(63, result.ProbabilitySampleCount);
+        Assert.Empty(result.Coverage!.Stops);
+        Assert.Null(result.Coverage.ConditionalRange);
+        Assert.Null(result.CompletionForecast);
+        var sub = Assert.Single(result.PerSubResults);
+        Assert.False(sub.IsComplete);
+        Assert.Null(sub.EtaForecast);
+        Assert.NotEmpty(sub.VoyagePreview);
+    }
+
+    [Fact]
     public void SimulatorFlagsResultCutShortByDeadline()
     {
         var simulator = CreateSimulator();
@@ -102,6 +247,9 @@ public sealed class ForecastStatusFlagsTests
 
         Assert.False(expired.IsComplete);
         Assert.True(expired.TimedOut);
+        Assert.Equal(1, expired.Coverage?.Attempted);
+        Assert.Equal(0, expired.ProbabilitySampleCount);
+        Assert.Contains("time limit", Assert.Single(expired.Coverage!.Stops).Reason);
         Assert.True(unlimited.IsComplete);
         Assert.False(unlimited.TimedOut);
     }
@@ -117,7 +265,7 @@ public sealed class ForecastStatusFlagsTests
 
         var submarine = Assert.Single(result.PerSubResults);
         Assert.False(submarine.IsComplete);
-        Assert.Equal("Simulation stopped for Sub 1 after 1 voyages.", submarine.IncompleteReason);
+        Assert.Equal("Simulation stopped for Sub 1 at the 1-voyage cap.", submarine.IncompleteReason);
         Assert.False(result.TimedOut);
     }
 
@@ -174,6 +322,12 @@ public sealed class ForecastStatusFlagsTests
         public IReadOnlyList<string> GetPlannerDataWarnings() => warnings;
 
         public bool IsPlannerDataComplete => complete;
+    }
+
+    private sealed class RecordedSimulator(EtaResult result) : IEtaSimulator
+    {
+        public EtaResult Simulate(FcState fc, EtaSettings settings, DateTimeOffset now,
+            DateTimeOffset? deadlineUtc, CancellationToken cancellationToken) => result;
     }
 
     private sealed class FixedResultSimulator(bool timedOut, string warning) : IEtaSimulator

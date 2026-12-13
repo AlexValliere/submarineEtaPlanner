@@ -228,6 +228,7 @@ public sealed class SubmarineTrackerStateReaderIntegrationTests
             Assert.Equal(SubmarineSalvageSummary.Empty, submarine.Salvage);
             Assert.Equal(IncomeHistoryReadStatus.Unavailable, fc.IncomeHistory.Status);
             Assert.Contains("no loot history table", fc.IncomeHistory.Reason);
+            AssertHistoryUnavailable(fc);
             Assert.Empty(warnings);
         }
         finally
@@ -260,6 +261,7 @@ public sealed class SubmarineTrackerStateReaderIntegrationTests
             var warning = Assert.Single(warnings);
             Assert.Equal(IncomeHistoryReadStatus.Unavailable, fc.IncomeHistory.Status);
             Assert.Contains("Could not read", fc.IncomeHistory.Reason);
+            AssertHistoryUnavailable(fc);
             Assert.Contains("Could not read SubmarineTracker loot history", warning);
             Assert.Contains("Voyage history and recorded salvage value are unavailable", warning);
         }
@@ -267,6 +269,17 @@ public sealed class SubmarineTrackerStateReaderIntegrationTests
         {
             directory.Delete(recursive: true);
         }
+    }
+
+    private static void AssertHistoryUnavailable(FcState fc)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var metric = IncomeMetricsCalculator.Calculate(fc, now, null);
+        var summary = IncomeMetricsCalculator.Summarize([metric], now, null);
+        Assert.True(summary.HistoryUnavailable);
+        Assert.Equal("—", IncomeHistoryPresentation.SummaryGross(summary));
+        Assert.Equal(fc.IncomeHistory.Reason, IncomeHistoryPresentation.FleetNotice(metric));
+        Assert.Equal("Unavailable", IncomeHistoryValues.ForFleet(metric).SalvageReturns);
     }
 
     [Fact]
@@ -312,6 +325,8 @@ public sealed class SubmarineTrackerStateReaderIntegrationTests
             var fc = Assert.Single(new SubmarineTrackerStateReader().Read(settings, warnings));
             Assert.Equal(IncomeHistoryReadStatus.Available, fc.IncomeHistory.Status);
             Assert.Empty(Assert.Single(fc.Submarines).VoyageHistory);
+            var metric = IncomeMetricsCalculator.Calculate(fc, DateTimeOffset.UtcNow, null);
+            Assert.Equal("No returns", IncomeHistoryValues.ForFleet(metric).SalvageReturns);
             Assert.Empty(warnings);
         }
         finally { directory.Delete(recursive: true); }
@@ -342,7 +357,45 @@ public sealed class SubmarineTrackerStateReaderIntegrationTests
             Assert.Empty(fc.ExploredPoints);
             Assert.Empty(Assert.Single(fc.Submarines).CurrentRoute);
             Assert.Empty(Assert.Single(fc.Submarines).VoyageHistory);
+            Assert.Equal(IncomeHistoryReadStatus.Unknown, fc.IncomeHistory.Status);
+            AssertHistoryUnavailable(fc);
             Assert.Empty(warnings);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void EmptyRouteStatusUsesTheRenderClockAndSurvivesRereadingUntilTheTrackerChanges()
+    {
+        var directory = Directory.CreateTempSubdirectory("seta-tracker-return-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, "tracker.db");
+            CreateDatabase(path);
+            // A historical return must still be upcoming when the supplied clock is earlier.
+            Execute(path, "UPDATE submarine SET Return = 1700000000, Route = X''");
+            var at = DateTimeOffset.FromUnixTimeSeconds(1700000000);
+            var settings = EtaSettings.CreateDefault() with { SubmarineTrackerDatabasePathOverride = path };
+            var catalog = new CompatSubmarineCatalog();
+            var reader = new SubmarineTrackerStateReader();
+            FcState Read() => Assert.Single(reader.Read(settings, new List<string>()));
+            OperationalState Status(FcState fc, DateTimeOffset now)
+                => Assert.Single(FleetPresentationBuilder.Create(fc, null, settings, catalog, now).Submarines).State;
+
+            var first = Read();
+            Assert.False(Assert.Single(first.Submarines).CurrentVoyageKnown);
+            Assert.Equal(OperationalState.Syncing, Status(first, at.AddTicks(-1)));
+            Assert.Equal(OperationalState.ReturnDue, Status(first, at));
+            var reread = Read();
+            Assert.Equal(first.DataFingerprint, reread.DataFingerprint);
+            Assert.Equal(OperationalState.ReturnDue, Status(reread, at.AddSeconds(1)));
+            Execute(path, "UPDATE submarine SET Route = X'9101'"); // MessagePack [1]
+            Assert.Equal(OperationalState.ReadyToCollect, Status(Read(), at.AddSeconds(2)));
+            Execute(path, "UPDATE submarine SET Return = 0");
+            Assert.Equal(OperationalState.Idle, Status(Read(), at.AddSeconds(3)));
         }
         finally
         {

@@ -148,7 +148,9 @@ public sealed class EtaPlannerService(
                         fc.DisplayName,
                         FcCalculationStatus.AwaitingTrackerUpdate,
                         CompletedAtUtc: now,
-                        Message: "Collect returned submarines in-game. If already collected, wait for SubmarineTracker to record the result.");
+                        Message: fc.Submarines.Any(sub => sub.HasUnconfirmedVoyage && sub.ReturnAtUtc <= now)
+                            ? CurrentVoyageProgressFormatter.CheckWorkshopReason
+                            : "Collect returned submarines in-game. If already collected, wait for SubmarineTracker to record the result.");
                 }
                 else
                 {
@@ -191,6 +193,7 @@ public sealed class EtaPlannerService(
                 ? null
                 : progressArray.FirstOrDefault(item => item.Status == FcCalculationStatus.AwaitingTrackerUpdate)?.Message ??
                   progressArray.FirstOrDefault(item => item.Status is FcCalculationStatus.TimedOut or FcCalculationStatus.Failed)?.Message ??
+                  progressArray.FirstOrDefault(item => item.Status == FcCalculationStatus.Partial)?.Message ??
                   resultArray.FirstOrDefault(result => !result.IsComplete)?.IncompleteReason ??
                   incompleteDataReason ??
                   "Calculation stopped before every visible FC completed.";
@@ -269,12 +272,14 @@ public sealed class EtaPlannerService(
                 var calculationStatus = timedOut
                     ? FcCalculationStatus.TimedOut
                     : result.IsComplete ? FcCalculationStatus.Complete : FcCalculationStatus.Partial;
+                var coverage = result.Coverage?.Detail;
                 var message = calculationStatus switch
                 {
                     FcCalculationStatus.TimedOut =>
-                        $"Timed out after {fcSettings.CalculationTimeLimitSeconds} seconds; continuing with the next FC.",
-                    FcCalculationStatus.Partial => result.IncompleteReason ?? "Forecast is partial.",
-                    _ => $"Completed with {result.ProbabilitySampleCount} probability samples.",
+                        $"Timed out after {fcSettings.CalculationTimeLimitSeconds} seconds." +
+                        (coverage is null ? "" : $" {coverage}"),
+                    FcCalculationStatus.Partial => coverage ?? result.IncompleteReason ?? "Forecast is partial.",
+                    _ => coverage ?? "No leveling simulations needed.",
                 };
                 progress[fc.FcIdKey] = progress[fc.FcIdKey] with
                 {
@@ -363,7 +368,7 @@ public sealed class EtaPlannerService(
 
         awaitingTracker = wasAwaitingTracker || fc.Submarines.Any(submarine =>
             submarine.Rank < targetRank &&
-            submarine.CurrentRoute.Count > 0 &&
+            (submarine.CurrentRoute.Count > 0 || submarine.HasUnconfirmedVoyage) &&
             submarine.ReturnAtUtc > previousSnapshot.GeneratedAtUtc &&
             submarine.ReturnAtUtc <= now);
         if (awaitingTracker)

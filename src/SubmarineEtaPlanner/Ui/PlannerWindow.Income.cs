@@ -50,8 +50,8 @@ public sealed partial class PlannerWindow
             DrawIncomeProjection(currentSnapshot);
             return;
         }
-        PlannerUi.WrappedText("Recorded gross NPC salvage value · summary coverage begins with tracked salvaged accessories.", PlannerUi.Muted);
-        PlannerUi.Tooltip("Recorded average divides historical gross gil by elapsed days since the first tracked salvage return in the selected period, with a minimum averaging period of 24 hours. Costs are not deducted; these are past observations, not guaranteed income.");
+        PlannerUi.WrappedText("Gross NPC value · Gil per salvage return counts only voyages that brought back tracked accessories.", PlannerUi.Muted);
+        PlannerUi.Tooltip("The daily average uses elapsed days since the first tracked salvage return in the selected period, with a minimum of 24 hours. Costs are excluded. Recorded salvage is not guaranteed income.");
         ImGui.BeginDisabled(this.incomeFcScope is not null);
         DrawIncomeViewButton("All fleets", IncomeView.AllFleets);
         PlannerUi.SameLineIfFits("Leveling");
@@ -150,23 +150,27 @@ public sealed partial class PlannerWindow
 
         ImGui.Spacing();
         DrawFcShortcuts(projection.State.FcIdKey);
-        PlannerUi.WrappedText($"Recorded coverage: {FormatIncomeDate(metric.FirstReturnAtUtc)} – {FormatIncomeDate(metric.LastReturnAtUtc)} · Gross NPC value; costs are not deducted.", PlannerUi.Muted);
+        if (IncomeHistoryPresentation.FleetNotice(metric) is { } notice)
+            PlannerUi.WrappedText(notice, metric.History.Status == IncomeHistoryReadStatus.Available ? PlannerUi.Muted : PlannerUi.Amber);
+        if (metric.VoyageCount > 0)
+            PlannerUi.WrappedText($"Salvage coverage · {FormatIncomeDate(metric.FirstReturnAtUtc)} – {FormatIncomeDate(metric.LastReturnAtUtc)} · Gross NPC value before costs.", PlannerUi.Muted);
         DrawIncomeSubmarineTable(metric);
     }
 
     private void DrawIncomeSubmarineTable(IncomeFcMetrics metric)
     {
+        var rows = metric.Submarines.Select(sub => (Sub: sub, Values: IncomeHistoryValues.ForSubmarine(sub, metric.History))).ToArray();
         var layout = CalculateResponsiveTableLayout(
             ImGui.GetContentRegionAvail().X,
             new ResponsiveTableColumn("Submarine", metric.Submarines.Select(submarine => submarine.Name), 120, 220, Flexible: true),
             new ResponsiveTableColumn("Rank", metric.Submarines.Select(submarine => $"R{submarine.Rank}"), 44, 64),
             new ResponsiveTableColumn("Build", metric.Submarines.Select(submarine => submarine.CurrentBuild.Code), 60, 100),
-            new ResponsiveTableColumn("Gross gil", metric.Submarines.Select(submarine => $"{submarine.GrossGil:N0}"), 88, 160),
-            new ResponsiveTableColumn("Avg / day", metric.Submarines.Select(submarine => $"{submarine.RecordedAverageGilPerDay:N0}"), 88, 145),
-            new ResponsiveTableColumn("Voyages", metric.Submarines.Select(submarine => submarine.VoyageCount.ToString("N0")), 58, 90),
-            new ResponsiveTableColumn("Gil/voyage", metric.Submarines.Select(submarine => $"{submarine.GilPerVoyage:N0}"), 88, 145),
-            new ResponsiveTableColumn("First return", metric.Submarines.Select(submarine => FormatIncomeDate(submarine.FirstReturnAtUtc)), 122, 170),
-            new ResponsiveTableColumn("Last return", metric.Submarines.Select(submarine => FormatIncomeDate(submarine.LastReturnAtUtc)), 122, 170));
+            new ResponsiveTableColumn("Gross gil", rows.Select(row => row.Values.GrossGil), 88, 160),
+            new ResponsiveTableColumn("Avg / day", rows.Select(row => row.Values.RecordedAverageGilPerDay), 88, 145),
+            new ResponsiveTableColumn("Salvage returns", rows.Select(row => row.Values.SalvageReturns), 105, 150),
+            new ResponsiveTableColumn("Gil / salvage return", rows.Select(row => row.Values.GilPerVoyage), 130, 180),
+            new ResponsiveTableColumn("First salvage", metric.Submarines.Select(submarine => FormatIncomeDate(submarine.FirstReturnAtUtc)), 122, 170),
+            new ResponsiveTableColumn("Last salvage", metric.Submarines.Select(submarine => FormatIncomeDate(submarine.LastReturnAtUtc)), 122, 170));
         // Reapply measured widths as the window changes; persisted manual widths can
         // otherwise override the allocation and squeeze the submarine names.
         var flags = ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.NoSavedSettings | ImGuiTableFlags.SizingFixedFit;
@@ -184,17 +188,17 @@ public sealed partial class PlannerWindow
         SetupResponsiveTableColumns(layout);
         ImGui.TableSetupScrollFreeze(1, 1);
         ImGui.TableHeadersRow();
-        foreach (var submarine in metric.Submarines)
+        foreach (var (submarine, values) in rows)
         {
             ImGui.TableNextRow();
             DrawTableText(submarine.Name);
             DrawTableText($"R{submarine.Rank}");
             ImGui.TableNextColumn();
             DrawCurrentBuild(submarine.CurrentBuild);
-            DrawTableText($"{submarine.GrossGil:N0}", rightAligned: true);
-            DrawTableText($"{submarine.RecordedAverageGilPerDay:N0}", rightAligned: true);
-            DrawTableText(submarine.VoyageCount.ToString("N0"), rightAligned: true);
-            DrawTableText($"{submarine.GilPerVoyage:N0}", rightAligned: true);
+            DrawTableText(values.GrossGil, rightAligned: true);
+            DrawTableText(values.RecordedAverageGilPerDay, rightAligned: true);
+            DrawTableText(values.SalvageReturns, rightAligned: true);
+            DrawTableText(values.GilPerVoyage, rightAligned: true);
             DrawTableText(FormatIncomeDate(submarine.FirstReturnAtUtc));
             DrawTableText(FormatIncomeDate(submarine.LastReturnAtUtc));
         }
@@ -203,13 +207,38 @@ public sealed partial class PlannerWindow
 
     private void DrawIncomeSummary(IReadOnlyList<IncomeFcMetrics> metrics, DateTimeOffset now, TimeSpan? period)
     {
+        if (metrics.Count == 0) return;
         var summary = IncomeMetricsCalculator.Summarize(metrics, now, period);
+        var incomplete = summary.HistoryUnavailable || summary.HistoryPartial;
+        if (IncomeHistoryPresentation.Coverage(summary) is { } coverage)
+            PlannerUi.WrappedText(coverage, incomplete ? PlannerUi.Amber : PlannerUi.Muted);
+        if (incomplete)
+        {
+            var affected = metrics.First(fc => fc.History.Status != IncomeHistoryReadStatus.Available);
+            var reason = IncomeHistoryPresentation.FleetNotice(affected);
+            if (reason is not null) PlannerUi.WrappedText($"{affected.FcDisplayName} · {reason}", PlannerUi.Muted);
+            var affectedCount = summary.FcCount - summary.AvailableFcCount;
+            if (affectedCount > 1 && ImGui.IsItemHovered())
+            {
+                PlannerUi.BeginTooltip();
+                foreach (var fc in metrics.Where(fc => fc.History.Status != IncomeHistoryReadStatus.Available).Take(6))
+                    PlannerUi.WrappedText($"{fc.FcDisplayName} · {IncomeHistoryPresentation.FleetNotice(fc)}");
+                if (affectedCount > 6) PlannerUi.WrappedText($"And {affectedCount - 6} more. Expand an FC for details.", PlannerUi.Muted);
+                PlannerUi.EndTooltip();
+            }
+            if (affected.History.Status == IncomeHistoryReadStatus.Unavailable)
+                PlannerUi.WrappedText("Check the SubmarineTracker database in Settings → Data Source, then refresh.", PlannerUi.Muted);
+        }
         if (!ImGui.BeginTable("income-summary", ImGui.GetContentRegionAvail().X < 680f * ImGuiHelpers.GlobalScale ? 2 : 4, ImGuiTableFlags.SizingStretchSame))
             return;
-        ImGui.TableNextColumn(); PlannerUi.MetricCard(this.typography, "income-gross", FontAwesomeIcon.Coins, ResultsViewState.FormatCompactGil(summary.GrossGil), "Gross gil", PlannerUi.Green);
+        ImGui.TableNextColumn(); PlannerUi.MetricCard(this.typography, "income-gross", FontAwesomeIcon.Coins,
+            IncomeHistoryPresentation.SummaryGross(summary), summary.HistoryPartial ? "Known gross gil" : "Gross gil",
+            incomplete ? PlannerUi.Amber : summary.RecordedReturnCount == 0 ? PlannerUi.Muted : PlannerUi.Green);
         ImGui.TableNextColumn(); PlannerUi.MetricCard(this.typography, "income-recorded-average", FontAwesomeIcon.CalendarDay, summary.CoveredDays == 0 ? "—" : ResultsViewState.FormatCompactGil((long)summary.RecordedAverageGilPerDay), "Recorded avg / day", PlannerUi.Teal);
-        ImGui.TableNextColumn(); PlannerUi.MetricCard(this.typography, "income-voyage", FontAwesomeIcon.Ship, summary.VoyageCount == 0 ? "—" : ResultsViewState.FormatCompactGil((long)summary.GilPerVoyage), "Gil / voyage", PlannerUi.Cyan);
-        ImGui.TableNextColumn(); PlannerUi.MetricCard(this.typography, "income-fcs", FontAwesomeIcon.Building, summary.FcCount.ToString(), $"FCs shown · averaging period: {summary.CoveredDays:0.#} days", PlannerUi.Muted);
+        ImGui.TableNextColumn(); PlannerUi.MetricCard(this.typography, "income-voyage", FontAwesomeIcon.Ship, summary.VoyageCount == 0 ? "—" : ResultsViewState.FormatCompactGil((long)summary.GilPerVoyage), "Gil / salvage return", PlannerUi.Cyan);
+        ImGui.TableNextColumn(); PlannerUi.MetricCard(this.typography, "income-fcs", FontAwesomeIcon.Building,
+            $"{summary.AvailableFcCount} / {summary.FcCount}",
+            summary.CoveredDays == 0 ? "FCs with readable history" : $"FCs included · {summary.CoveredDays:0.#} days averaged", PlannerUi.Muted);
         ImGui.EndTable();
     }
 
@@ -246,7 +275,7 @@ public sealed partial class PlannerWindow
 
     private void DrawIncomeSortCombo()
     {
-        string[] labels = ["Gross gil", "Recorded avg / day", "Gil / voyage", "FC name"];
+        string[] labels = ["Gross gil", "Recorded avg / day", "Gil / salvage return", "FC name"];
         var value = this.configuration.IncomeSort;
         if (DrawEnumCombo("##income-sort", labels, ref value, 190f))
         {

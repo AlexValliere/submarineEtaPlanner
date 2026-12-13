@@ -9,8 +9,15 @@
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
   </PropertyGroup>
 
+  <PropertyGroup Condition="'$(Configuration)' == 'Development'">
+    <AssemblyName>SubmarineEtaPlannerDev</AssemblyName>
+    <RootNamespace>SubmarineEtaPlanner</RootNamespace>
+    <DefineConstants>$(DefineConstants);PLANNER_DEV</DefineConstants>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+
   <ItemGroup>
-    <Content Include="SubmarineEtaPlanner.json">
+    <Content Include="SubmarineEtaPlanner.json" Condition="'$(Configuration)' != 'Development'">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Include="CalculatedData.msgpack">

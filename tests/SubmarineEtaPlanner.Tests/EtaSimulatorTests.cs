@@ -498,8 +498,11 @@ public sealed class EtaSimulatorTests
         Assert.All(result.PerSubResults, r => Assert.True(r.VoyageCount > 0));
     }
 
-    [Fact]
-    public void UnknownCurrentVoyageCanBlockSimulation()
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void UnknownCurrentVoyageCanBlockSimulationEvenWhenDue(int secondsFromReturn)
     {
         var simulator = CreateSimulator();
         var settings = EtaSettings.CreateDefault();
@@ -512,9 +515,14 @@ public sealed class EtaSimulatorTests
         };
         var fc = CreateFc(sub);
 
-        var result = simulator.Simulate(fc, settings, DateTimeOffset.UnixEpoch);
-
-        Assert.Contains(result.PerSubResults.Single().Warnings, w => w.Contains("unknown", StringComparison.OrdinalIgnoreCase));
+        var now = sub.ReturnAtUtc.AddSeconds(secondsFromReturn);
+        var result = simulator.Simulate(fc, settings, now);
+        var forecast = Assert.Single(result.PerSubResults);
+        Assert.True(forecast.CurrentVoyageUnknown);
+        Assert.Equal(sub.ReturnAtUtc, forecast.CurrentReturnAtUtc);
+        Assert.Equal(secondsFromReturn < 0 ? VoyageProgressState.Syncing : VoyageProgressState.ReturnDue,
+            VoyageProgressFormatter.Create(forecast, settings.TargetRank, now).State);
+        Assert.Contains(forecast.Warnings, w => w.Contains("unknown", StringComparison.OrdinalIgnoreCase));
         Assert.Equal("Current voyage route is unknown for Sub.", result.IncompleteReason);
         Assert.Null(result.CompletionForecast);
         Assert.Null(result.PerSubResults.Single().EtaForecast);
@@ -1167,7 +1175,8 @@ public sealed class EtaSimulatorTests
         Assert.NotNull(result.CompletionForecast);
         Assert.True(result.CompletionForecast.P10AtUtc <= result.CompletionForecast.P50AtUtc);
         Assert.True(result.CompletionForecast.P50AtUtc <= result.CompletionForecast.P90AtUtc);
-        Assert.InRange(result.ProbabilitySampleCount, 64, 256);
+        Assert.Null(result.Coverage);
+        Assert.Equal(0, result.ProbabilitySampleCount);
         Assert.Equal(2, attempt.SubmarineIds.Count);
         Assert.Equal(1 - Math.Pow(0.67, 2), attempt.CombinedSuccessProbability, 6);
     }
@@ -1383,7 +1392,8 @@ public sealed class EtaSimulatorTests
         Assert.Contains("\"Recorded avg/day\"", fleetHeaders);
         Assert.DoesNotContain("Observed run rate", incomePage, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("not guaranteed income", incomePage);
-        Assert.Contains("\"Gil / voyage\"", incomePage);
+        Assert.Contains("\"Gil / salvage return\"", incomePage);
+        Assert.Contains("\"Salvage returns\"", fleetHeaders);
         Assert.Contains("DrawIncomePeriodButton(\"1 year\", IncomePeriod.Days365)", incomePage);
     }
 

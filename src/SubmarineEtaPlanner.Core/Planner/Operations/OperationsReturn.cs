@@ -28,7 +28,7 @@ internal readonly record struct OperationsReturn(
     }
 
     public bool IsUpcoming(DateTimeOffset now)
-        => Submarine.State != OperationalState.ReadyToCollect && ReturnAtUtc > now;
+        => !Submarine.IsReturnDue && ReturnAtUtc > now;
 
     public bool IsWithin(DateTimeOffset now, TimeSpan window)
         => IsUpcoming(now) && ReturnAtUtc - now <= window;
@@ -94,6 +94,7 @@ internal readonly record struct OperationsReturn(
     private string StateLabel => Submarine.State switch
     {
         OperationalState.ReadyToCollect => "Ready",
+        OperationalState.ReturnDue => "Check workshop",
         OperationalState.Idle when Submarine.EffectiveRole == EffectiveSubmarineRole.Paused => "Paused",
         OperationalState.Idle => "Idle",
         _ => "Syncing",

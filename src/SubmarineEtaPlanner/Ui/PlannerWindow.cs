@@ -81,7 +81,7 @@ public sealed partial class PlannerWindow : Window
         Action<ulong> forgetWalletObservation,
         Func<SubmarineTrackerDependencyState> getSubmarineTrackerState,
         Action<bool> openSubmarineTrackerInstaller)
-        : base("Submarine ETA Planner###SubmarineEtaPlanner", ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
+        : base($"{Plugin.DisplayName}###{Plugin.InternalName}", ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
     {
         this.typography = typography;
         this.configuration = configuration;
@@ -598,7 +598,7 @@ public sealed partial class PlannerWindow : Window
                     this.configuration.Settings,
                     this.configuration.GetSimulationOverrides().GetValueOrDefault(fc.FcIdKey),
                     this.catalog.MaximumRank).TargetRank &&
-                submarine.CurrentRoute.Count > 0 &&
+                (submarine.CurrentRoute.Count > 0 || submarine.HasUnconfirmedVoyage) &&
                 submarine.ReturnAtUtc > snapshot.GeneratedAtUtc &&
                 submarine.ReturnAtUtc <= now));
     }

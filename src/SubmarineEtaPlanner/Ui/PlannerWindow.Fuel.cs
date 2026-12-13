@@ -97,8 +97,10 @@ public sealed partial class PlannerWindow
             ImGui.TableNextColumn(); ImGui.TextUnformatted("Refill before");
             ImGui.TableNextRow();
             DrawTableText(FormatFuelStock(forecast));
-            DrawTableText($"{forecast.Reserve:N0} tanks");
-            DrawTableText($"{forecast.TanksPerDay:N1} tanks/day");
+            DrawTableText(forecast.TanksPerFullResend is null &&
+                this.configuration.GetFcPreferences(projection.State.FcIdKey).CeruleumReserve is null
+                ? "Unavailable" : $"{forecast.Reserve:N0} tanks");
+            DrawTableText(forecast.TanksPerFullResend is null ? "Unavailable" : $"{forecast.TanksPerDay:N1} tanks/day");
             DrawTableText(forecast.Status == FuelRunwayStatus.Unavailable
                 ? "Unavailable"
                 : forecast.FullFleetSendsRemaining.ToString("N0"));
@@ -183,6 +185,12 @@ public sealed partial class PlannerWindow
             routePlans.Count,
             preferences.CeruleumReserve,
             now);
+        if (routePlans.Any(plan => plan.Source == FarmingRouteSource.Pinned && !plan.IsUsable))
+        {
+            var reasons = routePlans.Where(plan => plan.Source == FarmingRouteSource.Pinned && !plan.IsUsable)
+                .Select(plan => $"{plan.SubmarineName} · Review pin in FC Setup. {string.Join(" ", plan.Warnings)}");
+            forecast = forecast with { Warnings = [.. reasons, .. forecast.Warnings] };
+        }
         return new FleetFuelPresentation(stock, routePlans, cycles, forecast);
     }
 

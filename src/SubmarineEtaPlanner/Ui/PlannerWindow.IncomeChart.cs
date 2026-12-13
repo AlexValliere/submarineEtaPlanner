@@ -35,27 +35,8 @@ public sealed partial class PlannerWindow
             PlannerUi.WrappedText("No FCs in this view.", PlannerUi.Muted);
             return;
         }
-        if (series.HistoryNotices.Count > 0)
-        {
-            PlannerUi.WrappedText(series.HistoryUnavailable ? "Recorded income history is unavailable."
-                : $"History availability is unknown or unavailable for {series.HistoryNotices.Count} of {series.FcCount} FCs.", PlannerUi.Amber);
-            if (series.HistoryUnavailable)
-                PlannerUi.WrappedText(series.HistoryNotices[0], PlannerUi.Muted);
-            if (ImGui.IsItemHovered())
-            {
-                PlannerUi.BeginTooltip();
-                foreach (var notice in series.HistoryNotices.Take(6)) PlannerUi.WrappedText(notice);
-                if (series.HistoryNotices.Count > 6)
-                    PlannerUi.WrappedText($"And {series.HistoryNotices.Count - 6} more FCs. Use an FC's Income shortcut to inspect it.", PlannerUi.Muted);
-                PlannerUi.EndTooltip();
-            }
-        }
-        if (!series.HasRecordedReturns)
-        {
-            if (!series.HistoryUnavailable)
-                PlannerUi.WrappedText("No recorded returns in this period.", PlannerUi.Muted);
-            return;
-        }
+        // The summary owns coverage and recovery notices even when the chart is collapsed.
+        if (!series.HasRecordedReturns) return;
 
         DrawIncomeChartCanvas(series);
         PlannerUi.WrappedText("Bars: recorded gil · Dots: 0 gil recorded · Hatching: days without entries · * Incomplete", PlannerUi.Muted);

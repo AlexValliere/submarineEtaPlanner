@@ -32,13 +32,6 @@ internal sealed class IncomeHistoryCache
             var metric = IncomeMetricsCalculator.CalculateForHistory(fc, now, selectedPeriod, submarineCatalog, out var future);
             metrics.Add(metric);
             if (future is not null && (next is null || future < next)) next = future;
-            // A return exactly at the start of the rolling window still counts.
-            if (selectedPeriod is { } duration && metric.FirstReturnAtUtc is { } first
-                && first < DateTimeOffset.MaxValue - duration)
-            {
-                var expires = (first + duration).AddTicks(1);
-                if (next is null || expires < next) next = expires;
-            }
         }
 
         this.source = snapshot;

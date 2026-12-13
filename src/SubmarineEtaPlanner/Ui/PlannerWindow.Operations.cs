@@ -163,7 +163,8 @@ public sealed partial class PlannerWindow
         ImGui.Spacing();
         var items = new[]
         {
-            (OperationsAttentionFilter.Collect, "Ready to collect: ", counts.Collect, "subs", FontAwesomeIcon.BoxOpen, PlannerUi.Amber),
+            (OperationsAttentionFilter.Collect, counts.CheckWorkshopCount > 0 ? "Collect or check: " : "Ready to collect: ",
+                counts.Collect, "subs", FontAwesomeIcon.BoxOpen, PlannerUi.Amber),
             (OperationsAttentionFilter.ReturningSoon, $"Returning within {returnWindowHours}h: ", counts.ReturningSoon, "subs", FontAwesomeIcon.Clock, PlannerUi.Cyan),
             (OperationsAttentionFilter.LowFuel, "Low fuel: ", counts.LowFuel, "FCs", FontAwesomeIcon.GasPump, PlannerUi.Red),
             (OperationsAttentionFilter.NeedsSetup, "Needs setup: ", counts.NeedsSetup, "FCs", FontAwesomeIcon.Wrench, PlannerUi.Teal),
@@ -182,6 +183,8 @@ public sealed partial class PlannerWindow
             if (PlannerUi.SegmentedButton($"attention-{filter}", label, this.attentionFilter == filter,
                     count.ToString(), prefix.Length, icon, color))
                 this.attentionFilter = this.attentionFilter == filter ? OperationsAttentionFilter.None : filter;
+            if (filter == OperationsAttentionFilter.Collect && counts.CheckWorkshopCount > 0)
+                PlannerUi.Tooltip($"{counts.Collect - counts.CheckWorkshopCount} ready to collect · {counts.CheckWorkshopCount} to check in the workshop because the route is unknown.");
             if (hasReturnWindow)
             {
                 PlannerUi.Tooltip($"Filter fleets returning in the next {returnWindowHours} hours, then choose the return timeline for individual arrivals.");
@@ -317,7 +320,7 @@ public sealed partial class PlannerWindow
 
     private static Vector4 ReturnColor(OperationsReturn slot, DateTimeOffset now, TimeSpan window)
     {
-        if (slot.Submarine.State == OperationalState.ReadyToCollect) return PlannerUi.Amber;
+        if (slot.Submarine.IsReturnDue) return PlannerUi.Amber;
         if (slot.IsUpcoming(now)) return slot.IsWithin(now, window) ? PlannerUi.Cyan : PlannerTheme.Underway;
         return slot.Submarine.State == OperationalState.Idle && slot.Submarine.EffectiveRole != EffectiveSubmarineRole.Paused
             ? PlannerUi.Teal : PlannerUi.Muted;
@@ -426,8 +429,13 @@ public sealed partial class PlannerWindow
             }
             else
             {
-                PlannerUi.WrappedText(submarine.State == OperationalState.Idle ? "—" :
-                    submarine.State == OperationalState.ReadyToCollect ? "Ready" : "Awaiting tracker", color);
+                PlannerUi.WrappedText(submarine.State switch
+                {
+                    OperationalState.Idle => "—",
+                    OperationalState.ReadyToCollect => "Ready",
+                    OperationalState.ReturnDue => "Due",
+                    _ => "Awaiting tracker",
+                }, color);
             }
             ImGui.EndGroup();
             if (arrival.ReturnAtUtc is { } at && ImGui.IsItemHovered())
@@ -469,7 +477,8 @@ public sealed partial class PlannerWindow
     {
         PlannerUi.WrappedText($"Current: {(row.CurrentRoute.Count > 0 ? FormatCompactRoute(row.CurrentRoute) : "—")}");
         if (row.NextRoute.Count > 0)
-            PlannerUi.WrappedText($"{row.NextRouteLabel}: {FormatCompactRoute(row.NextRoute)}", PlannerUi.Muted);
+            PlannerUi.WrappedText($"{row.NextRouteLabel}: {FormatCompactRoute(row.NextRoute)}",
+                row.Action == RecommendedAction.ChooseFarmingRoute ? PlannerUi.Amber : PlannerUi.Muted);
     }
 
     private static void DrawOperationsAction(CompactSubmarinePresentation row)

@@ -46,11 +46,14 @@ internal sealed record OperationsFcHeaderPresentation(
         bool favorite,
         DateTimeOffset now)
     {
-        var attention = projection.ImmediateActionCount > 0
-            ? $"{projection.ImmediateActionCount} action{(projection.ImmediateActionCount == 1 ? string.Empty : "s")} now"
-            : projection.EarliestFutureReturnAtUtc is { } next
-                ? $"In {CurrentVoyageProgressFormatter.FormatCountdown(next - now)}"
-                : "No known return";
+        var attention = projection.ImmediateActionCount switch
+        {
+            1 when projection.Submarines.Any(sub => sub.State == OperationalState.ReturnDue) => "Check workshop",
+            > 0 and var count => $"{count} action{(count == 1 ? string.Empty : "s")} now",
+            _ when projection.EarliestFutureReturnAtUtc is { } next && next > now =>
+                $"In {CurrentVoyageProgressFormatter.FormatCountdown(next - now)}",
+            _ => "No known return",
+        };
         var farmReady = projection.Mode == FleetMode.Farming
             ? "Ready"
             : projection.Notice?.Label ?? (projection.CompletionP50AtUtc is { } eta
@@ -97,12 +100,13 @@ internal sealed record CompactOperationalStatePresentation(string Label, string 
     {
         var label = submarine.State switch
         {
-            OperationalState.Syncing when submarine.NextActionAtUtc is { } next =>
+            OperationalState.Syncing when submarine.NextActionAtUtc is { } next && next > now =>
                 $"Syncing · {CurrentVoyageProgressFormatter.FormatCountdown(next - now)}",
-            OperationalState.Underway when submarine.NextActionAtUtc is { } next =>
+            OperationalState.Underway when submarine.NextActionAtUtc is { } next && next > now =>
                 $"Underway · {CurrentVoyageProgressFormatter.FormatCountdown(next - now)}",
             OperationalState.Syncing => "Syncing",
             OperationalState.ReadyToCollect => "To collect",
+            OperationalState.ReturnDue => "Check workshop",
             OperationalState.Underway => "Underway",
             _ => "Idle",
         };
@@ -142,9 +146,10 @@ internal sealed record OperationsCompletionPresentation(string Label, string Too
         var label = $"{prefix} · Expected ready around {expected.LocalDateTime:g}";
         if (projection.CompletionP10AtUtc is { } earliest && projection.CompletionP90AtUtc is { } latest)
             label += $" · Likely between {earliest.LocalDateTime:g} and {latest.LocalDateTime:g}";
-        return new OperationsCompletionPresentation(
-            label,
-            "Based on simulated voyage and unlock outcomes; most simulated results completed within the displayed range.");
+        var tooltip = "The range covers the middle 80% of simulated completion dates.";
+        if (projection.Result?.Coverage is { } coverage)
+            tooltip = $"{coverage.Summary} {tooltip}";
+        return new OperationsCompletionPresentation(label, tooltip);
     }
 }
 

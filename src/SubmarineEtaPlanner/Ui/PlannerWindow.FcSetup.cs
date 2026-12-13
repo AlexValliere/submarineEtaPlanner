@@ -511,7 +511,8 @@ public sealed partial class PlannerWindow
                 forecast.TanksPerFullResend is { } tanksPerFullResend
                     ? tanksPerFullResend.ToString("N0")
                     : "Unavailable");
-            DrawSetupRunwayRow("Estimated tanks/day", forecast.TanksPerDay.ToString("N1"));
+            DrawSetupRunwayRow("Estimated tanks/day", forecast.TanksPerFullResend is null
+                ? "Unavailable" : forecast.TanksPerDay.ToString("N1"));
             DrawSetupRunwayRow(
                 "Fleet trips left",
                 forecast.Status == FuelRunwayStatus.Unavailable ? "Unavailable" : forecast.FullFleetSendsRemaining.ToString("N0"));
@@ -707,7 +708,8 @@ public sealed partial class PlannerWindow
             var validation = ValidateSetupRoute(freeCompany, submarine, pinnedRoute);
             if (!validation.IsRunnable)
             {
-                ImGui.TextColored(PlannerUi.Amber, "Saved route is not runnable now");
+                ImGui.TextColored(PlannerUi.Amber, freeCompany.UnlockDataKnown
+                    ? "Review saved route" : "Unlock data unavailable");
                 PlannerUi.Tooltip(string.Join('\n', validation.Errors));
             }
         }
@@ -787,9 +789,7 @@ public sealed partial class PlannerWindow
         IReadOnlyList<uint> route)
     {
         var build = this.catalog.ResolveBuild(submarine.BuildParts, submarine.Rank);
-        return build is null
-            ? new RouteSelectionValidation(route.ToArray(), ["The current submarine build could not be resolved."], null, null)
-            : this.routeSelectionCatalog.ValidateRoute(route, build, freeCompany.UnlockedPoints);
+        return FarmingRoutePlanResolver.ValidatePin(freeCompany, route, build, this.routeSelectionCatalog);
     }
 
     private void DrawPinnedRoutePicker()
@@ -905,9 +905,8 @@ public sealed partial class PlannerWindow
                 {
                     var alreadySelected = this.setupRoutePickerRoute.Contains(destination.SectorId);
                     var tentative = this.setupRoutePickerRoute.Append(destination.SectorId).ToArray();
-                    var tentativeValidation = build is null
-                        ? new RouteSelectionValidation(tentative, ["The current submarine build could not be resolved."], null, null)
-                        : this.routeSelectionCatalog.ValidateRoute(tentative, build, freeCompany.UnlockedPoints);
+                    var tentativeValidation = FarmingRoutePlanResolver.ValidatePin(
+                        freeCompany, tentative, build, this.routeSelectionCatalog);
                     var canAdd = !alreadySelected && tentativeValidation.IsRunnable;
                     if (!canAdd)
                         ImGui.BeginDisabled();

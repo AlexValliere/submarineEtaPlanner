@@ -52,7 +52,11 @@ public sealed class SubmarineTrackerStateReader(ISalvageValueCatalog? salvageVal
             var states = fcs.Select(fc =>
             {
                 subs.TryGetValue(fc.FcIdKey, out var fcSubs);
-                var complete = fc with { Submarines = fcSubs ?? [], IncomeHistory = voyageHistory.State };
+                // Hidden FCs skip loot rows. If made visible, keep their history pending until the next read.
+                var history = hiddenFreeCompanyIds?.Contains(fc.FcIdKey) == true
+                    ? new IncomeHistoryReadState(IncomeHistoryReadStatus.Unknown, "Refresh to load this FC’s history.")
+                    : voyageHistory.State;
+                var complete = fc with { Submarines = fcSubs ?? [], IncomeHistory = history };
                 return complete with { DataFingerprint = FcDataFingerprint.Create(complete) };
             }).OrderBy(fc => fc.DisplayName).ToArray();
             transaction.Commit();
@@ -148,8 +152,9 @@ public sealed class SubmarineTrackerStateReader(ISalvageValueCatalog? salvageVal
             else if (manualOverride.Count > 0)
                 route = manualOverride;
 
-            var currentVoyageKnown = hasValidReturn &&
-                                     (returnAt <= DateTimeOffset.UtcNow || route.Count > 0);
+            // Passing the deadline does not supply missing route evidence. Derive
+            // whether a return is due from the caller's clock, never from read time.
+            var currentVoyageKnown = hasValidReturn && route.Count > 0;
             var key = new TrackedSubmarineKey(Convert.ToHexString(fcId), submarineId);
             var history = voyageHistory.GetValueOrDefault(key) ?? [];
 

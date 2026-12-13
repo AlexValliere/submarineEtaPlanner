@@ -1,4 +1,5 @@
 using SubmarineEtaPlanner.Planner;
+using SubmarineEtaPlanner.SubmarineTrackerCompat;
 using Xunit;
 
 namespace SubmarineEtaPlanner.Tests;
@@ -6,6 +7,103 @@ namespace SubmarineEtaPlanner.Tests;
 public sealed class IncomeChartTests
 {
     private static readonly DateTimeOffset Now = new(2026, 9, 6, 12, 0, 0, TimeSpan.Zero);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void HistoryCoverageAndRowsRemainAccurateWhenTheChartIsToggledAndTheScopeChanges(bool showChart)
+    {
+        var catalog = new CompatSubmarineCatalog();
+        var history = new IncomeHistoryCache();
+        var chart = new IncomeChartCache();
+        var week = TimeSpan.FromDays(7);
+        FcState[] source =
+        [
+            Fc(1, (1, Now.AddDays(-2), 100_000), (1, Now.AddDays(-1), 0)),
+            Fc(2, (1, Now.AddDays(-8), 500)),
+            Fc(3, (1, Now.AddDays(-1), 0)),
+            Fc(4) with
+            {
+                IncomeHistory = new(IncomeHistoryReadStatus.Unavailable, "Missing loot table"),
+                Submarines = [new SubmarineState([4], 1, "Sub 1", 90, 0, 100, SubmarineBuildParts.Empty,
+                    DateTimeOffset.MinValue, [], false, [])],
+            },
+        ];
+
+        (IncomeSummaryMetrics Summary, IncomeFcMetrics First) Read(params string[] ids)
+        {
+            var metrics = history.Get(source, ids.ToHashSet(), week, Now, catalog);
+            var summary = IncomeMetricsCalculator.Summarize(metrics, Now, week);
+            var series = chart.Get(showChart, source, ids, week, Now, TimeZoneInfo.Utc);
+            if (showChart)
+            {
+                Assert.NotNull(series);
+                Assert.Equal(series.HistoryUnavailable, summary.HistoryUnavailable);
+                Assert.Equal(series.AvailableFcCount, summary.AvailableFcCount);
+                Assert.Equal(series.GrossGil, summary.GrossGil);
+                Assert.Equal(series.Days.Sum(day => day.RecordedReturns), summary.RecordedReturnCount);
+            }
+            else Assert.Null(series);
+            return (summary, metrics[0]);
+        }
+
+        var partial = Read("01", "04").Summary;
+        Assert.True(partial.HistoryPartial);
+        Assert.Equal("100k", IncomeHistoryPresentation.SummaryGross(partial));
+        Assert.Contains("1 of 2 FCs included", IncomeHistoryPresentation.Coverage(partial));
+        Assert.Equal(2, partial.RecordedReturnCount);
+        Assert.Equal(1, partial.VoyageCount);
+        Assert.Equal(100_000, partial.GilPerVoyage);
+
+        var available = Read("01").Summary;
+        Assert.False(available.HistoryPartial);
+        Assert.Contains("1 of 2 recorded returns", IncomeHistoryPresentation.Coverage(available));
+
+        var (empty, noReturns) = Read("02");
+        Assert.False(empty.HistoryUnavailable);
+        Assert.Equal("—", IncomeHistoryPresentation.SummaryGross(empty));
+        Assert.Contains("No recorded returns", IncomeHistoryPresentation.Coverage(empty));
+        AssertValues(noReturns, new("—", "—", "—", "No returns"));
+
+        var (zero, noSalvage) = Read("03");
+        Assert.Equal("0", IncomeHistoryPresentation.SummaryGross(zero));
+        Assert.Equal(0, zero.VoyageCount);
+        Assert.Equal(1, zero.RecordedReturnCount);
+        AssertValues(noSalvage, new("0", "—", "—", "0"));
+
+        var (missing, unavailable) = Read("04");
+        Assert.True(missing.HistoryUnavailable);
+        Assert.False(missing.HistoryPartial);
+        Assert.Equal("—", IncomeHistoryPresentation.SummaryGross(missing));
+        Assert.Equal("History unavailable", IncomeHistoryPresentation.Coverage(missing));
+        Assert.Equal("Missing loot table", IncomeHistoryPresentation.FleetNotice(unavailable));
+        AssertValues(unavailable, new("—", "—", "—", "Unavailable"));
+        if (!showChart) Assert.Equal(0, chart.BuildCount);
+
+        static void AssertValues(IncomeFcMetrics fc, IncomeHistoryValues expected)
+        {
+            Assert.Equal(expected, IncomeHistoryValues.ForFleet(fc));
+            Assert.Equal(expected, IncomeHistoryValues.ForSubmarine(Assert.Single(fc.Submarines), fc.History));
+        }
+    }
+
+    [Fact]
+    public void ZeroGilReturnsEnterAndLeaveTheHistoryCacheAtTheInclusiveBoundaries()
+    {
+        var catalog = new CompatSubmarineCatalog();
+        var history = new IncomeHistoryCache();
+        var week = TimeSpan.FromDays(7);
+        FcState[] source = [Fc(1, (1, Now, 0))];
+        var scope = new HashSet<string> { "01" };
+        string Gross(DateTimeOffset at) => IncomeHistoryValues.ForFleet(
+            Assert.Single(history.Get(source, scope, week, at, catalog))).GrossGil;
+
+        Assert.Equal("—", Gross(Now.AddTicks(-1)));
+        Assert.Equal("0", Gross(Now));
+        Assert.Equal("0", Gross(Now + week));
+        Assert.Equal("—", Gross((Now + week).AddTicks(1)));
+        Assert.Equal(3, history.BuildCount);
+    }
 
     [Fact]
     public void RecordedZeroAndAbsentDaysHaveDifferentStates()

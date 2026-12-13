@@ -95,6 +95,8 @@ Development used substantial AI assistance under human direction and in-game val
 
 ## Development
 
+To test changes locally alongside the installed plugin, follow the [dev build and in-game checklist](docs/DEV_TESTING.md). The dev build opens with `/setadev` and keeps its settings separate from `/seta`.
+
 The projects target **.NET 10**; the plugin uses **Dalamud API 15**. Building the plugin also requires the matching Dalamud development libraries. See the [build workflow](.github/workflows/build.yml) for the development-library setup used in CI.
 
 ```powershell

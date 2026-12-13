@@ -48,8 +48,8 @@ public static class IncomeMetricsCalculator
 
     // History displays salvage and current builds. Only the full calculator needs per-route fuel data.
     internal static IncomeFcMetrics CalculateForHistory(
-        FcState fc, DateTimeOffset now, TimeSpan? period, ISubmarineCatalog catalog, out DateTimeOffset? nextReturn)
-        => CalculateCore(fc, now, period, catalog, null, out nextReturn, includeResources: false);
+        FcState fc, DateTimeOffset now, TimeSpan? period, ISubmarineCatalog catalog, out DateTimeOffset? nextChange)
+        => CalculateCore(fc, now, period, catalog, null, out nextChange, includeResources: false);
 
     private static IncomeFcMetrics CalculateCore(
         FcState fc,
@@ -57,11 +57,11 @@ public static class IncomeMetricsCalculator
         TimeSpan? period,
         ISubmarineCatalog? catalog,
         IRouteOperationalCatalog? operationalCatalog,
-        out DateTimeOffset? nextReturn,
+        out DateTimeOffset? nextChange,
         bool includeResources = true)
     {
         var windowStart = period is null ? (DateTimeOffset?)null : now - period.Value;
-        DateTimeOffset? nextSalvage = null;
+        DateTimeOffset? nextReturn = null, firstRecorded = null;
         var submarines = fc.Submarines.Select(submarine =>
         {
             var currentBuild = catalog is null
@@ -70,16 +70,19 @@ public static class IncomeMetricsCalculator
             DateTimeOffset? first = null, last = null;
             long gil = 0;
             var count = 0;
+            var recorded = 0;
             foreach (var voyage in submarine.Salvage.Voyages)
             {
-                if (voyage.Items.Count == 0) continue;
                 var returned = voyage.ReturnAtUtc;
                 if (returned > now)
                 {
-                    if (nextSalvage is null || returned < nextSalvage) nextSalvage = returned;
+                    if (nextReturn is null || returned < nextReturn) nextReturn = returned;
                     continue;
                 }
                 if (returned < windowStart) continue;
+                recorded++;
+                if (firstRecorded is null || returned < firstRecorded) firstRecorded = returned;
+                if (voyage.Items.Count == 0) continue;
                 if (first is null || returned < first) first = returned;
                 if (last is null || returned > last) last = returned;
                 gil = checked(gil + voyage.GrossNpcGil);
@@ -111,6 +114,7 @@ public static class IncomeMetricsCalculator
                 first,
                 last)
             {
+                RecordedReturnCount = recorded,
                 Rank = submarine.Rank,
                 CurrentBuild = currentBuild,
                 RecordedVoyages = recordedVoyages,
@@ -122,7 +126,14 @@ public static class IncomeMetricsCalculator
                 GrossGilByRouteSignature = recordedResources.GrossGilByRouteSignature,
             };
         }).ToArray();
-        nextReturn = nextSalvage;
+        // A zero-value return can change the display from "No returns" to 0 gil and back.
+        // Keep the inclusive lower boundary until one tick after the first return expires.
+        nextChange = nextReturn;
+        if (period is { } duration && firstRecorded is { } earliest && earliest < DateTimeOffset.MaxValue - duration)
+        {
+            var expires = (earliest + duration).AddTicks(1);
+            if (nextChange is null || expires < nextChange) nextChange = expires;
+        }
         var fcFirst = submarines.Where(item => item.FirstReturnAtUtc is not null).Select(item => item.FirstReturnAtUtc).Min();
         var fcLast = submarines.Where(item => item.LastReturnAtUtc is not null).Select(item => item.LastReturnAtUtc).Max();
         var fcCoveredDays = CalculateAveragingDays(fcFirst, now, windowStart);
@@ -142,6 +153,8 @@ public static class IncomeMetricsCalculator
             fcLast,
             submarines)
         {
+            History = fc.IncomeHistory,
+            RecordedReturnCount = submarines.Sum(item => item.RecordedReturnCount),
             KnownFuelVoyageCount = recordedResources.KnownFuelVoyageCount,
             UnknownFuelVoyageCount = recordedResources.UnknownFuelVoyageCount,
             TotalRecordedTanks = recordedResources.TotalRecordedTanks,
@@ -219,7 +232,11 @@ public static class IncomeMetricsCalculator
             voyages == 0 ? 0 : gross / (double)voyages,
             days,
             days == 0 ? 0 : gross / days,
-            metrics.Count);
+            metrics.Count)
+        {
+            RecordedReturnCount = metrics.Sum(item => item.RecordedReturnCount),
+            AvailableFcCount = metrics.Count(item => item.History.Status == IncomeHistoryReadStatus.Available),
+        };
     }
 
     private sealed record RecordedResourceAggregate(

@@ -22,6 +22,8 @@ internal static class FuelDeadlinePresentation
 
 internal sealed record OperationsAttentionSummary(int Collect, int ReturningSoon, int LowFuel, int NeedsSetup)
 {
+    public int CheckWorkshopCount { get; init; }
+
     public static OperationsAttentionSummary Create(
         IReadOnlyList<FcOperationalProjection> fleets,
         IReadOnlyDictionary<string, FleetFuelPresentation> fuel,
@@ -31,7 +33,10 @@ internal sealed record OperationsAttentionSummary(int Collect, int ReturningSoon
             fleets.Sum(fc => fc.Submarines.Count(sub => MatchesSubmarine(sub, fc.State, OperationsAttentionFilter.Collect, now, returnWindow))),
             fleets.Sum(fc => fc.Submarines.Count(sub => MatchesSubmarine(sub, fc.State, OperationsAttentionFilter.ReturningSoon, now, returnWindow))),
             fleets.Count(fc => fuel[fc.State.FcIdKey].LowFuel),
-            fleets.Count(fc => fuel[fc.State.FcIdKey].NeedsSetup));
+            fleets.Count(fc => fuel[fc.State.FcIdKey].NeedsSetup))
+        {
+            CheckWorkshopCount = fleets.Sum(fc => fc.Submarines.Count(sub => sub.State == OperationalState.ReturnDue)),
+        };
 
     public static bool MatchesFleet(FcOperationalProjection fleet, FleetFuelPresentation fuel,
         OperationsAttentionFilter filter, DateTimeOffset now, TimeSpan returnWindow)
@@ -47,7 +52,7 @@ internal sealed record OperationsAttentionSummary(int Collect, int ReturningSoon
         OperationsAttentionFilter filter, DateTimeOffset now, TimeSpan returnWindow)
     {
         if (filter == OperationsAttentionFilter.Collect)
-            return sub.State == OperationalState.ReadyToCollect;
+            return sub.IsReturnDue;
         return filter == OperationsAttentionFilter.ReturningSoon &&
             OperationsReturn.Create(fc, sub).IsWithin(now, returnWindow);
     }
@@ -62,6 +67,7 @@ internal sealed record CompactSubmarinePresentation(string Status, RecommendedAc
         var status = sub.State switch
         {
             OperationalState.ReadyToCollect => "To collect",
+            OperationalState.ReturnDue => "Return due",
             OperationalState.Underway => "Underway",
             OperationalState.Syncing => "Syncing",
             _ => "Idle",
@@ -72,12 +78,19 @@ internal sealed record CompactSubmarinePresentation(string Status, RecommendedAc
         var label = (sub.AlternativeRoutes.Count > 1 || sub.AlternativeRoutes.Any(outcome => outcome.RequiredProjectedUnlocks.Count > 0)) ? "Conditional next" : "Proposed next";
         var action = sub.Action;
         var reason = sub.ProjectionUnavailableReason;
+        if (sub.State == OperationalState.ReturnDue)
+        {
+            if (sub.EffectiveRole == EffectiveSubmarineRole.Paused) status += " · Paused";
+            return new(status, RecommendedAction.CheckWorkshop, [], [], label, CurrentVoyageProgressFormatter.CheckWorkshopReason);
+        }
         if (sub.EffectiveRole == EffectiveSubmarineRole.Paused)
             return new(status + " · Paused", RecommendedAction.Paused, current, [], label, null);
         if (sub.EffectiveRole == EffectiveSubmarineRole.Farming)
         {
             next = farming?.Route ?? [];
-            label = farming?.Source == FarmingRouteSource.Pinned ? "Pinned next" : "Tracked next";
+            label = farming?.Source == FarmingRouteSource.Pinned
+                ? farming.IsUsable ? "Pinned next" : "Review pin"
+                : "Tracked next";
             reason = farming?.IsUsable == true ? null : string.Join(" ", farming?.Warnings ?? ["Choose a farming route."]);
             action = sub.State == OperationalState.Syncing ? RecommendedAction.WaitForTracker
                 : farming?.IsUsable != true ? RecommendedAction.ChooseFarmingRoute
@@ -107,6 +120,7 @@ internal sealed record CompactSubmarinePresentation(string Status, RecommendedAc
         RecommendedAction.SendFarmingRouteNow => "Send farming route",
         RecommendedAction.ResendFarmingRouteAfterCollection => "Resend after collection",
         RecommendedAction.Paused => "Paused",
+        RecommendedAction.CheckWorkshop => "Check workshop",
         _ => "No action",
     };
 }

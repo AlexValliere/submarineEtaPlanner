@@ -173,7 +173,17 @@ public sealed partial class PlannerWindow
             ImGui.TableNextColumn();
             var compactState = CompactOperationalStatePresentation.Create(submarine, now);
             ImGui.TextUnformatted(compactState.Label);
-            PlannerUi.Tooltip(compactState.Tooltip);
+            if (submarine.EffectiveRole == EffectiveSubmarineRole.Farming && ImGui.IsItemHovered())
+            {
+                // A tracked trip alone cannot tell us whether the saved next pin is still runnable.
+                var tracked = projection.State.Submarines.First(sub => sub.SubmarineId == submarine.SubmarineId);
+                var plan = GetFuelPresentation(projection, now).Routes.FirstOrDefault(r => r.SubmarineId == submarine.SubmarineId);
+                var row = CompactSubmarinePresentation.Create(submarine, tracked, plan);
+                PlannerUi.Tooltip($"{submarine.StateLabel}\n{RecommendedActionFormatter.Format(row.Action)}" +
+                    (row.Reason is null ? "" : "\n" + row.Reason));
+            }
+            else
+                PlannerUi.Tooltip(compactState.Tooltip);
             ImGui.TableNextColumn();
             DrawCompactRoute(submarine.DisplayedRoute);
             if ((submarine.State is OperationalState.Underway or OperationalState.ReadyToCollect) &&

@@ -26,6 +26,8 @@ public sealed record IncomeSubmarineMetrics(
     DateTimeOffset? FirstReturnAtUtc,
     DateTimeOffset? LastReturnAtUtc)
 {
+    // Includes returns without tracked salvage. VoyageCount remains the salvage-only denominator.
+    public int RecordedReturnCount { get; init; } = VoyageCount;
     public int ValidVoyages => VoyageCount;
     public double GilPerDay => RecordedAverageGilPerDay;
     public int Rank { get; init; }
@@ -53,6 +55,8 @@ public sealed record IncomeFcMetrics(
     DateTimeOffset? LastReturnAtUtc,
     IReadOnlyList<IncomeSubmarineMetrics> Submarines)
 {
+    internal IncomeHistoryReadState History { get; init; } = IncomeHistoryReadState.Unknown;
+    public int RecordedReturnCount { get; init; } = VoyageCount;
     public int ValidVoyages => VoyageCount;
     public double GilPerDay => RecordedAverageGilPerDay;
     public int KnownFuelVoyageCount { get; init; }
@@ -73,5 +77,9 @@ public sealed record IncomeSummaryMetrics(
     double RecordedAverageGilPerDay,
     int FcCount)
 {
+    public int RecordedReturnCount { get; init; } = VoyageCount;
+    public int AvailableFcCount { get; init; }
+    public bool HistoryUnavailable => FcCount > 0 && AvailableFcCount == 0 && RecordedReturnCount == 0;
+    public bool HistoryPartial => !HistoryUnavailable && AvailableFcCount < FcCount;
     public double GilPerDay => RecordedAverageGilPerDay;
 }

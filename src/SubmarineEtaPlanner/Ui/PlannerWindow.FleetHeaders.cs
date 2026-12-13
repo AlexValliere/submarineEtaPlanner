@@ -301,7 +301,7 @@ public sealed partial class PlannerWindow
             MeasureHeaderColumn(values.Select(value => value.GrossGil), "Gross gil", 100f, 170f),
             Math.Max(
                 MeasureHeaderColumn(values.Select(value => value.RecordedAverageGilPerDay), "Recorded avg/day", 135f, 185f),
-                MeasureHeaderColumn(values.Select(value => value.Voyages), "Voyages", 65f, 95f)));
+                MeasureHeaderColumn(values.Select(value => value.Voyages), "Salvage returns", 105f, 150f)));
         var layout = CalculateCompactFcHeaderLayout(
             [
                 MeasureHeaderColumn(values.Select(value => value.FreeCompany), "FC tag", 70f, 135f),
@@ -327,7 +327,7 @@ public sealed partial class PlannerWindow
     }
 
     private static void DrawIncomeHeaderLegend(CompactFcHeaderLayout layout)
-        => DrawCompactFcHeaderLegend(layout, ["FC tag", "World", "Gross gil", "Recorded avg/day", "Voyages"],
+        => DrawCompactFcHeaderLegend(layout, ["FC tag", "World", "Gross gil", "Recorded avg/day", "Salvage returns"],
             centerFrom: 2);
 
     private static void DrawIncomeHeaderFields(Vector2 origin, CompactFcHeaderLayout layout,
@@ -348,13 +348,20 @@ public sealed partial class PlannerWindow
 
         PlannerUi.BeginTooltip();
         ImGui.TextColored(PlannerUi.Teal, $"{projection.State.FreeCompanyTag} — {projection.State.World}");
-        ImGui.TextUnformatted($"{projection.Mode} · {metric.VoyageCount:N0} tracked voyage{(metric.VoyageCount == 1 ? string.Empty : "s")}");
-        ImGui.Separator();
-        ImGui.TextColored(PlannerUi.Green, $"Gross NPC salvage value: {metric.GrossGil:N0} gil");
-        ImGui.TextUnformatted($"Recorded average per day: {metric.RecordedAverageGilPerDay:N0} gil");
-        ImGui.TextColored(PlannerUi.Muted, "Daily averages use a minimum averaging period of 24 hours.");
-        ImGui.TextUnformatted($"Gil per voyage: {metric.GilPerVoyage:N0}");
-        ImGui.TextColored(PlannerUi.Muted, $"Coverage: {FormatIncomeDate(metric.FirstReturnAtUtc)} – {FormatIncomeDate(metric.LastReturnAtUtc)}");
+        ImGui.TextUnformatted(FcRoleSummaryFormatter.Format(projection.RoleSummary));
+        if (IncomeHistoryPresentation.FleetNotice(metric) is { } notice)
+            PlannerUi.WrappedText(notice, metric.History.Status == IncomeHistoryReadStatus.Available ? PlannerUi.Muted : PlannerUi.Amber);
+        if (metric.RecordedReturnCount > 0)
+        {
+            ImGui.Separator();
+            ImGui.TextColored(PlannerUi.Green, $"{metric.GrossGil:N0} gil · {metric.VoyageCount:N0} / {metric.RecordedReturnCount:N0} returns with salvage");
+            if (metric.VoyageCount > 0)
+            {
+                ImGui.TextUnformatted($"{metric.RecordedAverageGilPerDay:N0} gil per day · {metric.GilPerVoyage:N0} gil per salvage return");
+                ImGui.TextColored(PlannerUi.Muted, "Daily averages use a minimum averaging period of 24 hours.");
+                ImGui.TextColored(PlannerUi.Muted, $"Salvage coverage · {FormatIncomeDate(metric.FirstReturnAtUtc)} – {FormatIncomeDate(metric.LastReturnAtUtc)}");
+            }
+        }
         ImGui.Separator();
         ImGui.TextColored(PlannerUi.Teal, "Current builds and ranks");
         foreach (var submarine in metric.Submarines)

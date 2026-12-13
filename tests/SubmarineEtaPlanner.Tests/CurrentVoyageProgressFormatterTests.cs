@@ -108,7 +108,7 @@ public sealed class CurrentVoyageProgressFormatterTests
     }
 
     [Fact]
-    public void UnknownVoyageBecomesReadyWhenItsCountdownExpires()
+    public void UnknownVoyageNeedsAWorkshopCheckWhenItsCountdownExpires()
     {
         var submarine = CreateSubmarine(
             "Nautilus",
@@ -118,9 +118,22 @@ public sealed class CurrentVoyageProgressFormatterTests
 
         var progress = CurrentVoyageProgressFormatter.Create(submarine, new TestCatalog(), Now);
 
-        Assert.Equal(CurrentVoyageProgressState.ReadyToCollect, progress.State);
+        Assert.Equal(CurrentVoyageProgressState.ReturnDue, progress.State);
         Assert.Equal(1f, progress.Fraction);
-        Assert.Equal("Ready to collect", progress.Countdown);
+        Assert.Equal("Return due · check workshop", progress.Countdown);
+    }
+
+    [Fact]
+    public void MixedReturnsCountChecksSeparatelyFromConfirmedCollections()
+    {
+        var known = CreateSubmarine("Known", Now, [1], currentVoyageKnown: true);
+        var unconfirmed = CreateSubmarine("Unknown", Now.AddMinutes(-1), [], currentVoyageKnown: false, id: 2);
+        var summary = CurrentVoyageProgressFormatter.CreateForFc([known, unconfirmed], new TestCatalog(), Now);
+
+        Assert.Equal(2, summary.ReadyCount);
+        Assert.Equal(1, summary.CheckWorkshopCount);
+        Assert.Equal("1 ready to collect · 1 to check", summary.HeaderLabel);
+        Assert.Equal("Unknown", summary.Primary?.SubmarineName);
     }
 
     [Fact]

@@ -59,21 +59,21 @@ public static class FleetPresentationBuilder
         var progress = CurrentVoyageProgressFormatter.Create(submarine, catalog, now);
         var trackedBuild = catalog.ResolveBuild(submarine.BuildParts, submarine.Rank);
         var currentBuild = CurrentBuildPresentation.Create(trackedBuild);
-        var state = !submarine.CurrentVoyageKnown && submarine.ReturnAtUtc != DateTimeOffset.MinValue
-            ? OperationalState.Syncing
-            : progress.State switch
+        var state = progress.State switch
         {
             CurrentVoyageProgressState.Underway => OperationalState.Underway,
             CurrentVoyageProgressState.ReadyToCollect => OperationalState.ReadyToCollect,
             CurrentVoyageProgressState.Syncing => OperationalState.Syncing,
+            CurrentVoyageProgressState.ReturnDue => OperationalState.ReturnDue,
             _ => OperationalState.Idle,
         };
         var ready = submarine.Rank >= settings.TargetRank;
-        var route = ready
-            ? state is OperationalState.Underway or OperationalState.ReadyToCollect ? submarine.CurrentRoute : []
-            : state is OperationalState.Underway or OperationalState.ReadyToCollect
-                ? submarine.CurrentRoute
-                : result?.NextRoute ?? [];
+        var route = state switch
+        {
+            OperationalState.Underway or OperationalState.ReadyToCollect => submarine.CurrentRoute,
+            OperationalState.Idle when !ready => result?.NextRoute ?? [],
+            _ => [],
+        };
         var plannedVoyage = result?.VoyagePreview.FirstOrDefault(plan => plan.Route.SequenceEqual(route)) ??
                             result?.VoyagePreview.FirstOrDefault();
         var purpose = ready
@@ -89,9 +89,9 @@ public static class FleetPresentationBuilder
         string? unavailableReason = null;
         if (route.Count == 0)
         {
-            unavailableReason = ready
+            unavailableReason = progress.ProgressUnavailableReason ?? (ready
                 ? "No previous or current farming route is available."
-                : result?.IncompleteReason ?? "A route is not available until the forecast completes.";
+                : result?.IncompleteReason ?? "A route is not available until the forecast completes.");
         }
         else if (plannedVoyage is not null && !ready && state == OperationalState.Idle)
         {
@@ -130,11 +130,12 @@ public static class FleetPresentationBuilder
         var stateLabel = state switch
         {
             OperationalState.ReadyToCollect => "Ready to collect",
+            OperationalState.ReturnDue => CurrentVoyageProgressFormatter.CheckWorkshopLabel,
             OperationalState.Underway => $"Returns {CurrentVoyageProgressFormatter.FormatCountdown(submarine.ReturnAtUtc - now)}",
             OperationalState.Syncing => "Waiting for SubmarineTracker sync",
             _ => "Idle",
         };
-        var immediate = state == OperationalState.ReadyToCollect ||
+        var immediate = state is OperationalState.ReadyToCollect or OperationalState.ReturnDue ||
                         (state == OperationalState.Idle && effectiveRole != EffectiveSubmarineRole.Paused);
         DateTimeOffset? nextAction = immediate
             ? now
@@ -153,7 +154,7 @@ public static class FleetPresentationBuilder
             immediate,
             nextAction,
             route,
-            ready && route.Count > 0 ? route : result?.NextRoute ?? [],
+            state == OperationalState.ReturnDue ? [] : ready && route.Count > 0 ? route : result?.NextRoute ?? [],
             purpose,
             expectedExp,
             projectedRank,
@@ -174,6 +175,8 @@ public static class FleetPresentationBuilder
         EffectiveSubmarineRole role,
         bool hasKnownRoute)
     {
+        if (state == OperationalState.ReturnDue)
+            return RecommendedAction.CheckWorkshop;
         if (role == EffectiveSubmarineRole.Paused)
             return RecommendedAction.Paused;
         if (state == OperationalState.Syncing)

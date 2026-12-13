@@ -12,6 +12,7 @@ public enum RecommendedAction
     SendFarmingRouteNow,
     ResendFarmingRouteAfterCollection,
     Paused,
+    CheckWorkshop,
 }
 
 public static class RecommendedActionFormatter
@@ -29,6 +30,7 @@ public static class RecommendedActionFormatter
             RecommendedAction.SendFarmingRouteNow => "Send farming route now",
             RecommendedAction.ResendFarmingRouteAfterCollection => "Resend farming route after collection",
             RecommendedAction.Paused => "Paused",
+            RecommendedAction.CheckWorkshop => "Check the workshop for this return",
             _ => throw new ArgumentOutOfRangeException(nameof(action), action, "Unknown recommended action."),
         };
 }
