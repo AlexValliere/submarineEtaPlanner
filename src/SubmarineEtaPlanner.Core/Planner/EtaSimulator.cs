@@ -308,6 +308,7 @@ public sealed class EtaSimulator(
                     mutable.CurrentVoyageApplied = true;
                     if (settings.UnknownCurrentVoyagePolicy == UnknownCurrentVoyagePolicy.BlockSimulation)
                     {
+                        perSubIncompleteReasons.TryAdd(submarineId, warning);
                         finished.Add(submarineId);
                         continue;
                     }
@@ -409,6 +410,7 @@ public sealed class EtaSimulator(
             var reason = status == CalculationStatus.Complete
                 ? null
                 : incompleteReason ??
+                  timeLimitReason ??
                   $"{state.Source.Name} reached rank {state.Rank}, below target rank {settings.TargetRank}.";
 
             if (status != CalculationStatus.Complete && reason is not null && !subWarnings.Contains(reason))
@@ -646,12 +648,18 @@ public sealed class EtaSimulator(
             throw new InvalidOperationException($"No probability samples were produced for {fc.DisplayName}.");
 
         var completed = trials.Where(result => result.IsComplete).OrderBy(result => result.FcCompletionAtUtc).ToArray();
-        var usable = completed.Length > 0 ? completed : trials.OrderBy(result => result.FcCompletionAtUtc).ToArray();
-        var fcForecast = CreatePercentiles(usable.Select(result => result.FcCompletionAtUtc), usable.Length);
-        var representative = usable
-            .OrderBy(result => Math.Abs((result.FcCompletionAtUtc - fcForecast.P50AtUtc).Ticks))
-            .ThenBy(result => result.VoyageCount)
-            .First();
+        var fcForecast = completed.Length == 0
+            ? null
+            : CreatePercentiles(completed.Select(result => result.FcCompletionAtUtc), completed.Length);
+        // A stopped trial still has a useful route preview, but its stop time is not an ETA.
+        var representative = fcForecast is null
+            ? trials.OrderByDescending(trial => trial.PerSubResults.Count(sub => sub.IncludedInLevelingTarget && sub.IsComplete))
+                .ThenByDescending(trial => trial.VoyageCount)
+                .First()
+            : completed.OrderBy(result => Math.Abs((result.FcCompletionAtUtc - fcForecast.P50AtUtc).Ticks))
+                .ThenBy(result => result.VoyageCount)
+                .First();
+        var usable = completed.Length > 0 ? completed : trials;
 
         var perSubResults = representative.PerSubResults.Select(selected =>
         {
@@ -659,7 +667,11 @@ public sealed class EtaSimulator(
                 .SelectMany(result => result.PerSubResults)
                 .Where(result => result.SubmarineId == selected.SubmarineId)
                 .ToArray();
-            var forecast = CreatePercentiles(sampled.Select(result => result.EtaAtUtc), sampled.Length);
+            // A submarine can reach its own target even if a fleetmate never does.
+            var finished = fcForecast is null ? sampled.Where(result => result.IsComplete).ToArray() : sampled;
+            var forecast = finished.Length == 0
+                ? null
+                : CreatePercentiles(finished.Select(result => result.EtaAtUtc), finished.Length);
             var outcomes = sampled
                 .Where(result => result.NextRoute.Count > 0)
                 .GroupBy(result => string.Join(",", result.NextRoute))
@@ -678,17 +690,20 @@ public sealed class EtaSimulator(
 
             return selected with
             {
-                EtaAtUtc = forecast.P50AtUtc,
-                Remaining = forecast.P50AtUtc - now,
+                EtaAtUtc = forecast?.P50AtUtc ?? selected.EtaAtUtc,
+                Remaining = forecast is null ? selected.Remaining : forecast.P50AtUtc - now,
                 VoyagePreview = preview,
                 EtaForecast = forecast,
                 NextRouteOutcomes = outcomes,
             };
         }).ToArray();
 
-        var sampleWarning = completed.Length < MinimumProbabilitySamples
-            ? $"Only {completed.Length} of {MinimumProbabilitySamples} minimum probability samples completed; ETA ranges are partial."
-            : null;
+        var sampleWarning = completed.Length switch
+        {
+            0 => $"None of the {MinimumProbabilitySamples} minimum probability samples completed. Fleet ETA unavailable.",
+            < MinimumProbabilitySamples => $"Only {completed.Length} of {MinimumProbabilitySamples} minimum probability samples completed. ETA ranges are partial.",
+            _ => null,
+        };
         var warnings = representative.Warnings
             .Concat(sampleWarning is null ? [] : [sampleWarning])
             .Distinct()
@@ -696,14 +711,18 @@ public sealed class EtaSimulator(
         var status = sampleWarning is null && representative.IsComplete
             ? CalculationStatus.Complete
             : CalculationStatus.Partial;
+        var timedOut = status != CalculationStatus.Complete &&
+                       (stoppedByDeadline || trials.Any(trial => trial.TimedOut));
         var reason = status == CalculationStatus.Complete
             ? null
-            : sampleWarning ?? representative.IncompleteReason;
+            : timedOut
+                ? CreateTimeLimitReason(fc)
+                : representative.IncompleteReason ?? trials.FirstOrDefault(trial => !trial.IsComplete)?.IncompleteReason ?? sampleWarning;
 
         return representative with
         {
             PerSubResults = perSubResults,
-            FcCompletionAtUtc = fcForecast.P50AtUtc,
+            FcCompletionAtUtc = fcForecast?.P50AtUtc ?? representative.FcCompletionAtUtc,
             PlannedRoutes = representative.PlannedRoutes.Select(plan => MarkProjectedPlan(plan, fc.UnlockedPoints)).ToArray(),
             Warnings = warnings,
             Status = status,
@@ -711,8 +730,7 @@ public sealed class EtaSimulator(
             CompletionForecast = fcForecast,
             ActiveUnlockAttempts = GetActiveUnlockAttempts(fc, settings, now),
             ProbabilitySampleCount = completed.Length,
-            TimedOut = status != CalculationStatus.Complete &&
-                       (stoppedByDeadline || trials.Any(trial => trial.TimedOut)),
+            TimedOut = timedOut,
         };
     }
 

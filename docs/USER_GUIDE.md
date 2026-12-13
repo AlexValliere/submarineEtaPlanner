@@ -1,6 +1,6 @@
 # Submarine ETA Planner user guide
 
-Detailed behavior, forecasting assumptions, and data handling for version 1.2.5. For installation and first steps, see the [README](../README.md).
+Detailed behavior, forecasting assumptions, and data handling for version 1.2.6. For installation and first steps, see the [README](../README.md).
 
 ## Defaults and saved settings
 
@@ -40,7 +40,7 @@ FC visibility, favorites, and display preferences are labeled **Saved automatica
 
 Forecasts run one visible FC at a time so a difficult fleet cannot consume the entire refresh deadline. Forecast-backed views list all visible tracked FCs immediately, mark each one as queued or calculating, and publish completed results without waiting for the remaining FCs. FCs already at the target rank are handled first, followed by leveling FCs closest to the target.
 
-The **Limits → Per-FC time limit** setting bounds each FC independently. If an FC reaches that limit, its partial or previous result remains visible and calculation continues with the next FC. Probability sampling stops early after at least 64 trials when the P10, P50, and P90 estimates have stabilized; uncertain forecasts may continue up to 256 trials.
+The **Limits → Per-FC time limit** setting bounds each FC independently. When an FC times out, calculation continues with the next FC. **Keep last complete** retains a finished estimate only when the tracked fleet data and effective simulation settings still match. **Show partial** displays the latest partial result. Without any completed trials the fleet ETA and likely range are unavailable. Individual submarines that reached their targets can still have estimates. Probability sampling stops early after at least 64 trials when the P10, P50, and P90 estimates have stabilized. Uncertain forecasts may continue up to 256 trials.
 
 While the window is open, the planner checks SubmarineTracker's database every few seconds. Once it has stopped changing for about 10 seconds, the planner compares a semantic fingerprint for each FC and recalculates only changed fleets automatically. Automatic updates pause after a failed or cancelled refresh until the next successful refresh. Unchanged complete forecasts appear immediately as **Up to date**. An FC with a voyage that has just returned is held as **Waiting for SubmarineTracker** until the tracker records its new rank and unlock outcome. The cache is memory-only, so reloading the plugin starts a full forecast. The header **Refresh** action and `/seta refresh` also intentionally perform a full recalculation.
 

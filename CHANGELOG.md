@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.6
+
+- A failed simulation no longer turns its stop time into a readiness date. You can still see useful voyage previews and completed submarine estimates.
+- Changing a target, strategy, assignment or tracked fleet data prevents an old estimate from appearing under the new plan, including during a refresh or after cancellation.
+
 ## 1.2.5
 
 - The plugin version is shown at the bottom of the sidebar, or in the ship icon's tooltip when the sidebar is compact.

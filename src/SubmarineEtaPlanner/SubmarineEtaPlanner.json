@@ -7,7 +7,7 @@
   "ApplicableVersion": "any",
   "RepoUrl": "https://github.com/AlexValliere/submarineEtaPlanner",
   "IconUrl": "https://alexvalliere.github.io/submarineEtaPlanner/images/icon.png",
-  "Changelog": "Version 1.2.5 shows the plugin version in the sidebar and explains what to do when SubmarineTracker has not recorded any submarines yet, instead of showing empty pages. Pages no longer shift each time SubmarineTracker saves while forecasts update automatically, and per-FC strategy overrides are shown with readable names on Leveling.",
+  "Changelog": "Version 1.2.6 keeps forecasts tied to the fleet and settings that produced them and hides completion dates when no simulation reached the target.",
   "Tags": [
     "Submarine",
     "ETA",

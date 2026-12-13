@@ -29,13 +29,14 @@ public static class FleetPresentationBuilder
             projections.Count(submarine => submarine.EffectiveRole == EffectiveSubmarineRole.Paused));
         var farming = fc.Submarines.Count > 0 && fc.Submarines.All(submarine => submarine.Rank >= effectiveSettings.TargetRank);
         var forecast = result?.CompletionForecast;
+        DateTimeOffset? completedAt = result is { IsComplete: true } ? result.FcCompletionAtUtc : null;
         return new FcOperationalProjection(
             fc,
             result,
             effectiveSettings.TargetRank,
             farming ? FleetMode.Farming : FleetMode.Leveling,
             projections,
-            forecast?.P50AtUtc ?? result?.FcCompletionAtUtc,
+            forecast?.P50AtUtc ?? completedAt,
             forecast?.P10AtUtc,
             forecast?.P90AtUtc)
         {
@@ -124,6 +125,8 @@ public static class FleetPresentationBuilder
             ? now
             : submarine.ReturnAtUtc == DateTimeOffset.MinValue ? null : submarine.ReturnAtUtc;
         var includedInLevelingTarget = result?.IncludedInLevelingTarget == true;
+        DateTimeOffset? completedAt = result is { IsComplete: true } ? result.EtaAtUtc : null;
+        var targetEta = result?.EtaForecast?.P50AtUtc ?? completedAt;
         return new SubmarineOperationalProjection(
             submarine.SubmarineId,
             submarine.Name,
@@ -139,7 +142,7 @@ public static class FleetPresentationBuilder
             purpose,
             expectedExp,
             projectedRank,
-            includedInLevelingTarget ? ready ? now : result?.EtaAtUtc : null,
+            includedInLevelingTarget ? ready ? now : targetEta : null,
             includedInLevelingTarget ? ready ? 0 : result?.VoyageCount ?? 0 : 0,
             unavailableReason,
             result?.NextRouteOutcomes ?? [])
