@@ -129,8 +129,6 @@ internal static class CurrentVoyageProgressFormatter
                 "The inferred departure falls outside the supported date range, so voyage percentage is unavailable.");
         }
 
-        var elapsedTicks = (now - departedAtUtc).Ticks;
-        var fraction = Math.Clamp(elapsedTicks / (double)duration.Ticks, 0d, 1d);
         return new CurrentVoyageProgressPresentation(
             submarine.SubmarineId,
             submarine.Name,
@@ -138,20 +136,47 @@ internal static class CurrentVoyageProgressFormatter
             submarine.ReturnAtUtc,
             departedAtUtc,
             duration,
-            (float)fraction,
+            FractionAt(now, departedAtUtc, duration),
             FormatCountdown(submarine.ReturnAtUtc - now),
-            now < departedAtUtc
-                ? "The inferred departure is in the future; progress is clamped to 0%. Check the system clock or tracker data."
-                : null);
+            DepartureWarning(now, departedAtUtc));
     }
+
+    private static float FractionAt(DateTimeOffset now, DateTimeOffset departure, TimeSpan duration)
+        => (float)Math.Clamp((now - departure).Ticks / (double)duration.Ticks, 0d, 1d);
+
+    private static string? DepartureWarning(DateTimeOffset now, DateTimeOffset departure)
+        => now < departure
+            ? "The inferred departure is in the future; progress is clamped to 0%. Check the system clock or tracker data."
+            : null;
+
+    // Called only within a single voyage state. The cache rebuilds at the return itself.
+    internal static CurrentVoyageProgressPresentation Advance(CurrentVoyageProgressPresentation progress, DateTimeOffset now)
+    {
+        if (progress.State is not (CurrentVoyageProgressState.Underway or CurrentVoyageProgressState.Syncing)
+            || progress.ReturnAtUtc is not { } at) return progress;
+        var countdown = FormatCountdown(at - now);
+        if (progress.DepartedAtUtc is not { } departed || progress.Duration is not { } duration)
+            return progress with { Countdown = countdown };
+        return progress with
+        {
+            Countdown = countdown,
+            Fraction = FractionAt(now, departed, duration),
+            ProgressUnavailableReason = DepartureWarning(now, departed),
+        };
+    }
+
+    internal static FcCurrentVoyageProgressPresentation CreateForFc(IReadOnlyList<SubmarineOperationalProjection> submarines)
+        => Summarize(submarines.Select(sub => sub.CurrentVoyage).OfType<CurrentVoyageProgressPresentation>());
 
     public static FcCurrentVoyageProgressPresentation CreateForFc(
         IEnumerable<SubmarineState> submarines,
         ISubmarineCatalog catalog,
         DateTimeOffset now)
+        => Summarize(submarines.Select(submarine => Create(submarine, catalog, now)));
+
+    private static FcCurrentVoyageProgressPresentation Summarize(IEnumerable<CurrentVoyageProgressPresentation> voyages)
     {
-        var active = submarines
-            .Select(submarine => Create(submarine, catalog, now))
+        var active = voyages
             .Where(progress => progress.IsActive)
             .OrderBy(progress => progress.ReturnAtUtc)
             .ThenBy(progress => progress.SubmarineName, StringComparer.OrdinalIgnoreCase)

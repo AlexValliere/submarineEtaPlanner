@@ -54,11 +54,14 @@ internal sealed record OperationsFcHeaderPresentation(
                 $"In {CurrentVoyageProgressFormatter.FormatCountdown(next - now)}",
             _ => "No known return",
         };
-        var farmReady = projection.Mode == FleetMode.Farming
-            ? "Ready"
-            : projection.Notice?.Label ?? (projection.CompletionP50AtUtc is { } eta
-                ? FormatFarmReady(eta - now)
-                : "Unavailable");
+        var farmReady = projection.Mode switch
+        {
+            FleetMode.Paused => "Paused",
+            FleetMode.Farming => projection.ReadyCount == projection.Submarines.Count ? "Ready" : "Farming",
+            _ when projection.Submarines.All(sub => !sub.IsLeveling || sub.IsTargetComplete) => "Ready",
+            _ => projection.Notice?.Label ?? (projection.CompletionP50AtUtc is { } eta
+                ? FormatFarmReady(eta - now) : "Unavailable"),
+        };
         // Keep each position stable when the expanded list reorders by next action.
         var submarines = projection.Submarines.OrderBy(submarine => submarine.SubmarineId).ToArray();
         return new OperationsFcHeaderPresentation(
@@ -121,6 +124,7 @@ internal sealed record OperationsRankPresentation(string Label, string? Tooltip)
     public static OperationsRankPresentation Create(SubmarineOperationalProjection submarine)
         => submarine.ProjectedRank switch
         {
+            null when submarine.IsInactiveInPort => new($"R{submarine.Rank}", null),
             null => new($"R{submarine.Rank} → ?", submarine.ProjectionUnavailableReason ?? "Projected rank is unavailable."),
             var rank when rank == submarine.Rank => new($"R{submarine.Rank}", null),
             var rank => new($"R{submarine.Rank} → R{rank}", null),
@@ -131,15 +135,14 @@ internal sealed record OperationsCompletionPresentation(string Label, string Too
 {
     public static OperationsCompletionPresentation Create(FcOperationalProjection projection)
     {
-        if (projection.Mode == FleetMode.Farming)
-        {
-            return new OperationsCompletionPresentation(
-                $"Fleet ready · all {projection.Submarines.Count} submarines are at or above R{projection.EffectiveTargetRank}",
-                "Every currently tracked submarine has reached this FC's effective target rank.");
-        }
+        var roles = projection.RoleSummary;
+        if (!roles.HasLeveling)
+            return new($"{FcRoleSummaryFormatter.Format(roles)} · No leveling voyages scheduled",
+                "Farming and paused assignments are excluded from leveling. Current returns are still shown.");
 
-        var prefix = $"Target R{projection.EffectiveTargetRank} · {projection.ReadyCount}/{projection.Submarines.Count} ready";
-        if (!projection.Submarines.Any(sub => sub.EffectiveRole == EffectiveSubmarineRole.Leveling && !sub.IsTargetComplete))
+        var complete = projection.Submarines.Count(sub => sub.IsLeveling && sub.IsTargetComplete);
+        var prefix = $"Target R{projection.EffectiveTargetRank} · {complete}/{roles.LevelingCount} leveling subs at target";
+        if (complete == roles.LevelingCount)
             return new($"{prefix} · No leveling voyages scheduled", "No submarine below the target is assigned to leveling.");
         if (projection.CompletionP50AtUtc is not { } expected)
             return new OperationsCompletionPresentation($"{prefix} · Expected readiness unavailable", "The forecast did not produce a reliable completion date.");

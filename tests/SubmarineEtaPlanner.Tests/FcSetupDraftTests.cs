@@ -1,5 +1,7 @@
 using System.Text.Json;
+using SubmarineEtaPlanner.Planner;
 using Xunit;
+using static SubmarineEtaPlanner.Tests.IncomeProjectionTestData;
 
 namespace SubmarineEtaPlanner.Tests;
 
@@ -63,6 +65,7 @@ public sealed class FcSetupDraftTests
                 {
                     Assignment = SubmarineAssignment.Farming,
                     PinnedFarmingRoute = [8, 3, 5],
+                    CollectionDelayMinutes = 45,
                 },
             },
         };
@@ -79,6 +82,7 @@ public sealed class FcSetupDraftTests
         Assert.Equal(90, restored.CeruleumReserve);
         Assert.Equal(SubmarineAssignment.Farming, restored.Submarines[10].Assignment);
         Assert.Equal([8u, 3u, 5u], restored.Submarines[10].PinnedFarmingRoute);
+        Assert.Equal(45, restored.Submarines[10].CollectionDelayMinutes);
         Assert.Equal(SubmarineAssignment.Auto, restored.Submarines[20].Assignment);
         Assert.Null(restored.Submarines[20].PinnedFarmingRoute);
     }
@@ -188,6 +192,75 @@ public sealed class FcSetupDraftTests
         Assert.Equal(10UL, reverted.FuelHolderCharacterId);
         Assert.Equal(2_400, reverted.ManualCeruleumTanks);
         Assert.Null(reverted.CeruleumReserve);
+    }
+
+    [Fact]
+    public void FarmingDelayPreviewSaveAndResetRespectGlobalDelayAndLeaveLevelingAlone()
+    {
+        var saved = new FcPreferences();
+        var fc = Fc(1, Sub(1, 10), Sub(2, 10));
+        var catalog = new ProjectionCatalog();
+        var settings = Settings;
+        var captured = FcSetupDraft.Capture(saved, [1, 2]);
+        var draft = captured.WithSubmarine(1, captured.Submarines[1] with { CollectionDelayMinutes = 240 });
+        var preview = new FcPreferences
+        {
+            Submarines = draft.Submarines.ToDictionary(pair => pair.Key, pair => pair.Value.ToPreferences()),
+        };
+
+        TimeSpan[] Cycles(FcPreferences prefs)
+        {
+            var routes = FarmingRoutePlanResolver.Resolve(fc, prefs, settings.TargetRank, catalog, catalog);
+            return FarmingCyclePlanBuilder.Build(fc, routes, prefs, settings, Now)
+                .Select(plan => plan.FullCycleDuration).ToArray();
+        }
+
+        decimal? Daily(FcPreferences prefs) => Calculate([fc], new Dictionary<string, FcPreferences> { ["01"] = prefs })
+            .FreeCompanies.Single().Totals.GilPerDay;
+
+        var globalCycle = TimeSpan.FromHours(48);
+        Assert.Equal([globalCycle, globalCycle], Cycles(saved));
+        Assert.Equal([TimeSpan.FromHours(50), globalCycle], Cycles(preview));
+        Assert.Equal(100_000m, Daily(saved));
+        Assert.Equal(98_000m, Daily(preview));
+        Assert.Null(FcSetupDraft.Capture(saved, [1, 2]).Submarines[1].CollectionDelayMinutes);
+
+        var changed = draft.ApplyTo(saved);
+        Assert.True(changed.FuelSettingsChanged);
+        Assert.False(changed.EtaRefreshRequired);
+        Assert.Null(FcSimulationOverride.FromPreferences(saved));
+        Assert.Equal(Cycles(preview), Cycles(saved));
+        Assert.Equal(Daily(preview), Daily(saved));
+        Assert.Equal(120, settings.CollectionDelayMinutes);
+
+        var restored = FcSetupDraft.Capture(saved, [1, 2]);
+        Assert.Equal(240, restored.Submarines[1].CollectionDelayMinutes);
+        var reset = restored.WithSubmarine(1, restored.Submarines[1] with { CollectionDelayMinutes = null });
+        Assert.False(reset.ApplyTo(saved).EtaRefreshRequired);
+        Assert.Empty(saved.Submarines);
+        Assert.Equal([globalCycle, globalCycle], Cycles(saved));
+        Assert.Equal(100_000m, Daily(saved));
+    }
+
+    [Fact]
+    public void DelayCanBeZeroAndSurvivesAssignmentAndPinEditsUntilExplicitlyReset()
+    {
+        var prefs = new FcPreferences();
+        var initial = FcSetupDraft.Capture(prefs, [1]).WithSubmarine(1,
+            new SubmarineSetupDraft(SubmarineAssignment.Auto, null, -5));
+        initial.ApplyTo(prefs);
+        Assert.Equal(0, prefs.Submarines[1].CollectionDelayMinutes);
+
+        var saved = FcSetupDraft.Capture(prefs, [1]);
+        var paused = saved.Submarines[1].WithPinnedFarmingRoute([2, 1]) with { Assignment = SubmarineAssignment.Paused };
+        saved.WithSubmarine(1, paused).ApplyTo(prefs);
+        Assert.Equal(0, prefs.Submarines[1].CollectionDelayMinutes);
+
+        var reset = FcSetupDraft.Capture(prefs, [1]).WithSubmarine(1, paused with { CollectionDelayMinutes = null });
+        Assert.False(reset.ApplyTo(prefs).EtaRefreshRequired);
+        Assert.Null(prefs.Submarines[1].CollectionDelayMinutes);
+        Assert.Equal([2u, 1u], prefs.Submarines[1].PinnedFarmingRoute);
+        Assert.Equal(SubmarineAssignment.Paused, prefs.Submarines[1].Assignment);
     }
 
     [Fact]

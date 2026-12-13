@@ -118,8 +118,10 @@ public sealed class Plugin : IDalamudPlugin
             service,
             catalog,
             () => this.fuelObservationCoordinator.Observations,
+            () => this.fuelObservationCoordinator.StorageStatus,
             characterId => this.fuelObservationCoordinator.ForgetObservation(characterId),
             () => this.balanceObservationCoordinator.Snapshot,
+            () => this.balanceObservationCoordinator.StorageStatus,
             characterId => this.balanceObservationCoordinator.ForgetCharacter(characterId),
             GetSubmarineTrackerState,
             OpenSubmarineTrackerInstaller);

@@ -84,6 +84,7 @@ public sealed class JsonFuelObservationStoreTests
         using (File.Open(directory.FilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
             Assert.Empty(store.Load(warnings));
 
+        Assert.True(store.WritesBlocked);
         Assert.False(store.Save([Observation(1, 10, 97, Utc(2))], warnings));
         Assert.False(store.Save([Observation(1, 10, 96, Utc(3))], warnings));
         Assert.Contains("could not be read", Assert.Single(warnings));
@@ -91,6 +92,7 @@ public sealed class JsonFuelObservationStoreTests
         Assert.Single(Directory.GetFiles(directory.Path));
 
         var reloaded = store.Load(warnings);
+        Assert.False(store.WritesBlocked);
         Assert.Equal([1UL, 2UL], reloaded.Select(item => item.CharacterId));
         Assert.True(store.Save(reloaded, warnings));
     }

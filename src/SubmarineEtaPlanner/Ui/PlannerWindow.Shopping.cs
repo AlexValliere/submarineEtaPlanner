@@ -1,0 +1,106 @@
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility;
+using SubmarineEtaPlanner.Planner;
+
+namespace SubmarineEtaPlanner.Ui;
+
+public sealed partial class PlannerWindow
+{
+    private int shoppingMonths = 1;
+
+    private void DrawFuelShoppingList(IReadOnlyList<FcOperationalProjection> fleets,
+        IReadOnlyDictionary<string, FleetFuelPresentation> fuel, DateTimeOffset now)
+    {
+        ImGui.Spacing();
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(PlannerUi.Muted, "Buy enough for");
+        foreach (var months in FuelShoppingList.Periods)
+        {
+            var label = months == 1 ? "1 month" : $"{months} months";
+            PlannerUi.SameLineIfFits(label);
+            if (PlannerUi.SegmentedButton($"shop-{months}", label, this.shoppingMonths == months))
+                this.shoppingMonths = months;
+        }
+
+        var list = FuelShoppingList.Create(fleets, fuel, now, this.shoppingMonths);
+        var count = list.Rows.Count + list.Omitted.Count;
+        if (count == 0)
+        {
+            PlannerUi.WrappedText("No farming submarines match this view. Try All fleets or clear the search.", PlannerUi.Muted);
+            return;
+        }
+
+        ImGui.Spacing();
+        DrawFuelStorageNotice();
+        using (this.typography.Heading())
+        {
+            PlannerUi.WrappedText(list.Rows.Count == 0 ? "Purchase estimate unavailable" : $"{list.Total:N0} tanks to buy",
+                list.Rows.Count == 0 ? PlannerUi.Amber : PlannerUi.Teal);
+        }
+        var cutoff = now.ToUniversalTime().AddMonths(this.shoppingMonths);
+        PlannerUi.WrappedText($"{list.Rows.Count} of {count} matching farming FCs included · Departures before {cutoff.LocalDateTime:g}",
+            list.Omitted.Count > 0 ? PlannerUi.Amber : PlannerUi.Muted);
+        PlannerUi.WrappedText("Each FC keeps its own safety stock. Extra tanks stay with that FC.", PlannerUi.Muted);
+        if (list.Rows.Count > 0)
+        {
+            ImGui.Spacing();
+            if (ImGui.GetContentRegionAvail().X < 730f * ImGuiHelpers.GlobalScale)
+            {
+                foreach (var row in list.Rows)
+                {
+                    ImGui.Separator();
+                    PlannerUi.WrappedText($"{row.Fleet.DisplayName} · {row.TanksToBuy:N0} to buy", PlannerUi.Teal);
+                    PlannerUi.WrappedText($"{row.Fuel.HolderLabel} · {row.Fuel.Forecast.Reserve:N0} reserved");
+                    PlannerUi.WrappedText($"Refill before {ShoppingDeadline(row, now)}", FuelStatusColor(row.Fuel));
+                }
+            }
+            else DrawShoppingTable(list.Rows, now);
+        }
+
+        if (list.Omitted.Count == 0) return;
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.TextColored(PlannerUi.Amber, $"Excluded from total ({list.Omitted.Count})");
+        foreach (var omitted in list.Omitted)
+        {
+            ImGui.Spacing();
+            PlannerUi.WrappedText(omitted.Fleet.DisplayName);
+            var label = omitted.CheckStock ? "Update stock" : "FC Setup";
+            PlannerUi.SameLineIfFits(label);
+            if (ImGui.SmallButton($"{label}##shop-setup-{omitted.Fleet.FcIdKey}"))
+                RequestFcNavigation(omitted.Fleet.FcIdKey, PlannerPage.FcSetup, fuel: true);
+            PlannerUi.WrappedText(omitted.Reason, PlannerUi.Amber);
+        }
+    }
+
+    private static string ShoppingDeadline(FuelShoppingRow row, DateTimeOffset now)
+        => row.Fuel.Forecast.RefillBeforeUtc is { } time
+            ? time <= now ? "Now" : time.LocalDateTime.ToString("g")
+            : "Beyond forecast";
+
+    private static void DrawShoppingTable(IReadOnlyList<FuelShoppingRow> rows, DateTimeOffset now)
+    {
+        if (!ImGui.BeginTable("shop-purchases", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerV |
+                ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.NoSavedSettings)) return;
+        ImGui.TableSetupColumn("Refill before", ImGuiTableColumnFlags.WidthStretch, 1.15f);
+        ImGui.TableSetupColumn("FC · World", ImGuiTableColumnFlags.WidthStretch, 1.1f);
+        ImGui.TableSetupColumn("Fuel holder", ImGuiTableColumnFlags.WidthStretch, 1.6f);
+        ImGui.TableSetupColumn("Reserve", ImGuiTableColumnFlags.WidthStretch, .72f);
+        ImGui.TableSetupColumn("To buy", ImGuiTableColumnFlags.WidthStretch, .8f);
+        ImGui.TableHeadersRow();
+        foreach (var row in rows)
+        {
+            ImGui.TableNextRow();
+            ImGui.TableNextColumn();
+            PlannerUi.WrappedText(ShoppingDeadline(row, now), FuelStatusColor(row.Fuel));
+            ImGui.TableNextColumn();
+            PlannerUi.WrappedText(row.Fleet.DisplayName);
+            ImGui.TableNextColumn();
+            PlannerUi.WrappedText(row.Fuel.HolderLabel);
+            PlannerUi.Tooltip(FuelStockPresentation.Describe(row.Fuel.Stock, now).ResultLine);
+            DrawTableText(row.Fuel.Forecast.Reserve.ToString("N0"), rightAligned: true);
+            DrawTableText(row.TanksToBuy.ToString("N0"), rightAligned: true);
+        }
+        ImGui.EndTable();
+    }
+}

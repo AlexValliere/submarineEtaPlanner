@@ -571,7 +571,8 @@ public sealed class EtaPlannerIncrementalTests
         public IReadOnlyList<FcState> Read(
             EtaSettings settings,
             ICollection<string> warnings,
-            IReadOnlySet<string>? hiddenFreeCompanyIds = null)
+            IReadOnlySet<string>? hiddenFreeCompanyIds = null,
+            CancellationToken cancellationToken = default)
         {
             LastHiddenFreeCompanyIds = hiddenFreeCompanyIds ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             return FreeCompanies;

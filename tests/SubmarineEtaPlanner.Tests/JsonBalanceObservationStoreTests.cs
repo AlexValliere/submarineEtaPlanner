@@ -27,6 +27,26 @@ public sealed class JsonBalanceObservationStoreTests
     }
 
     [Fact]
+    public void ReadLockPreservesTheExistingFileUntilReload()
+    {
+        using var directory = new TempDirectory();
+        var store = new JsonBalanceObservationStore(directory.Path);
+        var warnings = new List<string>();
+        Assert.Empty(store.Load(warnings).Characters);
+        Assert.False(store.WritesBlocked);
+        Assert.Empty(warnings);
+        Assert.True(store.Save(new([new(1, 10, "One", "Cerberus", 100, Now, false)], []), warnings));
+        var original = File.ReadAllText(directory.Path);
+        using (File.Open(directory.Path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            Assert.Empty(store.Load(warnings).Characters);
+        Assert.True(store.WritesBlocked);
+        Assert.False(store.Save(GilBalanceSnapshot.Empty, warnings));
+        Assert.Equal(original, File.ReadAllText(directory.Path));
+        Assert.Equal(100, Assert.Single(store.Load(warnings).Characters).Gil);
+        Assert.False(store.WritesBlocked);
+    }
+
+    [Fact]
     public void FutureVersionCannotBeOverwritten()
     {
         using var directory = new TempDirectory();

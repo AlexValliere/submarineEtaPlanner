@@ -6,27 +6,24 @@ namespace SubmarineEtaPlanner.Ui;
 
 public sealed partial class PlannerWindow
 {
-    private readonly PresentationCache<FleetFuelPresentation> fuelPresentationCache = new();
+    private readonly FleetFuelCache fuelPresentationCache;
 
     private FleetFuelPresentation GetFuelPresentation(FcOperationalProjection projection, DateTimeOffset now)
     {
         var preferences = this.configuration.GetFcPreferences(projection.State.FcIdKey);
         var stock = ResolveFuelStock(projection.State, preferences);
-        var key = FuelPresentationFingerprint.Create(projection.State, preferences, projection.EffectiveTargetRank,
-            this.configuration.Settings.CollectionDelayMinutes, stock);
-        return this.fuelPresentationCache.Get(projection.State.FcIdKey, key, now, () =>
-        {
-            var fuel = BuildFuelPresentation(projection.State, projection.EffectiveTargetRank, preferences, stock, now);
-            var boundary = projection.State.Submarines.Select(sub => sub.ReturnAtUtc)
-                .Concat(fuel.Cycles.Select(cycle => cycle.NextDepartureAtUtc))
-                .Where(value => value > now).Select(value => (DateTimeOffset?)value).Min();
-            return (fuel, boundary);
-        });
+        return this.fuelPresentationCache.Get(projection.State, projection.EffectiveTargetRank,
+            preferences, stock, this.configuration.Settings, now);
     }
+
+    private FleetFuelPresentation GetDraftFuelPresentation(FcState fc, int target,
+        FcPreferences preferences, ResolvedFuelStock stock, DateTimeOffset now)
+        => this.fuelPresentationCache.Get(fc, target, preferences, stock, this.configuration.Settings, now, draft: true);
 
     private static string CompactFuelLabel(FleetFuelPresentation fuel, bool shortLabel = false)
     {
         if (!fuel.HasFarming) return "Fuel: —";
+        if (fuel.NeedsStockCheck) return shortLabel ? "Check stock" : $"Check stock · {fuel.StockCheckMessage}";
         var forecast = fuel.Forecast;
         if (forecast.Status == FuelRunwayStatus.Unavailable) return shortLabel ? "Fuel unavailable" : $"Fuel unavailable · {fuel.UnavailableReason}";
         var refill = forecast.RefillBeforeUtc is { } time ? $" · refill before {FuelDeadlinePresentation.FormatCompact(time)}" : "";
@@ -35,7 +32,7 @@ public sealed partial class PlannerWindow
     }
 
     private static System.Numerics.Vector4 FuelStatusColor(FleetFuelPresentation fuel)
-        => fuel.Forecast.Status switch
+        => fuel.NeedsStockCheck ? PlannerUi.Amber : fuel.Forecast.Status switch
         {
             FuelRunwayStatus.Healthy when fuel.HasFarming => PlannerUi.Green,
             FuelRunwayStatus.Critical => PlannerUi.Red,
@@ -44,12 +41,20 @@ public sealed partial class PlannerWindow
             _ => PlannerUi.Muted,
         };
 
+    private void DrawStockCheck(FcOperationalProjection fc, FleetFuelPresentation fuel)
+    {
+        PlannerUi.WrappedText(fuel.StockCheckMessage, PlannerUi.Amber);
+        if (ImGui.SmallButton($"Update stock##check-stock-{fc.State.FcIdKey}"))
+            RequestFcNavigation(fc.State.FcIdKey, PlannerPage.FcSetup, fuel: true);
+    }
+
     private void DrawFuelRunway(FcOperationalProjection projection, FleetFuelPresentation fuel, DateTimeOffset now)
     {
         if (!fuel.HasFarming) return;
         var open = ImGui.CollapsingHeader($"Fuel details##fuel-details-{projection.State.FcIdKey}");
-        PlannerUi.WrappedText(CompactFuelLabel(fuel), FuelStatusColor(fuel));
+        if (!fuel.NeedsStockCheck) PlannerUi.WrappedText(CompactFuelLabel(fuel), FuelStatusColor(fuel));
         if (!open) return;
+        DrawFuelStorageNotice();
         if (ImGui.SmallButton($"Fuel setup##fuel-setup-{projection.State.FcIdKey}"))
             RequestFcNavigation(projection.State.FcIdKey, PlannerPage.FcSetup, fuel: true);
         var forecast = fuel.Forecast;
@@ -157,42 +162,6 @@ public sealed partial class PlannerWindow
             preferences.FuelHolderCharacterId,
             preferences.ManualCeruleumTanks.GetValueOrDefault(),
             this.getFuelObservations());
-
-    private FleetFuelPresentation BuildFuelPresentation(
-        FcState freeCompany,
-        int effectiveTargetRank,
-        FcPreferences preferences,
-        ResolvedFuelStock stock,
-        DateTimeOffset now)
-    {
-        var routePlans = FarmingRoutePlanResolver.Resolve(
-            freeCompany,
-            preferences,
-            effectiveTargetRank,
-            this.catalog,
-            this.operationalCatalog);
-        var cycles = FarmingCyclePlanBuilder.Build(
-            freeCompany,
-            routePlans,
-            preferences,
-            this.configuration.Settings,
-            now,
-            this.catalog);
-
-        var forecast = FuelRunwayCalculator.Calculate(
-            stock,
-            cycles,
-            routePlans.Count,
-            preferences.CeruleumReserve,
-            now);
-        if (routePlans.Any(plan => plan.Source == FarmingRouteSource.Pinned && !plan.IsUsable))
-        {
-            var reasons = routePlans.Where(plan => plan.Source == FarmingRouteSource.Pinned && !plan.IsUsable)
-                .Select(plan => $"{plan.SubmarineName} · Review pin in FC Setup. {string.Join(" ", plan.Warnings)}");
-            forecast = forecast with { Warnings = [.. reasons, .. forecast.Warnings] };
-        }
-        return new FleetFuelPresentation(stock, routePlans, cycles, forecast);
-    }
 
     private static string FormatFuelStock(FuelRunwayForecast forecast)
     {

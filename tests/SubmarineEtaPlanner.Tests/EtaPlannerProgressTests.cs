@@ -8,6 +8,26 @@ namespace SubmarineEtaPlanner.Tests;
 public sealed class EtaPlannerProgressTests
 {
     [Fact]
+    public void ReadReceivesTheRefreshTokenAndCancellationCannotPublishProgress()
+    {
+        var catalog = new CompatSubmarineCatalog();
+        var graph = new RouteUnlockGraph(catalog);
+        using var stop = new CancellationTokenSource();
+        var reader = new StubStateReader([], token =>
+        {
+            Assert.Equal(stop.Token, token);
+            stop.Cancel();
+        });
+        var service = new EtaPlannerService(reader, new EtaSimulator(
+            new BuildResolver(catalog), graph, new RouteSelector(catalog, graph), catalog));
+        var progress = new List<EtaPlannerSnapshot>();
+        var cancelled = Assert.Throws<OperationCanceledException>(() =>
+            service.Calculate(EtaSettings.CreateDefault(), DateTimeOffset.UtcNow, stop.Token, progress.Add));
+        Assert.Equal(stop.Token, cancelled.CancellationToken);
+        Assert.Empty(progress);
+    }
+
+    [Fact]
     public void SequentialCalculationPublishesEveryFcBeforeResultsAreReady()
     {
         var catalog = new CompatSubmarineCatalog();
@@ -69,7 +89,8 @@ public sealed class EtaPlannerProgressTests
         return new FcState(fcId, tag, "World", new HashSet<uint> { 1 }, new HashSet<uint> { 1 }, [submarine]);
     }
 
-    private sealed class StubStateReader(IReadOnlyList<FcState> freeCompanies) : ISubmarineTrackerStateReader
+    private sealed class StubStateReader(IReadOnlyList<FcState> freeCompanies, Action<CancellationToken>? onRead = null)
+        : ISubmarineTrackerStateReader
     {
         public SubmarineTrackerDataFingerprint GetDataFingerprint(EtaSettings settings)
             => SubmarineTrackerDataFingerprint.Capture("test.db");
@@ -77,8 +98,12 @@ public sealed class EtaPlannerProgressTests
         public IReadOnlyList<FcState> Read(
             EtaSettings settings,
             ICollection<string> warnings,
-            IReadOnlySet<string>? hiddenFreeCompanyIds = null)
-            => freeCompanies;
+            IReadOnlySet<string>? hiddenFreeCompanyIds = null,
+            CancellationToken cancellationToken = default)
+        {
+            onRead?.Invoke(cancellationToken);
+            return freeCompanies;
+        }
     }
 
     private sealed class StubDataDiagnostics(IReadOnlyList<string> warnings) : IPlannerDataDiagnostics

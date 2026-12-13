@@ -16,6 +16,17 @@ internal readonly record struct ReturnSlotLayout(int Columns, int Rows, float Wi
     }
 }
 
+internal readonly record struct AgendaRowLayout(float TimeWidth, float IdentityWidth, bool Stacked)
+{
+    public static AgendaRowLayout Measure(float width, float longestTime, float gap, float scale)
+    {
+        var remaining = width - longestTime - gap;
+        return remaining >= 200f * scale
+            ? new(longestTime, remaining, false)
+            : new(Math.Max(1f, width), Math.Max(1f, width), true);
+    }
+}
+
 /// <summary>One tracked voyage, independent of the FC's next action and future farming schedule.</summary>
 internal readonly record struct OperationsReturn(
     FcState Fleet, SubmarineOperationalProjection Submarine, DateTimeOffset? ReturnAtUtc)
@@ -40,11 +51,29 @@ internal readonly record struct OperationsReturn(
 
     public static IEnumerable<OperationsReturn> Timeline(
         IEnumerable<FcOperationalProjection> fleets, DateTimeOffset now, TimeSpan window)
-        => fleets.SelectMany(fc => fc.Submarines.Select(sub => Create(fc.State, sub)))
-            .Where(item => item.IsWithin(now, window))
+        => Agenda(fleets, now, window).Upcoming;
+
+    public static (OperationsReturn[] Ready, OperationsReturn[] Upcoming) Agenda(
+        IEnumerable<FcOperationalProjection> fleets, DateTimeOffset now, TimeSpan window)
+    {
+        var returns = fleets.SelectMany(fc => fc.Submarines.Select(sub => Create(fc.State, sub)))
+            .Where(item => item.Submarine.IsReturnDue || item.IsWithin(now, window))
             .OrderBy(item => item.ReturnAtUtc)
             .ThenBy(item => item.Fleet.FcIdKey, StringComparer.Ordinal)
-            .ThenBy(item => item.Submarine.SubmarineId);
+            .ThenBy(item => item.Submarine.SubmarineId)
+            .ToArray();
+        return (returns.Where(item => item.Submarine.IsReturnDue).ToArray(),
+            returns.Where(item => !item.Submarine.IsReturnDue).ToArray());
+    }
+
+    public string AgendaTimeLabel(OperationsTimeMode mode, DateTimeOffset now, TimeZoneInfo zone)
+    {
+        if (ReturnAtUtc is not { } at) return StateLabel;
+        if (Submarine.IsReturnDue) return $"{StateLabel} · {TimeZoneInfo.ConvertTime(at, zone):d MMM HH:mm}";
+        var left = TimeLeftLabel(now);
+        var local = LocalReturnLabel(now, zone);
+        return mode == OperationsTimeMode.LocalReturn ? $"Soon · {local} · {left}" : $"Soon · {left} · {local}";
+    }
 
     public string TimeLeftLabel(DateTimeOffset now)
     {

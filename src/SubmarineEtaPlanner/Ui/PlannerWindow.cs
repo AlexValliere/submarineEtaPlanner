@@ -42,8 +42,10 @@ public sealed partial class PlannerWindow : Window
     private readonly IRouteOperationalCatalog operationalCatalog;
     private readonly IRouteSelectionCatalog routeSelectionCatalog;
     private readonly Func<IReadOnlyList<CharacterFuelObservation>> getFuelObservations;
+    private readonly Func<ObservationStorageStatus> getFuelStorageStatus;
     private readonly Action<ulong> forgetFuelObservation;
     private readonly Func<GilBalanceSnapshot> getGilBalances;
+    private readonly Func<ObservationStorageStatus> getBalanceStorageStatus;
     private readonly Action<ulong> forgetWalletObservation;
     private readonly Func<SubmarineTrackerDependencyState> getSubmarineTrackerState;
     private readonly Action<bool> openSubmarineTrackerInstaller;
@@ -76,8 +78,10 @@ public sealed partial class PlannerWindow : Window
         EtaPlannerService plannerService,
         ISubmarineCatalog catalog,
         Func<IReadOnlyList<CharacterFuelObservation>> getFuelObservations,
+        Func<ObservationStorageStatus> getFuelStorageStatus,
         Action<ulong> forgetFuelObservation,
         Func<GilBalanceSnapshot> getGilBalances,
+        Func<ObservationStorageStatus> getBalanceStorageStatus,
         Action<ulong> forgetWalletObservation,
         Func<SubmarineTrackerDependencyState> getSubmarineTrackerState,
         Action<bool> openSubmarineTrackerInstaller)
@@ -90,11 +94,14 @@ public sealed partial class PlannerWindow : Window
         this.catalog = catalog;
         this.operationalCatalog = catalog as IRouteOperationalCatalog ??
             throw new ArgumentException("The submarine catalog must provide route operational data.", nameof(catalog));
+        this.fuelPresentationCache = new FleetFuelCache(catalog, this.operationalCatalog);
         this.routeSelectionCatalog = catalog as IRouteSelectionCatalog ??
             throw new ArgumentException("The submarine catalog must provide route selection data.", nameof(catalog));
         this.getFuelObservations = getFuelObservations ?? throw new ArgumentNullException(nameof(getFuelObservations));
+        this.getFuelStorageStatus = getFuelStorageStatus;
         this.forgetFuelObservation = forgetFuelObservation ?? throw new ArgumentNullException(nameof(forgetFuelObservation));
         this.getGilBalances = getGilBalances ?? throw new ArgumentNullException(nameof(getGilBalances));
+        this.getBalanceStorageStatus = getBalanceStorageStatus;
         this.forgetWalletObservation = forgetWalletObservation ?? throw new ArgumentNullException(nameof(forgetWalletObservation));
         this.getSubmarineTrackerState = getSubmarineTrackerState;
         this.openSubmarineTrackerInstaller = openSubmarineTrackerInstaller;
@@ -183,6 +190,11 @@ public sealed partial class PlannerWindow : Window
 
     public override void Draw()
     {
+#if PLANNER_DEV
+        var drawStart = Stopwatch.GetTimestamp();
+        var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+        this.drawFleetCount = 0;
+#endif
         CompleteRefreshIfReady();
         RefreshWhenTrackerDataSettles();
 
@@ -267,6 +279,9 @@ public sealed partial class PlannerWindow : Window
         }
 
         ImGui.EndChild();
+#if PLANNER_DEV
+        RecordDevDraw(drawStart, allocatedBefore);
+#endif
         DrawNavigationDialog();
     }
 

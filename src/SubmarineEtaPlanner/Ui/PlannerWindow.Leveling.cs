@@ -39,7 +39,7 @@ public sealed partial class PlannerWindow
             .OrderByDescending(IsFavorite)
             .ThenBy(projection => this.configuration.LevelingSort switch
             {
-                LevelingSort.LowestRank => projection.Submarines.Min(submarine => submarine.Rank),
+                LevelingSort.LowestRank => projection.Submarines.Where(sub => sub.IsLeveling).Min(sub => sub.Rank),
                 _ => 0,
             })
             .ThenBy(projection => this.configuration.LevelingSort switch
@@ -58,7 +58,7 @@ public sealed partial class PlannerWindow
             projection => projection.State.FcIdKey,
             projection => new OperationsHeaderRenderContext(
                 OperationsFcHeaderPresentation.Create(projection, false, now),
-                CurrentVoyageProgressFormatter.CreateForFc(projection.State.Submarines, this.catalog, now)));
+                CurrentVoyageProgressFormatter.CreateForFc(projection.Submarines)));
         var headerLayout = CalculateOperationsHeaderLayout(
             headerContexts.Values.Select(context => context.Presentation),
             ImGui.GetContentRegionAvail().X - FavoriteControlWidth);
@@ -108,6 +108,9 @@ public sealed partial class PlannerWindow
 
     private void DrawLevelingSubmarineTable(FcOperationalProjection projection, DateTimeOffset now)
     {
+        string TargetEta(SubmarineOperationalProjection sub)
+            => sub.TargetLabel(sub.TargetEtaAtUtc is { } eta ? FormatRelative(eta, now) : null);
+
         var layout = CalculateResponsiveTableLayout(
             ImGui.GetContentRegionAvail().X,
             new ResponsiveTableColumn("Submarine", projection.Submarines.Select(submarine => submarine.Name), 125, 230),
@@ -115,9 +118,9 @@ public sealed partial class PlannerWindow
             new ResponsiveTableColumn("Build", projection.Submarines.Select(submarine => submarine.CurrentBuild.Code), 72, 100),
             new ResponsiveTableColumn("State", projection.Submarines.Select(submarine => CompactOperationalStatePresentation.Create(submarine, now).Label), 115, 190),
             new ResponsiveTableColumn("Current / next route", projection.Submarines.Select(submarine => FormatCompactRoute(submarine.DisplayedRoute)), 170, 420, Flexible: true, FlexWeight: 1.5f, FillRemaining: true),
-            new ResponsiveTableColumn("Purpose", projection.Submarines.Select(submarine => submarine.RoutePurpose.ToString()), 82, 145),
-            new ResponsiveTableColumn("Expected EXP", projection.Submarines.Select(submarine => submarine.ExpectedExp?.ToString("N0") ?? "Unavailable"), 105, 145),
-            new ResponsiveTableColumn("Target ETA", projection.Submarines.Select(submarine => submarine.Rank >= submarine.EffectiveTargetRank ? "Ready" : submarine.TargetEtaAtUtc is { } eta ? FormatRelative(eta, now) : "Unavailable"), 105, 155));
+            new ResponsiveTableColumn("Assignment", projection.Submarines.Select(submarine => submarine.AssignmentLabel), 100, 175),
+            new ResponsiveTableColumn("Expected EXP", projection.Submarines.Select(submarine => submarine.ExpectedExpLabel), 105, 145),
+            new ResponsiveTableColumn("Target ETA", projection.Submarines.Select(TargetEta), 105, 230));
         var flags = ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.Resizable | ImGuiTableFlags.SizingFixedFit;
         if (layout.RequiresHorizontalScroll)
             flags |= ImGuiTableFlags.ScrollX;
@@ -187,7 +190,7 @@ public sealed partial class PlannerWindow
             ImGui.TableNextColumn();
             DrawCompactRoute(submarine.DisplayedRoute);
             if ((submarine.State is OperationalState.Underway or OperationalState.ReadyToCollect) &&
-                submarine.Rank < submarine.EffectiveTargetRank &&
+                submarine.IsLeveling && !submarine.IsTargetComplete &&
                 submarine.RecommendedNextRoute.Count > 0)
             {
                 ImGui.SameLine();
@@ -197,13 +200,11 @@ public sealed partial class PlannerWindow
             }
             if (submarine.AlternativeRoutes.Count > 1 && ImGui.IsItemHovered())
                 PlannerUi.Tooltip("Conditional recommendation: alternative routes remain possible depending on unlock outcomes.");
-            DrawTableText(submarine.RoutePurpose.ToString());
-            DrawTableText(submarine.ExpectedExp is { } exp ? exp.ToString("N0") : "Unavailable");
+            DrawTableText(submarine.AssignmentLabel);
+            DrawTableText(submarine.ExpectedExpLabel);
             if (submarine.ExpectedExp is null && submarine.ProjectionUnavailableReason is not null)
                 PlannerUi.Tooltip(submarine.ProjectionUnavailableReason);
-            DrawTableText(submarine.Rank >= submarine.EffectiveTargetRank
-                ? "Ready"
-                : submarine.TargetEtaAtUtc is { } eta ? FormatRelative(eta, now) : "Unavailable");
+            DrawTableText(TargetEta(submarine));
         }
         ImGui.EndTable();
     }
@@ -221,7 +222,13 @@ public sealed partial class PlannerWindow
             ImGui.Spacing();
             PlannerUi.IconText(FontAwesomeIcon.Ship, $"{submarine.Name} voyage forecast", PlannerUi.Teal);
             var result = projection.Result?.PerSubResults.FirstOrDefault(item => item.SubmarineId == submarine.SubmarineId);
-            if (result is null)
+            if (!submarine.IsLeveling || submarine.IsTargetComplete)
+            {
+                PlannerUi.WrappedText($"{submarine.AssignmentLabel} · {submarine.TargetLabel(null)}", PlannerUi.Muted);
+                var fuel = GetFuelPresentation(projection, now);
+                DrawOperationsRouteDetails(OperationsReturn.Create(projection.State, submarine), fuel);
+            }
+            else if (result is null)
             {
                 PlannerUi.Callout(
                     "forecast-unavailable",

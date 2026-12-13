@@ -16,6 +16,9 @@ public sealed class RecommendedActionFormatterTests
     [InlineData(RecommendedAction.SendFarmingRouteNow, "Send farming route now")]
     [InlineData(RecommendedAction.ResendFarmingRouteAfterCollection, "Resend farming route after collection")]
     [InlineData(RecommendedAction.Paused, "Paused")]
+    [InlineData(RecommendedAction.CheckWorkshop, "Check the workshop for this return")]
+    [InlineData(RecommendedAction.TargetReached, "Target reached. No further leveling voyages are planned.")]
+    [InlineData(RecommendedAction.CollectOnly, "Collect this return. No further voyages are planned.")]
     public void FormatsExactUserFacingWording(RecommendedAction action, string expected)
     {
         Assert.Equal(expected, RecommendedActionFormatter.Format(action));

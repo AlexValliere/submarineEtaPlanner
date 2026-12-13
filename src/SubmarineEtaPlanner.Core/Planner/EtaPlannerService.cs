@@ -48,6 +48,7 @@ public sealed class EtaPlannerService(
         EtaPlannerSnapshot? previousSnapshot = null,
         ForecastRefreshMode refreshMode = ForecastRefreshMode.Full)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var settings = request.GlobalSettings;
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         routeSearchDiagnostics?.ResetRouteSearchMetrics();
@@ -57,10 +58,11 @@ public sealed class EtaPlannerService(
         IReadOnlyList<FcState> tracked;
         try
         {
-            tracked = stateReader.Read(settings, warnings, request.HiddenFreeCompanyIds);
+            tracked = stateReader.Read(settings, warnings, request.HiddenFreeCompanyIds, cancellationToken);
         }
         catch (IOException ex)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             // Never publish an empty progress update or advance the last successful read time.
             if (previousSnapshot is null)
                 return new EtaPlannerSnapshot(now, [], [], [ex.Message], CalculationStatus.Failed, ex.Message);
@@ -71,6 +73,7 @@ public sealed class EtaPlannerService(
                 IsRunning = false,
             };
         }
+        cancellationToken.ThrowIfCancellationRequested();
         var trackedFcStates = tracked.Select(EnsureFingerprint).ToArray();
         var fcStates = trackedFcStates
             .Where(fc => !request.HiddenFreeCompanyIds.Contains(fc.FcIdKey))
@@ -231,6 +234,7 @@ public sealed class EtaPlannerService(
 
         void Publish(bool isRunning) => reportProgress?.Invoke(CreateSnapshot(isRunning));
 
+        cancellationToken.ThrowIfCancellationRequested();
         Publish(isRunning: true);
 
         var calculationOrder = fcStates

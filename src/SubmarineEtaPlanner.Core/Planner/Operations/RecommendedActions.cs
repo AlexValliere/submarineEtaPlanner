@@ -13,6 +13,8 @@ public enum RecommendedAction
     ResendFarmingRouteAfterCollection,
     Paused,
     CheckWorkshop,
+    TargetReached,
+    CollectOnly,
 }
 
 public static class RecommendedActionFormatter
@@ -31,6 +33,8 @@ public static class RecommendedActionFormatter
             RecommendedAction.ResendFarmingRouteAfterCollection => "Resend farming route after collection",
             RecommendedAction.Paused => "Paused",
             RecommendedAction.CheckWorkshop => "Check the workshop for this return",
+            RecommendedAction.TargetReached => "Target reached. No further leveling voyages are planned.",
+            RecommendedAction.CollectOnly => "Collect this return. No further voyages are planned.",
             _ => throw new ArgumentOutOfRangeException(nameof(action), action, "Unknown recommended action."),
         };
 }

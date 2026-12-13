@@ -85,7 +85,7 @@ public static class FuelStockPresentation
         return CharacterLabel(observation.CharacterName, observation.World);
     }
 
-    private static string CharacterLabel(string? characterName, string? world)
+    internal static string CharacterLabel(string? characterName, string? world)
     {
         var name = string.IsNullOrWhiteSpace(characterName) ? "Unknown character" : characterName;
         var worldName = string.IsNullOrWhiteSpace(world) ? "Unknown world" : world;

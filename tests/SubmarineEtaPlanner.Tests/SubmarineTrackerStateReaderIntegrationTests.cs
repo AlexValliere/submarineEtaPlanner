@@ -11,6 +11,106 @@ public sealed class SubmarineTrackerStateReaderIntegrationTests
 {
     private const ulong GameFreeCompanyId = 9_876_543_210;
 
+    [Fact]
+    public void CancellingWhileReadingLootAbortsTheSnapshotAndReleasesTheDatabase()
+    {
+        var directory = Directory.CreateTempSubdirectory("seta-tracker-cancel-loot-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, "tracker.db");
+            CreateDatabase(path);
+            // Inconsistent sector stats cause a warning as the first voyage is emitted.
+            Execute(path, "UPDATE loot SET Rank = 75 WHERE Sector = 7");
+            var settings = EtaSettings.CreateDefault() with { SubmarineTrackerDatabasePathOverride = path };
+            using var cancel = new CancellationTokenSource();
+            var warnings = new CancelOnWarning(cancel);
+            var reader = new SubmarineTrackerStateReader();
+            var interrupted = Assert.Throws<OperationCanceledException>(
+                () => reader.Read(settings, warnings, cancellationToken: cancel.Token));
+            Assert.Equal(cancel.Token, interrupted.CancellationToken);
+            Assert.Contains("inconsistent rank", Assert.Single(warnings));
+
+            Execute(path, "UPDATE loot SET Rank = 73 WHERE Sector = 7");
+            using var retry = new CancellationTokenSource();
+            var fc = Assert.Single(reader.Read(settings, new List<string>(), cancellationToken: retry.Token));
+            Assert.Equal(IncomeHistoryReadStatus.Available, fc.IncomeHistory.Status);
+            Assert.Equal(81_000, fc.RecordedSalvageGil);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    private sealed class CancelOnWarning(CancellationTokenSource cancellation) : System.Collections.ObjectModel.Collection<string>
+    {
+        protected override void InsertItem(int index, string item)
+        {
+            base.InsertItem(index, item);
+            cancellation.Cancel();
+        }
+    }
+
+    [Fact]
+    public void IncrementalRefreshReadsLootEditsAndRestoresHistoryAfterVisibilityChanges()
+    {
+        var directory = Directory.CreateTempSubdirectory("seta-tracker-stream-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, "tracker.db");
+            CreateDatabase(path);
+            var settings = EtaSettings.CreateDefault() with { SubmarineTrackerDatabasePathOverride = path, TargetRank = 1 };
+            var catalog = new CompatSubmarineCatalog();
+            var graph = new RouteUnlockGraph(catalog);
+            var service = new EtaPlannerService(new SubmarineTrackerStateReader(),
+                new EtaSimulator(new BuildResolver(catalog), graph, new RouteSelector(catalog, graph), catalog));
+            var now = DateTimeOffset.UtcNow;
+            using var stop = new CancellationTokenSource();
+            var initial = service.Calculate(settings, now, stop.Token);
+            var fc = Assert.Single(initial.FreeCompanies);
+            Assert.Equal(81_000, fc.RecordedSalvageGil);
+            Execute(path, "UPDATE loot SET PrimaryCount = 3 WHERE Sector = 7");
+            var updated = service.Calculate(settings, now, stop.Token, null, initial, ForecastRefreshMode.Incremental);
+            var updatedFc = Assert.Single(updated.FreeCompanies);
+            Assert.Equal(fc.DataFingerprint, updatedFc.DataFingerprint);
+            Assert.Equal(89_000, updatedFc.RecordedSalvageGil);
+            Assert.Equal(1, updated.Metrics!.ReusedFreeCompanies);
+
+            var hiddenRequest = PlannerCalculationRequest.FromGlobalSettings(settings) with
+            {
+                HiddenFreeCompanyIds = new HashSet<string> { fc.FcIdKey },
+            };
+            var hidden = service.Calculate(hiddenRequest, now, stop.Token, null, updated, ForecastRefreshMode.Incremental);
+            Assert.Empty(Assert.Single(Assert.Single(hidden.FreeCompanies).Submarines).VoyageHistory);
+            Execute(path, "UPDATE loot SET PrimaryCount = 4 WHERE Sector = 7");
+            var restored = service.Calculate(settings, now, stop.Token, null, hidden, ForecastRefreshMode.Incremental);
+            Assert.Equal(97_000, Assert.Single(restored.FreeCompanies).RecordedSalvageGil);
+
+            Execute(path, "ALTER TABLE loot DROP COLUMN Sector");
+            var broken = service.Calculate(settings, now, stop.Token, null, restored, ForecastRefreshMode.Full);
+            AssertHistoryUnavailable(Assert.Single(broken.FreeCompanies));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Theory]
+    [InlineData("PrimaryCount = 'not-a-number'")]
+    [InlineData("Sector = -1")]
+    public void InvalidLateLootRowCannotPublishPartialOrZeroGilHistory(string corruption)
+    {
+        var directory = Directory.CreateTempSubdirectory("seta-tracker-corrupt-row-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, "tracker.db");
+            CreateDatabase(path);
+            Execute(path, $"UPDATE loot SET {corruption} WHERE Return = 1700300000");
+            var settings = EtaSettings.CreateDefault() with { SubmarineTrackerDatabasePathOverride = path };
+            var warnings = new List<string>();
+            var fc = Assert.Single(new SubmarineTrackerStateReader().Read(settings, warnings));
+            AssertHistoryUnavailable(fc);
+            Assert.Empty(Assert.Single(fc.Submarines).VoyageHistory);
+            Assert.Contains("Could not read", Assert.Single(warnings));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

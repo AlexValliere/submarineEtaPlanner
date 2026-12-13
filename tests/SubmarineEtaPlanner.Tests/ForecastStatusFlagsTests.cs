@@ -309,7 +309,8 @@ public sealed class ForecastStatusFlagsTests
         public IReadOnlyList<FcState> Read(
             EtaSettings settings,
             ICollection<string> readWarnings,
-            IReadOnlySet<string>? hiddenFreeCompanyIds = null)
+            IReadOnlySet<string>? hiddenFreeCompanyIds = null,
+            CancellationToken cancellationToken = default)
         {
             foreach (var warning in warnings ?? [])
                 readWarnings.Add(warning);

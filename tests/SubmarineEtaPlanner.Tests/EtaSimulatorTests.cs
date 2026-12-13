@@ -1379,6 +1379,23 @@ public sealed class EtaSimulatorTests
     }
 
     [Fact]
+    public void FuelRemovalPopupOpensInTheModalScopeAndOnlyConfirmationForgets()
+    {
+        var root = Path.GetDirectoryName(FindRepoJson())!;
+        var page = File.ReadAllText(Path.Combine(root, "src", "SubmarineEtaPlanner", "Ui", "PlannerWindow.FcSetup.cs"));
+        var modal = page.IndexOf("private void DrawForgetFuelObservationModal()", StringComparison.Ordinal);
+        var open = page.IndexOf("ImGui.OpenPopup(ForgetFuelPopupId)", StringComparison.Ordinal);
+        var begin = page.IndexOf("ImGui.BeginPopupModal(ForgetFuelPopupId,", StringComparison.Ordinal);
+        Assert.True(modal >= 0 && open > modal && begin > open);
+        Assert.DoesNotContain("PushID", page[open..begin]);
+        var confirm = page.IndexOf("\"confirm-forget-fuel\"", StringComparison.Ordinal);
+        var cancel = page.IndexOf("\"cancel-forget-fuel\"", StringComparison.Ordinal);
+        var forget = page.IndexOf("this.forgetFuelObservation(", StringComparison.Ordinal);
+        Assert.True(confirm > begin && forget > confirm && forget < cancel);
+        Assert.DoesNotContain("this.forgetFuelObservation(", page[cancel..]);
+    }
+
+    [Fact]
     public void IncomeUiUsesPlainMetricNames()
     {
         var repositoryRoot = Path.GetDirectoryName(FindRepoJson())!;

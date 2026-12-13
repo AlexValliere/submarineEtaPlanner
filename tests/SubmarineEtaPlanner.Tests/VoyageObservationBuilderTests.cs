@@ -10,6 +10,52 @@ public sealed class VoyageObservationBuilderTests
     private static readonly DateTimeOffset ReturnAtUtc = new(2026, 8, 9, 12, 30, 0, TimeSpan.Zero);
 
     [Fact]
+    public void OrderedReaderEmitsOneVoyageAtATimeWithoutConsumingTheRemainingHistory()
+    {
+        var consumed = 0;
+        IEnumerable<VoyageObservationRawRow> Rows()
+        {
+            foreach (var submarine in new[] { 1, 2 })
+            foreach (var sector in new uint[] { 1, 1, 2 })
+            {
+                consumed++;
+                yield return Row(submarineId: submarine, sectorId: sector, primaryItemId: 22500, primaryItemCount: submarine);
+            }
+        }
+
+        using var stream = VoyageObservationBuilder.BuildOrdered(Rows(), KnownSalvageValueCatalog.Instance.Items,
+            new List<string>(), CancellationToken.None).GetEnumerator();
+        Assert.True(stream.MoveNext());
+        var first = stream.Current;
+        Assert.Equal(4, consumed); // One lookahead row detects the new voyage.
+        Assert.True(stream.MoveNext());
+        var second = stream.Current;
+        Assert.False(stream.MoveNext());
+        Assert.Equal(1, first.SubmarineId);
+        Assert.Equal(2, second.SubmarineId);
+        Assert.Equal([1u, 2u], first.SectorIds);
+        Assert.Equal(24_000, first.GrossNpcGil);
+        Assert.Equal(48_000, second.GrossNpcGil);
+    }
+
+    [Fact]
+    public void GroupingStopsOnCancellationEvenInsideASingleVoyage()
+    {
+        using var stop = new CancellationTokenSource();
+        IEnumerable<VoyageObservationRawRow> Rows()
+        {
+            yield return Row();
+            stop.Cancel();
+            yield return Row(sectorId: 2);
+            throw new InvalidOperationException("The reader consumed rows after cancellation.");
+        }
+        var stream = VoyageObservationBuilder.BuildOrdered(Rows(), KnownSalvageValueCatalog.Instance.Items,
+            new List<string>(), stop.Token);
+        var cancelled = Assert.Throws<OperationCanceledException>(() => stream.ToArray());
+        Assert.Equal(stop.Token, cancelled.CancellationToken);
+    }
+
+    [Fact]
     public void SubmarineStateDefaultsVoyageHistoryToEmpty()
     {
         var submarine = new SubmarineState(

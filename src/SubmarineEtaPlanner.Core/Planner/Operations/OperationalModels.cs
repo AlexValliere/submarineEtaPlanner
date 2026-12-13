@@ -4,6 +4,7 @@ public enum FleetMode
 {
     Leveling,
     Farming,
+    Paused,
 }
 
 public enum OperationalState
@@ -65,9 +66,22 @@ public sealed record SubmarineOperationalProjection(
 
     public EffectiveSubmarineRole EffectiveRole { get; init; }
 
-    internal float? CurrentVoyageFraction { get; init; }
+    internal CurrentVoyageProgressPresentation? CurrentVoyage { get; init; }
+    internal float? CurrentVoyageFraction => CurrentVoyage?.Fraction;
 
     public bool IsTargetComplete => Rank >= EffectiveTargetRank;
+
+    public bool IsLeveling => EffectiveRole == EffectiveSubmarineRole.Leveling;
+
+    internal bool IsInactiveInPort => State == OperationalState.Idle && !NeedsImmediateAction;
+
+    internal string ExpectedExpLabel => IsInactiveInPort ? "—" : ExpectedExp?.ToString("N0") ?? "Unavailable";
+
+    internal string AssignmentLabel => IsLeveling && RoutePurpose == RoutePurpose.Unlock
+        ? "Leveling · unlock" : EffectiveRole.ToString();
+
+    internal string TargetLabel(string? formattedEta) => !IsLeveling ? "Excluded from leveling"
+        : IsTargetComplete ? "Target reached" : formattedEta ?? "Unavailable";
 
     public bool IsReturnDue => State is OperationalState.ReadyToCollect or OperationalState.ReturnDue;
 }

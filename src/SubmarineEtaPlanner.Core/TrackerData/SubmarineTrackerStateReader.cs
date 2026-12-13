@@ -13,7 +13,8 @@ public interface ISubmarineTrackerStateReader
     IReadOnlyList<FcState> Read(
         EtaSettings settings,
         ICollection<string> warnings,
-        IReadOnlySet<string>? hiddenFreeCompanyIds = null);
+        IReadOnlySet<string>? hiddenFreeCompanyIds = null,
+        CancellationToken cancellationToken = default);
 }
 
 public sealed class SubmarineTrackerStateReader(ISalvageValueCatalog? salvageValueCatalog = null) : ISubmarineTrackerStateReader
@@ -27,8 +28,10 @@ public sealed class SubmarineTrackerStateReader(ISalvageValueCatalog? salvageVal
     public IReadOnlyList<FcState> Read(
         EtaSettings settings,
         ICollection<string> warnings,
-        IReadOnlySet<string>? hiddenFreeCompanyIds = null)
+        IReadOnlySet<string>? hiddenFreeCompanyIds = null,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var dbPath = ResolveDatabasePath(settings);
         if (!File.Exists(dbPath))
             throw new FileNotFoundException($"SubmarineTracker database was not found at {dbPath}.", dbPath);
@@ -36,21 +39,26 @@ public sealed class SubmarineTrackerStateReader(ISalvageValueCatalog? salvageVal
         try
         {
             using var connection = OpenReadOnly(dbPath);
+            // SQLite may be sorting before Read() ever returns a row. Interrupt this read-only
+            // connection as well as the managed loops, and unregister before the connection closes.
+            using var interrupt = cancellationToken.Register(connection.Cancel);
             using var transaction = connection.BeginTransaction();
-            var fcs = ReadFreeCompanies(connection, transaction, warnings, hiddenFreeCompanyIds);
-            var voyageHistory = ReadVoyageHistory(connection, transaction, warnings, hiddenFreeCompanyIds);
+            var fcs = ReadFreeCompanies(connection, transaction, warnings, hiddenFreeCompanyIds, cancellationToken);
+            var voyageHistory = ReadVoyageHistory(connection, transaction, warnings, hiddenFreeCompanyIds, cancellationToken);
             var subs = ReadSubmarines(
                     connection,
                     transaction,
                     settings,
                     warnings,
                     voyageHistory.Observations,
-                    hiddenFreeCompanyIds)
+                    hiddenFreeCompanyIds,
+                    cancellationToken)
                 .GroupBy(s => Convert.ToHexString(s.FcId))
                 .ToDictionary(g => g.Key, g => (IReadOnlyList<SubmarineState>)g.OrderBy(s => s.Name).ToArray());
 
             var states = fcs.Select(fc =>
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 subs.TryGetValue(fc.FcIdKey, out var fcSubs);
                 // Hidden FCs skip loot rows. If made visible, keep their history pending until the next read.
                 var history = hiddenFreeCompanyIds?.Contains(fc.FcIdKey) == true
@@ -59,11 +67,13 @@ public sealed class SubmarineTrackerStateReader(ISalvageValueCatalog? salvageVal
                 var complete = fc with { Submarines = fcSubs ?? [], IncomeHistory = history };
                 return complete with { DataFingerprint = FcDataFingerprint.Create(complete) };
             }).OrderBy(fc => fc.DisplayName).ToArray();
+            cancellationToken.ThrowIfCancellationRequested();
             transaction.Commit();
             return states;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             throw new IOException($"Could not read the SubmarineTracker database. {ex.Message}", ex);
         }
     }
@@ -84,7 +94,8 @@ public sealed class SubmarineTrackerStateReader(ISalvageValueCatalog? salvageVal
         SQLiteConnection connection,
         SQLiteTransaction transaction,
         ICollection<string> warnings,
-        IReadOnlySet<string>? hiddenFreeCompanyIds)
+        IReadOnlySet<string>? hiddenFreeCompanyIds,
+        CancellationToken cancellationToken)
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
@@ -94,6 +105,7 @@ public sealed class SubmarineTrackerStateReader(ISalvageValueCatalog? salvageVal
         var fcs = new List<FcState>();
         while (reader.Read())
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var fcId = (byte[])reader["FreeCompanyId"];
             var fcWarnings = WarningsForFc(fcId, warnings, hiddenFreeCompanyIds);
             var unlocked = DecodeDictionaryKeys((byte[])reader["UnlockedSectors"], fcWarnings, "UnlockedSectors");
@@ -123,8 +135,9 @@ public sealed class SubmarineTrackerStateReader(ISalvageValueCatalog? salvageVal
         SQLiteTransaction transaction,
         EtaSettings settings,
         ICollection<string> warnings,
-        IReadOnlyDictionary<TrackedSubmarineKey, IReadOnlyList<VoyageObservation>> voyageHistory,
-        IReadOnlySet<string>? hiddenFreeCompanyIds)
+        IReadOnlyDictionary<TrackedSubmarineKey, List<VoyageObservation>> voyageHistory,
+        IReadOnlySet<string>? hiddenFreeCompanyIds,
+        CancellationToken cancellationToken)
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
@@ -137,6 +150,7 @@ public sealed class SubmarineTrackerStateReader(ISalvageValueCatalog? salvageVal
         var subs = new List<SubmarineState>();
         while (reader.Read())
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var fcId = (byte[])reader["FreeCompanyId"];
             var route = DecodeRoute(
                 (byte[])reader["Route"],
@@ -156,7 +170,8 @@ public sealed class SubmarineTrackerStateReader(ISalvageValueCatalog? salvageVal
             // whether a return is due from the caller's clock, never from read time.
             var currentVoyageKnown = hasValidReturn && route.Count > 0;
             var key = new TrackedSubmarineKey(Convert.ToHexString(fcId), submarineId);
-            var history = voyageHistory.GetValueOrDefault(key) ?? [];
+            IReadOnlyList<VoyageObservation> history = voyageHistory.TryGetValue(key, out var voyages)
+                ? voyages.AsReadOnly() : [];
 
             var state = new SubmarineState(
                 fcId,
@@ -175,7 +190,7 @@ public sealed class SubmarineTrackerStateReader(ISalvageValueCatalog? salvageVal
                 currentVoyageKnown,
                 manualOverride)
             {
-                Salvage = DeriveSalvageSummary(history),
+                Salvage = DeriveSalvageSummary(history, cancellationToken),
                 VoyageHistory = history,
             };
             subs.Add(state);
@@ -185,19 +200,21 @@ public sealed class SubmarineTrackerStateReader(ISalvageValueCatalog? salvageVal
     }
 
     private sealed record VoyageHistoryReadResult(
-        IReadOnlyDictionary<TrackedSubmarineKey, IReadOnlyList<VoyageObservation>> Observations,
+        IReadOnlyDictionary<TrackedSubmarineKey, List<VoyageObservation>> Observations,
         IncomeHistoryReadState State);
 
     private VoyageHistoryReadResult ReadVoyageHistory(
         SQLiteConnection connection,
         SQLiteTransaction transaction,
         ICollection<string> warnings,
-        IReadOnlySet<string>? hiddenFreeCompanyIds)
+        IReadOnlySet<string>? hiddenFreeCompanyIds,
+        CancellationToken cancellationToken)
     {
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!TableExists(connection, transaction, "loot"))
-                return new(new Dictionary<TrackedSubmarineKey, IReadOnlyList<VoyageObservation>>(),
+                return new(new Dictionary<TrackedSubmarineKey, List<VoyageObservation>>(),
                     new(IncomeHistoryReadStatus.Unavailable, "SubmarineTracker has no loot history table."));
 
             using var command = connection.CreateCommand();
@@ -221,74 +238,82 @@ public sealed class SubmarineTrackerStateReader(ISalvageValueCatalog? salvageVal
                 ORDER BY FreeCompanyId, SubmarineId, Return, Sector
                 """;
 
-            var rows = new List<VoyageObservationRawRow>();
             using var reader = command.ExecuteReader();
-            while (reader.Read())
+            var rows = ReadLootRows(reader, hiddenFreeCompanyIds, cancellationToken);
+            var observations = new Dictionary<TrackedSubmarineKey, List<VoyageObservation>>();
+            foreach (var voyage in VoyageObservationBuilder.BuildOrdered(rows, this.salvageItems, warnings, cancellationToken))
             {
-                var fcId = (byte[])reader["FreeCompanyId"];
-                if (hiddenFreeCompanyIds?.Contains(Convert.ToHexString(fcId)) == true)
-                    continue;
-                rows.Add(new VoyageObservationRawRow(
-                    fcId,
-                    Convert.ToInt64(reader["SubmarineId"]),
-                    UnixSecondsToUtc(Convert.ToInt64(reader["Return"])),
-                    Convert.ToUInt32(reader["Sector"]),
-                    Convert.ToInt32(reader["Rank"]),
-                    Convert.ToInt32(reader["Surv"]),
-                    Convert.ToInt32(reader["Ret"]),
-                    Convert.ToInt32(reader["Fav"]),
-                    Convert.ToUInt32(reader["PrimaryItem"]),
-                    Convert.ToInt64(reader["PrimaryCount"]),
-                    Convert.ToUInt32(reader["AdditionalItem"]),
-                    Convert.ToInt64(reader["AdditionalCount"])));
+                var key = new TrackedSubmarineKey(voyage.FcIdKey, voyage.SubmarineId);
+                if (!observations.TryGetValue(key, out var history))
+                    observations.Add(key, history = []);
+                history.Add(voyage);
             }
-
-            var observations = VoyageObservationBuilder.Build(rows, this.salvageItems, warnings)
-                .GroupBy(observation => new TrackedSubmarineKey(observation.FcIdKey, observation.SubmarineId))
-                .ToDictionary(
-                    group => group.Key,
-                    group => (IReadOnlyList<VoyageObservation>)group.OrderBy(observation => observation.ReturnAtUtc).ToArray());
             return new(observations, IncomeHistoryReadState.Available);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             warnings.Add($"Could not read SubmarineTracker loot history: {ex.Message} Voyage history and recorded salvage value are unavailable.");
-            return new(new Dictionary<TrackedSubmarineKey, IReadOnlyList<VoyageObservation>>(),
+            return new(new Dictionary<TrackedSubmarineKey, List<VoyageObservation>>(),
                 new(IncomeHistoryReadStatus.Unavailable, $"Could not read SubmarineTracker loot history: {ex.Message}"));
         }
     }
 
-    private static SubmarineSalvageSummary DeriveSalvageSummary(IReadOnlyList<VoyageObservation> observations)
+    private static IEnumerable<VoyageObservationRawRow> ReadLootRows(
+        SQLiteDataReader reader, IReadOnlySet<string>? hiddenFreeCompanyIds, CancellationToken cancellationToken)
+    {
+        byte[]? lastFc = null;
+        var hidden = false;
+        while (reader.Read())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var fcId = (byte[])reader[0];
+            if (lastFc is null || !fcId.AsSpan().SequenceEqual(lastFc))
+            {
+                lastFc = fcId;
+                hidden = hiddenFreeCompanyIds?.Contains(Convert.ToHexString(fcId)) == true;
+            }
+            if (hidden) continue;
+
+            // Typed ordinals avoid a name lookup and boxed value for every numeric field.
+            yield return new VoyageObservationRawRow(
+                fcId, reader.GetInt64(1), UnixSecondsToUtc(reader.GetInt64(2)),
+                checked((uint)reader.GetInt64(3)), checked((int)reader.GetInt64(4)),
+                checked((int)reader.GetInt64(5)), checked((int)reader.GetInt64(6)),
+                checked((int)reader.GetInt64(7)), checked((uint)reader.GetInt64(8)),
+                reader.GetInt64(9), checked((uint)reader.GetInt64(10)), reader.GetInt64(11));
+        }
+    }
+
+    private static SubmarineSalvageSummary DeriveSalvageSummary(
+        IReadOnlyList<VoyageObservation> observations, CancellationToken cancellationToken)
     {
         if (observations.Count == 0)
             return SubmarineSalvageSummary.Empty;
 
-        var ordered = observations.OrderBy(observation => observation.ReturnAtUtc).ToArray();
-        var items = ordered
-            .SelectMany(observation => observation.Items)
-            .GroupBy(item => item.ItemId)
-            .OrderBy(group => group.Key)
-            .Select(group =>
+        var voyages = new SalvageVoyageRecord[observations.Count];
+        var totals = new Dictionary<uint, (SalvageItemTotal Item, long Quantity)>();
+        for (var index = 0; index < observations.Count; index++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var observation = observations[index];
+            voyages[index] = new SalvageVoyageRecord(observation.FcIdKey, observation.SubmarineId,
+                observation.ReturnAtUtc, observation.Items);
+            foreach (var item in observation.Items)
             {
-                var first = group.First();
-                return new SalvageItemTotal(
-                    first.ItemId,
-                    first.Name,
-                    first.NpcSalePrice,
-                    group.Sum(item => item.Quantity));
-            })
-            .ToArray();
+                totals.TryGetValue(item.ItemId, out var previous);
+                totals[item.ItemId] = (item, checked(previous.Quantity + item.Quantity));
+            }
+        }
+        var items = totals.OrderBy(pair => pair.Key)
+            .Select(pair => pair.Value.Item with { Quantity = pair.Value.Quantity }).ToArray();
         return new SubmarineSalvageSummary(
-            ordered.Length,
-            ordered[0].ReturnAtUtc,
-            ordered[^1].ReturnAtUtc,
+            observations.Count,
+            observations[0].ReturnAtUtc,
+            observations[^1].ReturnAtUtc,
             items)
         {
-            Voyages = ordered.Select(observation => new SalvageVoyageRecord(
-                observation.FcIdKey,
-                observation.SubmarineId,
-                observation.ReturnAtUtc,
-                observation.Items)).ToArray(),
+            Voyages = voyages,
         };
     }
 

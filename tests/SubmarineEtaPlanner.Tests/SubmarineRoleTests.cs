@@ -53,16 +53,28 @@ public sealed class SubmarineRoleTests
         Assert.Equal(FleetMode.Farming, farming.Mode);
     }
 
-    [Fact]
-    public void ExplicitLevelingAboveTargetRemainsLevelingAndTargetComplete()
+    [Theory]
+    [InlineData(90)]
+    [InlineData(91)]
+    public void ExplicitLevelingAtOrAboveTargetHasNoIdleDispatchOrPendingForecast(int rank)
     {
-        var submarine = Assert.Single(CreateProjection(
-            [91],
-            new Dictionary<long, SubmarineAssignment> { [1] = SubmarineAssignment.Leveling }).Submarines);
+        var fleet = CreateProjection(
+            [rank],
+            new Dictionary<long, SubmarineAssignment> { [1] = SubmarineAssignment.Leveling });
+        var submarine = Assert.Single(fleet.Submarines);
 
         Assert.Equal(EffectiveSubmarineRole.Leveling, submarine.EffectiveRole);
         Assert.True(submarine.IsTargetComplete);
-        Assert.Equal(RecommendedAction.SendLevelingRouteNow, submarine.Action);
+        Assert.Equal(RecommendedAction.TargetReached, submarine.Action);
+        Assert.Equal(0, fleet.ImmediateActionCount);
+        Assert.Null(submarine.NextActionAtUtc);
+        Assert.Equal($"R{rank}", OperationsRankPresentation.Create(submarine).Label);
+        Assert.Equal("—", submarine.ExpectedExpLabel);
+        var row = CompactSubmarinePresentation.Create(submarine, fleet.State.Submarines[0], null);
+        Assert.Equal("Target reached", row.ActionLabel);
+        Assert.Null(row.Reason);
+        Assert.Empty(row.NextRoute);
+        Assert.Contains("Target reached", CompactOperationalStatePresentation.Create(submarine, DateTimeOffset.UnixEpoch).Tooltip);
     }
 
     [Fact]
@@ -92,6 +104,8 @@ public sealed class SubmarineRoleTests
         Assert.All(projection.Submarines, submarine =>
         {
             Assert.Equal(RecommendedAction.Paused, submarine.Action);
+            Assert.Equal($"R{submarine.Rank}", OperationsRankPresentation.Create(submarine).Label);
+            Assert.Equal("—", submarine.ExpectedExpLabel);
         });
         Assert.False(FleetPresentationFiltering.Includes(projection, FleetMode.Leveling));
         Assert.False(FleetPresentationFiltering.Includes(projection, FleetMode.Farming));
