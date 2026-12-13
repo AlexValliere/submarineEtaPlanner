@@ -1,6 +1,6 @@
 # Submarine ETA Planner user guide
 
-Detailed behavior, forecasting assumptions, and data handling for version 1.2.12. For installation and first steps, see the [README](../README.md).
+Detailed behavior, forecasting assumptions, and data handling for version 1.2.13. For installation and first steps, see the [README](../README.md).
 
 ## Defaults and saved settings
 
@@ -18,17 +18,25 @@ The header shows **Known recorded gil**, the combined last observed character wa
 
 The header identifies partial coverage when amounts are missing. No recorded amounts display **—**, while an observed total of zero displays **0**. Its balance observations are separate from the forecast snapshot time: **Refresh** recalculates forecasts and does not make an offline wallet or closed chest current.
 
-Operations shows submarine, status, return time, route, and next action. Expand a submarine to inspect rank, build, expected EXP, target ETA, uncertainty, and missing-data explanations. At narrow widths, route and action move beneath the submarine row. Current voyages and proposed or pinned next routes are labeled separately; workshop actions must still be performed in game.
+### Operations
 
-Choose **Time left** or **Local return** beside the fleet count in Operations. The planner remembers the choice. **Time left** is the default and shows total remaining hours and minutes, such as **30h 45m**. **Local return** shows a day and local clock time, such as **Tomorrow 06:45**. If every submarine in the FC returns on the same day, the row shows the day once. Expand the FC to see both readings with your selection first.
+**Fleet rows**, **Agenda**, and **Shopping list** share the FC, world or submarine search and the **All fleets**, **Leveling** and **Farming** filters. These select whole FCs. A mixed FC can match both roles, and searching for one submarine keeps its fleetmates visible. Sorting and attention filters apply only to **Fleet rows**.
 
-Collapsed rows keep ranks and returns in submarine ID order, even when expanded rows reorder by action. Blue indicates a voyage underway. Brighter cyan marks returns within the selected window. **Ready** means a voyage can be collected, **Idle** means the submarine is in port, and **Paused** marks a paused submarine in port. Paused submarines at sea still show their return. Narrow windows wrap the times onto additional lines. Hover over the heading for every name, rank, role and known return.
+In **Fleet rows**, expand an FC to see each submarine's status, return time, current route, proposed or pinned next route, and next action. Expand a submarine for its rank, build, assignment, expected EXP, target ETA, uncertainty and missing-data explanations. Workshop actions remain manual.
 
-Turn on **Compact rows** next to the time controls or in **Settings → Display** to fit more fleets on screen. It reduces vertical spacing in Operations, including expanded submarine rows and the return timeline. Text size and both time readings stay the same. The option starts off and saves automatically.
+Collapsed rows keep ranks and returns in submarine ID order, even when expanded rows reorder by action. Blue marks a voyage underway. A clock and brighter cyan mark a return within the selected window. **Idle** and **Paused** indicate submarines in port. Hover over the heading to see names, ranks, roles and known returns.
 
-Select **Returning within** and then **Show return timeline** to see individual arrivals across the matching FCs in chronological order. Each submarine has its own entry, even when several return together. Choose **Show fleet rows** to see the rest of each FC again.
+Select an attention counter to filter FCs and highlight matching submarines. Select it again to clear it. **Ready to collect** and **Returning within** count submarines, including those paused during a voyage. **Low fuel**, **Check stock** and **Needs setup** count FCs with farming assignments.
 
-Attention counters apply after the FC search and role filter. Selecting one filters FC groups while retaining their submarine companions; selecting it again clears it. Voyage counters count submarines (including paused assignments with relevant voyage states). **Returning within 4h** counts known current-voyage returns after now and up to the selected number of elapsed hours ahead, including the exact upper boundary. Already collectible submarines appear only under **Ready to collect**. Choose **1h, 2h, 4h, 8h, or 24h** with the adjacent dropdown; the default is **4h**. The window advances automatically across midnight and clock changes. Its duration is **Saved automatically** for all fleets and remembered across plugin restarts; clearing filters preserves it. Changing the duration updates the counter, filtered fleets, and highlighted submarines together without refreshing forecasts or changing staged settings. Fuel/setup counters count FCs with active farming assignments; missing or stale information is not treated as zero stock.
+**Ready** means a known voyage can be collected. If a return time is known but the route is missing, the submarine shows **Syncing** until the deadline, then **Check workshop**. Verify the return in game and wait for SubmarineTracker to update. The counter changes to **Collect or check** and includes both cases. Hover for the breakdown.
+
+**Agenda** lists individual arrivals chronologically in **Ready now** and the upcoming window, such as **Next 4h**. A return moves to **Ready now** at its deadline. Simultaneous returns keep separate rows. Shading changes when the FC changes, preserving time order. The columns pair the two time readings, FC and world, and submarine and role. They stack in narrow windows. Hover for the full names and exact local timestamp, or click a row for routes and the next action. In Agenda, **Soon** marks the next hour even when the window is longer.
+
+**Returning within** offers **1h, 2h, 4h, 8h or 24h** and defaults to **4h**. Fleet rows and Agenda share this rolling window. It includes returns exactly at the upper boundary and follows elapsed time across midnight and clock changes. Clearing filters preserves it.
+
+Choose **Time left** (the default, e.g. **30h 45m**) or **Local return** (e.g. **Tomorrow 06:45**) to put that reading first. A collapsed FC shows the day once when all submarines return on the same day. **Compact rows** reduces spacing in Fleet rows and Agenda without shrinking text. It starts off and is also available in **Settings → Display**. The time mode, window and compact setting save automatically.
+
+### FC shortcuts and fuel
 
 Operations and Leveling keep independent searches and scroll positions. The FC selectors in FC Setup and Unlocks accept an FC tag, world or submarine name. The Operations controls stay above the scrolling list when space permits.
 
@@ -36,39 +44,53 @@ FC headers include independent favorite stars. Expanded groups provide **Setup**
 
 Healthy fuel appears as a short expandable summary. Low, critical, and unavailable fuel remain visible in collapsed Operations headers. Expand **Fuel details** for stock source, observation age, reserve, consumption, and refill deadlines; **Fuel setup** opens the matching settings. FCs without active farming submarines do not show a farming-fuel panel.
 
+**Check stock** means a farming submarine departed after the last recorded count for an offline fuel holder. Log in as that character or choose **Update stock → Enter manual count**, enter the current amount and **Save changes**. **Needs setup** flags a missing stock source or unusable farming route.
+
+**Operations → Shopping list** totals purchases for matching farming FCs over **1, 3, 6 or 12 calendar months**. Rows show the fuel holder, reserve and tanks to buy, ordered by refill deadline. Each FC keeps its own reserve and surplus. Check the included FC count and **Excluded from total** for missing estimates, reasons and setup shortcuts. If no FC qualifies, the estimate is unavailable.
+
 **Tanks to buy** in **Fuel details** and **FC Setup → Ceruleum stock** shows how many additional tanks would cover **1, 3, 6 or 12 calendar months** for that FC. Choose one amount. Each includes the safety stock and deducts the available inventory once. A zero means the current stock covers the period. If the stock cannot be verified against known departures or a farming route is incomplete, the planner withholds the amounts.
 
 Each estimate counts scheduled sends from now up to the corresponding UTC calendar date, excluding a send exactly at the end. Hover over the amount for the local cutoff. Voyages at sea have already been paid for. Each submarine resumes on its own schedule, with its own collection delay. Longer estimates assume the same farming assignments, routes and delays throughout. The seven-day low-fuel warning is independent of these purchase estimates.
 
+### Other fleet pages
+
 On **Unlocks**, search sector codes or names across all maps, click a sector to keep its details open, and follow prerequisite links between maps. **Remaining only** keeps required path context and any explicitly selected sector visible. Unknown tracker unlock state disables this filter.
 
-Operations and Income fleet headings keep **FC tag** and **World** in separate aligned columns. Income keeps those identity columns sized to their text, with gross gil, recorded average/day, and voyage count spread evenly across the remaining width. These three headings and number groups are centered within their columns; numbers align to a shared right edge within each group. Narrow windows wrap the figures below FC tag and World. Expand an FC for the full submarine table and history coverage. Detail columns size automatically to the contents and window, with horizontal scrolling when needed to keep submarine names readable. These remain recorded gross NPC salvage values, with the existing calculation rules.
+Operations and Income headings keep **FC tag** and **World** in separate columns. Income shows gross gil, recorded average per day and salvage returns alongside them, or below them in narrow windows. Expand an FC for individual submarines and history coverage. The detail table scrolls horizontally when needed.
 
-Income also shows one collapsible chart below the summary cards. It follows the selected fleets, FC scope, and existing rolling period; its gross total matches the summary. Short periods use daily bars, 1 year uses calendar weeks starting Monday, and Lifetime switches from days to weeks to months as its span grows. Hover a bar or gap for exact gil, recorded returns, contributing FCs, and days with/without entries. Dates use your local timezone; today and partly included boundary periods are marked incomplete. Dots show recorded returns worth **0 gil**, while hatching marks days **without recorded returns**—absent entries are not assumed to be zero income or complete history. Chart return counts include zero-salvage returns; the existing summary voyage count and average coverage still begin with salvage returns. Click the chart heading to collapse it; visibility is **Saved automatically** and does not change staged settings or refresh forecasts.
+The History chart follows the selected fleets, FC scope and period. Short periods use daily bars, 1 year uses calendar weeks starting Monday, and Lifetime switches from days to weeks to months as its span grows. Hover a bar or gap for exact gil, recorded returns, contributing FCs and days with or without entries. Dates use local time. Today and partly included boundary periods are marked incomplete. Dots show recorded returns worth **0 gil**, while hatching marks days **without recorded returns**. Click the chart heading to collapse it. Chart visibility saves automatically.
 
 FC visibility, favorites, and display preferences are labeled **Saved automatically**. Hidden FCs remain in FC Setup’s visibility list and selector, but are excluded from every other fleet page, total, chart, warning, and forecast. **Show all** restores every tracked FC, including when all are hidden. Other edits use **Save changes** and **Discard changes**. **Use global target and strategy** changes only those two FC overrides. Global **Reset defaults** remains a staged, confirmed preview.
 
 ## Progressive calculations
 
-An idle paused submarine contributes no immediate action. Its current voyage still counts toward returns and collections. When a calculation times out, expand the FC on Operations or Leveling to check whether the planner kept an earlier estimate and when it was calculated. A failed route search identifies the submarine and any active duration limit.
+In **FC Setup → Submarine assignments**, **Automatic** assigns Leveling below the FC target and Farming at or above it. An explicit assignment overrides that choice. The **Leveling** page shows FCs with at least one leveling submarine. Expand a mixed FC to see every submarine's role and current trip. Farmers and paused submarines show **Excluded from leveling**. Their active voyages can still unlock sectors for the fleet.
+
+An explicitly leveling submarine at or above target shows **Target reached**. Like a paused submarine, it has no action in port. A known voyage still appears in the return list and shows **Collect only** when ready.
 
 The active strategy uses its own maximum voyage duration. Switching between **Recommended** and **Custom** preserves both values. An FC strategy override uses the cap for that strategy.
 
 The Leveling and Operations rows show expected EXP and rank for a single return. The detailed forecast can group repeated trips and shows their combined EXP. Remaining leveling voyages include a known voyage in progress until SubmarineTracker records collection.
 
-If the tracker database is missing or unreadable, the planner shows the last loaded fleets with their observation time. Check **Settings → Data Source** and select **Retry refresh** once the database is available. A successful read of an empty database clears the old fleet list.
+If the tracker database is missing or unreadable, the planner shows the last loaded fleets with their observation time. Check **Settings → Data source** and select **Retry refresh** once the database is available. A successful read of an empty database clears the old fleet list.
 
 Forecasts run one visible FC at a time so a difficult fleet cannot consume the entire refresh deadline. Forecast-backed views list all visible tracked FCs immediately, mark each one as queued or calculating, and publish completed results without waiting for the remaining FCs. FCs already at the target rank are handled first, followed by leveling FCs closest to the target.
 
-The **Limits → Per-FC time limit** setting bounds each FC independently. When an FC times out, calculation continues with the next FC. **Keep last complete** retains a finished estimate only when the tracked fleet data and effective simulation settings still match. **Show partial** displays the latest partial result. Without any completed trials the fleet ETA and likely range are unavailable. Individual submarines that reached their targets can still have estimates. Probability sampling stops early after at least 64 trials when the P10, P50, and P90 estimates have stabilized. Uncertain forecasts may continue up to 256 trials.
+**Limits → Per-FC time limit** bounds each FC independently. When an FC times out, calculation continues with the next FC. **Keep last complete** retains a finished estimate only when the tracked fleet data and effective simulation settings still match. **Show partial** displays the latest partial result. Expand the FC in Operations or Leveling for simulation coverage, stop reasons and the date of any retained forecast. A failed route search identifies the submarine and any active duration limit.
 
-While the window is open, the planner checks SubmarineTracker's database every few seconds. Once it has stopped changing for about 10 seconds, the planner compares a semantic fingerprint for each FC and recalculates only changed fleets automatically. Automatic updates pause after a failed or cancelled refresh until the next successful refresh. Unchanged complete forecasts appear immediately as **Up to date**. An FC with a voyage that has just returned is held as **Waiting for SubmarineTracker** until the tracker records its new rank and unlock outcome. The cache is memory-only, so reloading the plugin starts a full forecast. The header **Refresh** action and `/seta refresh` also intentionally perform a full recalculation.
+While the window is open, the planner checks SubmarineTracker's database every few seconds. After about 10 seconds without changes, it recalculates only affected FCs. Unchanged complete forecasts appear as **Up to date**. **Waiting for SubmarineTracker** means the planner is waiting for the recorded collection, rank or unlock outcome. The planner reuses unchanged fleet and fuel calculations in memory while countdowns and return states advance.
+
+Reloading the plugin, selecting **Refresh** or running `/seta refresh` starts a full calculation. During a refresh, **Cancel** can stop the history read or forecast while keeping compatible results. Automatic updates pause after a failed or cancelled refresh. Select **Refresh** to retry.
 
 ## Recorded income
 
-Daily averages divide recorded gross gil by elapsed days since the first tracked salvage return within the selected period, using a minimum averaging period of **24 hours**. For example, an FC with 587,500 gil from its first returns shows 587,500 gil/day during the first 24 hours; after 48 hours with no further salvage, it shows 293,750 gil/day. After the first day, fractional elapsed days are used. FC and summary averages use one shared period starting with their earliest included salvage return. The summary's averaging period includes this minimum; the first and last return dates show the actual recorded history. Empty salvage history has no coverage or daily income.
+**Income → History** shows coverage even with the chart collapsed. **History unavailable** means the planner could not read the data. Check **Settings → Data source** and refresh. **Partial history** shows the included FC count and **Known gross gil**. Expand affected FCs for details. A readable period with no returns shows **—**. Recorded returns with no tracked salvage show **0** gross gil.
 
-The Income view reads valid primary and additional loot entries from SubmarineTracker's local history and attributes them by FC, submarine, route, and voyage return. It reports gross gil, recorded gil per day, gil per voyage, voyage count, and history coverage. Voyage counts and coverage begin only with returns containing at least one of the tracked salvage items, so earlier leveling voyages do not dilute farming income. It totals only the eight market-prohibited salvage accessories used for direct NPC gil farming:
+The chart counts every recorded return. **Salvage returns** counts voyages containing at least one tracked accessory. **Gil / salvage return** divides gross gil by the salvage return count. For example, one return worth 100,000 gil and one empty return yield 100,000 gil per salvage return. Without any salvage returns, the daily and per-salvage averages show **—**.
+
+Daily averages divide recorded gross gil by elapsed days since the first salvage return in the selected period, with a **24-hour minimum**. For example, an FC with 587,500 gil from its first returns shows 587,500 gil/day during the first day. After 48 hours with no further salvage, it shows 293,750 gil/day. Each FC uses its own earliest salvage return. The overall average starts with the earliest one across included FCs.
+
+History counts valid primary and additional loot entries from SubmarineTracker's local database. Only the following eight salvage accessories contribute to gross NPC sale value.
 
 | Item | NPC sale price |
 | --- | ---: |
@@ -85,7 +107,7 @@ Prices are read from the installed game's item data, with the table above used a
 
 ## Projected income
 
-Open **Income → Projection** to estimate gross NPC salvage value over **30, 90, or 365 days** at your current farming pace. The default horizon is **365 days**. History retains its existing calculations and controls. The History/Projection selection, projection horizon, projection-chart visibility, and **Allow previous-rank approximations** toggle are **Saved automatically**, independently of staged FC or global settings. The approximation toggle is enabled by default, including when upgrading an existing configuration.
+Open **Income → Projection** to estimate gross NPC salvage value over **30, 90, or 365 days** at your current farming pace. The default horizon is **365 days**. The Income view, projection horizon, projection-chart visibility, and **Allow previous-rank approximations** toggle are **Saved automatically**, independently of staged FC or global settings. The approximation toggle is enabled by default, including when upgrading an existing configuration.
 
 Only submarines whose effective role is **Farming** contribute. Mixed FCs include their farmers; leveling and paused submarines are excluded. The planner uses each farmer's pinned route, or its current ordered SubmarineTracker route, with its current build. The full cycle includes voyage duration plus the saved submarine collection delay, falling back to the global delay.
 
@@ -130,22 +152,32 @@ FC matching does not require the game's FC name to be loaded. If a wallet was pr
 
 ## Farming cycles and fuel runway
 
-If the planner cannot read the saved fuel file, it leaves the file untouched and suspends fuel saves until the plugin reloads. If a write fails after a successful load, the planner retries after 30 seconds and again on unload if needed.
+Farmers use their pinned farming route or, without a pin, the ordered route recorded by SubmarineTracker. A pin applies to future departures. The planner checks it against the current build, rank, range and FC unlocks. **Review pin** means the route is invalid or cannot be verified. The current paid voyage stays visible. Until you fix the problem, the planner withholds the resend recommendation, the FC's purchase estimate and that submarine's income projection. Edit or clear the pin in **FC Setup**, or refresh missing unlock data.
 
-Submarines assigned the Farming role use their pinned farming route or their current ordered SubmarineTracker route for recurring-cycle projections. The planner validates the effective route, build, sectors, fuel cost, and duration before forecasting departures. Current voyages are treated as already paid; future sends are grouped around their configured collection delays.
+To change the wait after a future farming return, open **FC Setup → Submarine assignments**. Under **Assignment / delay**, clear **Use global** on a farming row, enter minutes (zero allows immediate departure), then **Save changes**. Recheck **Use global** to inherit future global changes. The override affects fuel schedules and projected income only. Leveling always uses the global delay.
 
-FC Setup can resolve ceruleum stock automatically from one matching local observation, use a selected observed character, or use a manual value. Automatic safety stock reserves enough tanks for one complete resend of every active farming submarine; a fixed reserve can be used instead. Operations then shows tanks per full-fleet send, full-fleet sends remaining, approximate time above safety stock, and the estimated refill deadline. These are planning estimates based on the configured routes, timings, and last known stock, not automated workshop actions.
+**Automatic** uses the live character in the FC or a single matching stored observation. With multiple offline candidates, choose **Observed character** or **Manual count**. Automatic safety stock reserves enough tanks for one complete resend of every active farmer. You can also set a fixed reserve. Operations estimates remaining full-fleet trips, time above safety stock and the refill deadline.
 
-The planner reads only the inventory of the character currently being played. It keeps a local `workshop-fuel-observations.json` file in its plugin configuration directory so that character's last observed ceruleum tank count remains available after switching characters. The file stores the character content ID, character name and world, FC ID, observed tank count, and observation timestamp. Stored observations can be forgotten from FC Setup and are never uploaded.
+The planner reads only the inventory of the character currently being played. It keeps a local `workshop-fuel-observations.json` file in its plugin configuration directory so that character's last observed ceruleum tank count remains available after switching characters. The file stores the character content ID, character name and world, FC ID, observed tank count, and observation timestamp. To remove an offline character's count, select **Forget stored observation** in **FC Setup → Ceruleum stock** and confirm **Forget**. **Cancel** keeps the record. No observations are uploaded.
+
+## Local storage notices
+
+Fuel views and **Income → Balances** warn when their local records could not be loaded or saved. If a file cannot be loaded, the planner protects it, keeps new observations temporarily and disables forgetting records for that file. Check the plugin log, fix the file issue and reload the plugin.
+
+If a save fails, the notice shows the next automatic retry time. The planner retries after 30 seconds and again on unload if needed. Removed records can reappear if the plugin closes before a successful save.
 
 ## Probabilistic unlock forecasts
 
-Sector discovery is not guaranteed. The planner runs 64 to 256 deterministic, repeatable simulations using the FC-wide unlocked-sector state and every known active voyage. It stops when the percentile estimates stabilize or the per-FC calculation deadline is reached; insufficient samples produce an explicit partial forecast. It reports:
+The planner runs up to 256 repeatable simulations. It can stop early once percentile estimates stabilize after at least 64 trials. A normal fleet ETA and likely range require at least 64 trials, all reaching the target within limits, and no timeout.
 
-- **P50 / Median**: half of modeled outcomes finish by this time.
-- **P10-P90**: the likely range containing the middle 80% of modeled outcomes.
-- **Unlocks in progress**: the submarines currently visiting an unlock source and their combined modeled chance.
-- **Conditional routes**: routes that become available only in simulation outcomes where the required sector was discovered.
+For a **Partial** or **Timed out** forecast, check how many simulations reached the target out of all attempts and why the others stopped. When at least 64 finish but others fail, a **Conditional estimate** or **Conditional range** describes only completed simulations. Slower outcomes may be missing. Individual submarines can still have reliable estimates when a fleetmate falls short.
+
+The forecast uses the following terms.
+
+- **P50 / Median** is the time by which half the modeled outcomes finish.
+- **P10–P90** covers the middle 80% of modeled outcomes.
+- **Unlocks in progress** shows the submarines visiting an unlock source and their combined modeled chance.
+- **Conditional routes** depend on discovering the required sector during the simulation.
 
 The default discovery chance is **33% per eligible source visit**. This is a community-informed forecasting assumption, not an official game value, and can be changed under **Routes → Unlock chance per visit**. Square Enix confirms that discovering sectors can require repeated voyages in the [official Patch 4.2 notes](https://fr.finalfantasyxiv.com/lodestone/topics/detail/75c691f90f4a7da3907f0671ac33e139e9792abf); the [FFXIV Submarine Builders guidance](https://ffxivarchive.neocities.org/submarine) describes sector unlocking as flat RNG unaffected by submarine stats.
 

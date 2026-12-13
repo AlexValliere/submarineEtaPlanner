@@ -9,7 +9,8 @@ namespace SubmarineEtaPlanner.Ui;
 public sealed partial class PlannerWindow
 {
     private OperationsAttentionFilter attentionFilter;
-    private bool returnTimeline;
+    private enum OperationsLayout { Fleets, Agenda, Shopping }
+    private OperationsLayout operationsLayout;
     private bool ShowLocalReturn => this.configuration.OperationsTimeMode == OperationsTimeMode.LocalReturn;
     private string ReturnColumnTitle => ShowLocalReturn ? "Local return" : "Time left";
 
@@ -19,6 +20,17 @@ public sealed partial class PlannerWindow
         if (currentSnapshot is null) return;
         DrawFleetNotices(currentSnapshot);
         if (DrawNoVisibleFreeCompanies(currentSnapshot)) return;
+        if (PlannerUi.SegmentedButton("ops-fleets", "Fleet rows", this.operationsLayout == OperationsLayout.Fleets))
+            this.operationsLayout = OperationsLayout.Fleets;
+        PlannerUi.SameLineIfFits("Agenda");
+        if (PlannerUi.SegmentedButton("ops-agenda", "Agenda", this.operationsLayout == OperationsLayout.Agenda))
+            this.operationsLayout = OperationsLayout.Agenda;
+        PlannerUi.Tooltip("See ready and upcoming returns across matching fleets. Expand a submarine to see routes.");
+        PlannerUi.SameLineIfFits("Shopping list");
+        if (PlannerUi.SegmentedButton("ops-shopping", "Shopping list", this.operationsLayout == OperationsLayout.Shopping))
+            this.operationsLayout = OperationsLayout.Shopping;
+        PlannerUi.Tooltip("Plan tank purchases across matching farming fleets.");
+
         DrawSearch("Search FC, world, or submarine…");
         PlannerUi.SameLineIfFits("All fleets");
         DrawOperationsViewButton("All fleets", OperationsView.AllFleets);
@@ -26,11 +38,11 @@ public sealed partial class PlannerWindow
         DrawOperationsViewButton("Leveling", OperationsView.Leveling);
         PlannerUi.SameLineIfFits("Farming");
         DrawOperationsViewButton("Farming", OperationsView.Farming);
-        PlannerUi.SameLineIfFits("", 200f * ImGuiHelpers.GlobalScale);
-        if (this.returnTimeline && this.attentionFilter == OperationsAttentionFilter.ReturningSoon)
-            ImGui.TextColored(PlannerUi.Muted, "Earliest return first");
-        else
+        if (this.operationsLayout == OperationsLayout.Fleets)
+        {
+            PlannerUi.SameLineIfFits("", 200f * ImGuiHelpers.GlobalScale);
             DrawOperationsSortCombo();
+        }
 
         var now = DateTimeOffset.UtcNow;
         // Capture once so a dropdown change takes effect together across the next render.
@@ -46,15 +58,29 @@ public sealed partial class PlannerWindow
         var matched = all.Where(fc => MatchesSearch(fc.State))
             .Where(fc => FleetPresentationFiltering.Includes(fc, requiredMode)).ToArray();
         var fuel = matched.ToDictionary(fc => fc.State.FcIdKey, fc => GetFuelPresentation(fc, now));
-        DrawAttentionCounters(OperationsAttentionSummary.Create(matched, fuel, now, returnWindow), returnWindowHours);
-        var filtered = matched.Where(fc => OperationsAttentionSummary.MatchesFleet(
-            fc, fuel[fc.State.FcIdKey], this.attentionFilter, now, returnWindow)).ToArray();
-        ImGui.AlignTextToFramePadding();
-        ImGui.TextColored(PlannerUi.Muted, $"{filtered.Length} of {all.Count} fleets");
-        DrawOperationsTimeToggle();
-        PlannerUi.SameLineIfFits("Compact rows", ImGui.GetFrameHeight() + ImGui.GetStyle().ItemInnerSpacing.X);
-        DrawCompactRowsToggle(previewingReset: false);
-        PlannerUi.Tooltip("Use less space between Operations rows. Saved automatically.");
+        // Attention buttons narrow fleet rows only. A return must stay in the agenda as it becomes due.
+        var filtered = matched;
+        if (this.operationsLayout == OperationsLayout.Fleets)
+        {
+            DrawAttentionCounters(OperationsAttentionSummary.Create(matched, fuel, now, returnWindow), returnWindowHours);
+            filtered = matched.Where(fc => OperationsAttentionSummary.MatchesFleet(
+                fc, fuel[fc.State.FcIdKey], this.attentionFilter, now, returnWindow)).ToArray();
+        }
+        if (this.operationsLayout != OperationsLayout.Shopping)
+        {
+            ImGui.AlignTextToFramePadding();
+            if (this.operationsLayout == OperationsLayout.Agenda)
+            {
+                ImGui.TextColored(PlannerUi.Muted, "Returning within");
+                PlannerUi.SameLineIfFits("", ReturnWindowComboWidth);
+                DrawReturnWindowCombo(returnWindowHours, ReturnWindowComboWidth);
+            }
+            else ImGui.TextColored(PlannerUi.Muted, $"{filtered.Length} of {all.Count} fleets");
+            DrawOperationsTimeToggle();
+            PlannerUi.SameLineIfFits("Compact rows", ImGui.GetFrameHeight() + ImGui.GetStyle().ItemInnerSpacing.X);
+            DrawCompactRowsToggle(previewingReset: false);
+            PlannerUi.Tooltip("Use less space between Operations rows. Saved automatically.");
+        }
         if (filtered.Length == 0)
         {
             PlannerUi.WrappedText("No fleets match these filters.");
@@ -67,21 +93,19 @@ public sealed partial class PlannerWindow
             }
             return;
         }
-        if (this.attentionFilter == OperationsAttentionFilter.ReturningSoon)
+        using var rowSpacing = PlannerTheme.OperationsRows(
+            this.operationsLayout != OperationsLayout.Shopping && this.configuration.Settings.CompactOperationsRows);
+        if (this.operationsLayout == OperationsLayout.Agenda)
         {
-            var label = this.returnTimeline ? "Show fleet rows" : "Show return timeline";
-            PlannerUi.SameLineIfFits(label);
-            if (ImGui.SmallButton(label)) this.returnTimeline = !this.returnTimeline;
+            DrawReturnAgenda(filtered, fuel, now, returnWindow);
+            return;
         }
-
-        var timeline = this.attentionFilter == OperationsAttentionFilter.ReturningSoon && this.returnTimeline;
         // Keep the search and counters available while scrolling. Let the whole page
         // scroll instead when notices or a large UI scale leave too little room.
         var separateList = ImGui.GetContentRegionAvail().Y - ImGui.GetScrollY() >= 5 * ImGui.GetFrameHeightWithSpacing();
-        if (!separateList || ImGui.BeginChild(timeline ? "return-timeline" : "operation-fleets", new Vector2(-1, -1), false))
+        if (!separateList || ImGui.BeginChild($"operation-list-{this.operationsLayout}", new Vector2(-1, -1), false))
         {
-            using var rowSpacing = PlannerTheme.OperationsRows(this.configuration.Settings.CompactOperationsRows);
-            if (timeline) DrawReturnTimeline(filtered, now, returnWindow);
+            if (this.operationsLayout == OperationsLayout.Shopping) DrawFuelShoppingList(filtered, fuel, now);
             else DrawOperationsFleetList(filtered, fuel, now, returnWindow);
         }
         if (separateList) ImGui.EndChild();
@@ -125,51 +149,35 @@ public sealed partial class PlannerWindow
             DrawOperationsFleetGroup(fc, fuel[fc.State.FcIdKey], now, returnWindow, headers[fc.State.FcIdKey], layout);
     }
 
-    private void DrawReturnTimeline(IReadOnlyList<FcOperationalProjection> fleets,
-        DateTimeOffset now, TimeSpan returnWindow)
+    private void DrawOperationsRouteDetails(OperationsReturn arrival, FleetFuelPresentation fuel)
     {
-        if (!ImGui.BeginTable("arrivals", 4, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp |
-                ImGuiTableFlags.NoSavedSettings)) return;
-        ImGui.TableSetupColumn(ReturnColumnTitle, ImGuiTableColumnFlags.WidthStretch, ShowLocalReturn ? 1.25f : .8f);
-        ImGui.TableSetupColumn(ShowLocalReturn ? "Time left" : "Local return",
-            ImGuiTableColumnFlags.WidthStretch, ShowLocalReturn ? .8f : 1.25f);
-        ImGui.TableSetupColumn("FC · World", ImGuiTableColumnFlags.WidthStretch, 1.25f);
-        ImGui.TableSetupColumn("Submarine", ImGuiTableColumnFlags.WidthStretch, 1.45f);
-        ImGui.TableHeadersRow();
-        foreach (var arrival in OperationsReturn.Timeline(fleets, now, returnWindow))
-        {
-            var at = arrival.ReturnAtUtc!.Value;
-            var sub = arrival.Submarine;
-            ImGui.TableNextRow();
-            ImGui.TableNextColumn();
-            var left = arrival.TimeLeftLabel(now);
-            var local = arrival.LocalReturnLabel(now, TimeZoneInfo.Local);
-            PlannerUi.WrappedText(ShowLocalReturn ? local : left, PlannerUi.Cyan);
-            if (ImGui.IsItemHovered()) PlannerUi.Tooltip($"{at.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}");
-            ImGui.TableNextColumn();
-            PlannerUi.WrappedText(ShowLocalReturn ? left : local, PlannerUi.Muted);
-            if (ImGui.IsItemHovered()) PlannerUi.Tooltip($"{at.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}");
-            ImGui.TableNextColumn();
-            PlannerUi.WrappedText(arrival.Fleet.DisplayName);
-            ImGui.TableNextColumn();
-            PlannerUi.WrappedText($"{sub.Name} · {sub.EffectiveRole}" +
-                (sub.State == OperationalState.Syncing ? " · Syncing" : ""));
-        }
-        ImGui.EndTable();
+        var sub = arrival.Submarine;
+        var tracked = arrival.Fleet.Submarines.First(item => item.SubmarineId == sub.SubmarineId);
+        var plan = fuel.Routes.FirstOrDefault(item => item.SubmarineId == sub.SubmarineId);
+        var row = CompactSubmarinePresentation.Create(sub, tracked, plan);
+        DrawOperationsRoutes(row);
+        if (row.NextRoute.Count == 0) PlannerUi.WrappedText("Next route: —", PlannerUi.Muted);
+        DrawOperationsAction(row);
+        if (!string.IsNullOrWhiteSpace(row.Reason)) PlannerUi.WrappedText(row.Reason, PlannerUi.Amber);
     }
+
+    private static float ReturnWindowComboWidth =>
+        ImGui.CalcTextSize("24h").X + ImGui.GetStyle().FramePadding.X * 2 + ImGui.GetFrameHeight();
 
     private void DrawAttentionCounters(OperationsAttentionSummary counts, int returnWindowHours)
     {
         ImGui.Spacing();
         var items = new[]
         {
-            (OperationsAttentionFilter.Collect, "Ready to collect: ", counts.Collect, "subs", FontAwesomeIcon.BoxOpen, PlannerUi.Amber),
+            (OperationsAttentionFilter.Collect, counts.CheckWorkshopCount > 0 ? "Collect or check: " : "Ready to collect: ",
+                counts.Collect, "subs", FontAwesomeIcon.BoxOpen, PlannerUi.Amber),
             (OperationsAttentionFilter.ReturningSoon, $"Returning within {returnWindowHours}h: ", counts.ReturningSoon, "subs", FontAwesomeIcon.Clock, PlannerUi.Cyan),
             (OperationsAttentionFilter.LowFuel, "Low fuel: ", counts.LowFuel, "FCs", FontAwesomeIcon.GasPump, PlannerUi.Red),
+            (OperationsAttentionFilter.CheckStock, "Check stock: ", counts.CheckStock, "FCs", FontAwesomeIcon.ExclamationTriangle, PlannerUi.Amber),
             (OperationsAttentionFilter.NeedsSetup, "Needs setup: ", counts.NeedsSetup, "FCs", FontAwesomeIcon.Wrench, PlannerUi.Teal),
         };
         var style = ImGui.GetStyle();
-        var comboWidth = ImGui.CalcTextSize("24h").X + style.FramePadding.X * 2 + ImGui.GetFrameHeight();
+        var comboWidth = ReturnWindowComboWidth;
         var first = true;
         foreach (var (filter, prefix, count, unit, icon, color) in items)
         {
@@ -182,9 +190,13 @@ public sealed partial class PlannerWindow
             if (PlannerUi.SegmentedButton($"attention-{filter}", label, this.attentionFilter == filter,
                     count.ToString(), prefix.Length, icon, color))
                 this.attentionFilter = this.attentionFilter == filter ? OperationsAttentionFilter.None : filter;
+            if (filter == OperationsAttentionFilter.Collect && counts.CheckWorkshopCount > 0)
+                PlannerUi.Tooltip($"{counts.Collect - counts.CheckWorkshopCount} ready to collect · {counts.CheckWorkshopCount} to check in the workshop because the route is unknown.");
+            if (filter == OperationsAttentionFilter.CheckStock)
+                PlannerUi.Tooltip("Show fleets whose last tank count predates a departure. Expand a fleet to verify stock.");
             if (hasReturnWindow)
             {
-                PlannerUi.Tooltip($"Filter fleets returning in the next {returnWindowHours} hours, then choose the return timeline for individual arrivals.");
+                PlannerUi.Tooltip($"Filter fleets returning in the next {returnWindowHours} hours. Agenda lists individual arrivals.");
                 var counterWidth = ImGui.GetItemRectSize().X;
                 if (counterWidth + style.ItemSpacing.X + comboWidth <= availableWidth) ImGui.SameLine();
                 DrawReturnWindowCombo(returnWindowHours, comboWidth);
@@ -230,6 +242,7 @@ public sealed partial class PlannerWindow
         if (fc.Notice is { } notice)
             PlannerUi.WrappedText(notice.Detail, PlannerUi.Amber);
         PlannerUi.WrappedText(OperationsCompletionPresentation.Create(fc).Label, PlannerUi.Muted);
+        if (fuel.NeedsStockCheck) DrawStockCheck(fc, fuel);
         DrawFuelRunway(fc, fuel, now);
         ImGui.Spacing();
         var narrow = ImGui.GetContentRegionAvail().X < 680f * ImGuiHelpers.GlobalScale;
@@ -270,7 +283,9 @@ public sealed partial class PlannerWindow
         var (day, labels) = OperationsReturn.HeaderLabels(slots, this.configuration.OperationsTimeMode, now, TimeZoneInfo.Local);
         var dayWidth = day.Length == 0 ? 0f : ImGui.CalcTextSize(day).X + 6f * scale;
         var widest = 0f;
-        foreach (var label in labels) widest = Math.Max(widest, ImGui.CalcTextSize(label).X);
+        for (var index = 0; index < labels.Length; index++)
+            widest = Math.Max(widest, ImGui.CalcTextSize(labels[index]).X +
+                (slots[index].IsWithin(now, returnWindow) ? lineHeight : 0f));
         var grid = ReturnSlotLayout.Measure(slots.Length, layout.Columns[4].Width - dayWidth, widest, scale);
         var height = layout.HeaderHeight + (grid.Rows - 1) * (lineHeight + 6f * scale);
         PlannerUi.DrawProgressBackground(origin, new Vector2(ImGui.GetContentRegionAvail().X, height),
@@ -317,9 +332,9 @@ public sealed partial class PlannerWindow
 
     private static Vector4 ReturnColor(OperationsReturn slot, DateTimeOffset now, TimeSpan window)
     {
-        if (slot.Submarine.State == OperationalState.ReadyToCollect) return PlannerUi.Amber;
+        if (slot.Submarine.IsReturnDue) return PlannerUi.Amber;
         if (slot.IsUpcoming(now)) return slot.IsWithin(now, window) ? PlannerUi.Cyan : PlannerTheme.Underway;
-        return slot.Submarine.State == OperationalState.Idle && slot.Submarine.EffectiveRole != EffectiveSubmarineRole.Paused
+        return slot.Submarine.NeedsImmediateAction
             ? PlannerUi.Teal : PlannerUi.Muted;
     }
 
@@ -351,7 +366,18 @@ public sealed partial class PlannerWindow
             draw.AddRectFilled(new(x, y - scale), new(x + grid.Width, y + lineHeight + scale),
                 ImGui.GetColorU32(PlannerTheme.WithAlpha(color, soon ? .20f : .10f)), 3f * scale);
             var textWidth = ImGui.CalcTextSize(labels[i]).X;
-            draw.AddText(new(x + (grid.Width - textWidth) / 2, y), ImGui.GetColorU32(color), labels[i]);
+            var startX = x + (grid.Width - textWidth - (soon ? lineHeight : 0)) / 2;
+            if (soon)
+            {
+                var center = new Vector2(startX + lineHeight * .42f, y + lineHeight * .5f);
+                var radius = lineHeight * .31f;
+                var ink = ImGui.GetColorU32(color);
+                draw.AddCircle(center, radius, ink, 16, scale);
+                draw.AddLine(center, center - new Vector2(0, radius * .7f), ink, scale);
+                draw.AddLine(center, center + new Vector2(radius * .52f, 0), ink, scale);
+                startX += lineHeight;
+            }
+            draw.AddText(new(startX, y), ImGui.GetColorU32(color), labels[i]);
             if (slot.IsUpcoming(now) && slot.Submarine.CurrentVoyageFraction is > 0f and var fraction)
                 draw.AddRectFilled(new(x, y + lineHeight), new(x + grid.Width * fraction, y + lineHeight + scale),
                     ImGui.GetColorU32(PlannerTheme.WithAlpha(color, soon ? 1f : .55f)));
@@ -383,6 +409,7 @@ public sealed partial class PlannerWindow
         var expanded = this.expandedSubmarines.Contains(key);
         var highlighted = OperationsAttentionSummary.MatchesSubmarine(submarine, fc.State, this.attentionFilter, now, returnWindow) ||
             (this.attentionFilter == OperationsAttentionFilter.LowFuel && submarine.EffectiveRole == EffectiveSubmarineRole.Farming && fuel.LowFuel) ||
+            (this.attentionFilter == OperationsAttentionFilter.CheckStock && submarine.EffectiveRole == EffectiveSubmarineRole.Farming && fuel.NeedsStockCheck) ||
             (this.attentionFilter == OperationsAttentionFilter.NeedsSetup && submarine.EffectiveRole == EffectiveSubmarineRole.Farming &&
                 (plan?.IsUsable != true || !fuel.Stock.IsAvailable));
         if (BeginOperationsTable(key, narrow))
@@ -414,7 +441,8 @@ public sealed partial class PlannerWindow
             ImGui.PopTextWrapPos();
             ImGui.SetCursorScreenPos(after);
             var color = ReturnColor(arrival, now, returnWindow);
-            ImGui.TableNextColumn(); PlannerUi.WrappedText(row.Status, color);
+            ImGui.TableNextColumn();
+            PlannerUi.WrappedText(arrival.IsWithin(now, returnWindow) ? $"{row.Status} · Soon" : row.Status, color);
             ImGui.TableNextColumn();
             ImGui.BeginGroup();
             if (arrival.IsUpcoming(now))
@@ -426,8 +454,13 @@ public sealed partial class PlannerWindow
             }
             else
             {
-                PlannerUi.WrappedText(submarine.State == OperationalState.Idle ? "—" :
-                    submarine.State == OperationalState.ReadyToCollect ? "Ready" : "Awaiting tracker", color);
+                PlannerUi.WrappedText(submarine.State switch
+                {
+                    OperationalState.Idle => "—",
+                    OperationalState.ReadyToCollect => "Ready",
+                    OperationalState.ReturnDue => "Due",
+                    _ => "Awaiting tracker",
+                }, color);
             }
             ImGui.EndGroup();
             if (arrival.ReturnAtUtc is { } at && ImGui.IsItemHovered())
@@ -447,12 +480,12 @@ public sealed partial class PlannerWindow
         if (expanded)
         {
             ImGui.Indent(8f * ImGuiHelpers.GlobalScale);
-            PlannerUi.WrappedText($"Rank {submarine.Rank} · Build {submarine.CurrentBuild.Code} · Purpose {submarine.RoutePurpose}");
-            PlannerUi.WrappedText($"Expected EXP: {(submarine.ExpectedExp is { } exp ? exp.ToString("N0") : "Unavailable")}");
-            var target = submarine.IsTargetComplete ? "Target reached" : submarine.TargetEtaAtUtc is { } eta
-                ? eta.LocalDateTime.ToString("g") : "Unavailable";
+            PlannerUi.WrappedText($"Rank {submarine.Rank} · Build {submarine.CurrentBuild.Code} · Assignment {submarine.AssignmentLabel}");
+            PlannerUi.WrappedText($"Expected EXP: {submarine.ExpectedExpLabel}");
+            var target = submarine.TargetLabel(submarine.TargetEtaAtUtc?.LocalDateTime.ToString("g"));
             PlannerUi.WrappedText($"Target R{submarine.EffectiveTargetRank}: {target}");
-            var result = fc.Result?.PerSubResults.FirstOrDefault(sub => sub.SubmarineId == submarine.SubmarineId);
+            var result = submarine.IsLeveling && !submarine.IsTargetComplete
+                ? fc.Result?.PerSubResults.FirstOrDefault(sub => sub.SubmarineId == submarine.SubmarineId) : null;
             if (result is { IncludedInLevelingTarget: true, EtaForecast: { } range })
                 PlannerUi.WrappedText($"Likely range: {range.P10AtUtc.LocalDateTime:g} – {range.P90AtUtc.LocalDateTime:g}", PlannerUi.Muted);
             foreach (var reason in new[] { submarine.CurrentBuild.UnavailableReason, row.Reason, result?.IncompleteReason }
@@ -469,7 +502,8 @@ public sealed partial class PlannerWindow
     {
         PlannerUi.WrappedText($"Current: {(row.CurrentRoute.Count > 0 ? FormatCompactRoute(row.CurrentRoute) : "—")}");
         if (row.NextRoute.Count > 0)
-            PlannerUi.WrappedText($"{row.NextRouteLabel}: {FormatCompactRoute(row.NextRoute)}", PlannerUi.Muted);
+            PlannerUi.WrappedText($"{row.NextRouteLabel}: {FormatCompactRoute(row.NextRoute)}",
+                row.Action == RecommendedAction.ChooseFarmingRoute ? PlannerUi.Amber : PlannerUi.Muted);
     }
 
     private static void DrawOperationsAction(CompactSubmarinePresentation row)

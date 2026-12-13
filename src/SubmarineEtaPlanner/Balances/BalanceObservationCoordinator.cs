@@ -30,6 +30,9 @@ internal sealed class BalanceObservationCoordinator : IDisposable
     public GilBalanceSnapshot Snapshot { get; private set; }
     public BalanceReadResult? LastRead { get; private set; }
 
+    public ObservationStorageStatus StorageStatus => new(this.store.WritesBlocked,
+        this.nextSaveAttemptAtUtc == DateTimeOffset.MinValue ? null : this.nextSaveAttemptAtUtc);
+
     public void Tick(DateTimeOffset now)
     {
         if (this.disposed || now < this.nextPollAtUtc) return;
@@ -91,7 +94,8 @@ internal sealed class BalanceObservationCoordinator : IDisposable
 
     public bool ForgetCharacter(ulong characterId)
     {
-        if (this.disposed || characterId == 0 || Snapshot.Characters.All(character => character.CharacterId != characterId))
+        if (this.disposed || this.store.WritesBlocked || characterId == 0 ||
+            Snapshot.Characters.All(character => character.CharacterId != characterId || character.IsLive))
             return false;
         Snapshot = Snapshot with { Characters = Snapshot.Characters.Where(character => character.CharacterId != characterId).ToArray() };
         this.pending = true;
@@ -108,7 +112,7 @@ internal sealed class BalanceObservationCoordinator : IDisposable
 
     private void SavePending(DateTimeOffset now, bool force = false)
     {
-        if (!this.pending || (!force && now < this.nextSaveAttemptAtUtc)) return;
+        if (!this.pending || this.store.WritesBlocked || (!force && now < this.nextSaveAttemptAtUtc)) return;
         if (this.store.Save(Snapshot, this.warnings))
         {
             this.pending = false;

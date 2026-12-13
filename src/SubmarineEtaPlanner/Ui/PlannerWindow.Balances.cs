@@ -36,6 +36,8 @@ public sealed partial class PlannerWindow
         var observedFleets = fleets.Count(fc => fc.Balance.HasAnyObservation);
 
         PlannerUi.WrappedText("Last observed balances · locally recorded · excludes retainers", PlannerUi.Muted);
+        if (this.getBalanceStorageStatus().Notice("Wallet and chest records") is { } notice)
+            PlannerUi.WrappedText(notice, PlannerUi.Amber);
         DrawGilBalanceSummary(fleets, observedWallets, observedChests, observedFleets);
         ImGui.Spacing();
         PlannerUi.WrappedText($"{fleets.Length} visible FC{(fleets.Length == 1 ? string.Empty : "s")} · "
@@ -103,7 +105,10 @@ public sealed partial class PlannerWindow
             ? "This character is logged in. Switch characters first, or the wallet is recorded again immediately."
             : "The wallet is recorded again the next time this character logs in.");
         ImGui.Spacing();
-        ImGui.BeginDisabled(loggedIn);
+        var blocked = this.getBalanceStorageStatus().WritesBlocked;
+        if (blocked)
+            ImGui.TextColored(PlannerUi.Amber, "Reload the plugin after restoring access to the balance file.");
+        ImGui.BeginDisabled(loggedIn || observation is null || blocked);
         if (PlannerUi.IconButtonWithText("confirm-forget-wallet", FontAwesomeIcon.Trash, "Forget"))
         {
             if (this.pendingForgottenWalletCharacterId is { } pending)

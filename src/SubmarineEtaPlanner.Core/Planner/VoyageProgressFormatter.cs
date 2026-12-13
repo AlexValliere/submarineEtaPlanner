@@ -7,6 +7,7 @@ public enum VoyageProgressState
     ReadyToCollect,
     Syncing,
     TargetReached,
+    ReturnDue,
 }
 
 public sealed record VoyageProgressPresentation(
@@ -48,6 +49,9 @@ public static class VoyageProgressFormatter
 
         if (submarine.CurrentVoyageUnknown)
         {
+            if (submarine.CurrentReturnAtUtc <= now)
+                return new("— · check workshop", CurrentVoyageProgressFormatter.CheckWorkshopReason, null, VoyageProgressState.ReturnDue);
+
             return new VoyageProgressPresentation(
                 "— · syncing",
                 "The submarine appears to be away, but its route is not available yet. Wait for SubmarineTracker to sync before relying on the voyage count.",

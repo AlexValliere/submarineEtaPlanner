@@ -66,29 +66,17 @@ public sealed partial class PlannerWindow
         }
     }
 
+    private readonly FleetProjectionCache fleetProjectionCache = new();
+
     private IReadOnlyList<FcOperationalProjection> CreateProjections(EtaPlannerSnapshot currentSnapshot, DateTimeOffset now)
     {
         var visibleFreeCompanies = VisibleFreeCompanies(currentSnapshot);
+#if PLANNER_DEV
+        this.drawFleetCount = visibleFreeCompanies.Length;
+#endif
         this.fuelPresentationCache.Retain(visibleFreeCompanies.Select(fc => fc.FcIdKey).ToHashSet());
-        var results = currentSnapshot.Results.ToDictionary(result => Convert.ToHexString(result.FcId));
-        var progress = currentSnapshot.FcProgress.ToDictionary(item => item.FcIdKey);
-        return visibleFreeCompanies.Select(fc =>
-        {
-            var preferences = this.configuration.GetFcPreferences(fc.FcIdKey);
-            var effective = EffectiveEtaSettingsResolver.Resolve(
-                this.configuration.Settings,
-                new FcSimulationOverride(preferences.TargetRankOverride, preferences.StrategyOverride),
-                this.catalog.MaximumRank);
-            var assignments = preferences.Submarines.ToDictionary(
-                pair => pair.Key,
-                pair => pair.Value.Assignment);
-            var result = results.GetValueOrDefault(fc.FcIdKey);
-            return FleetPresentationBuilder.Create(fc, result, effective, this.catalog, now, assignments) with
-            {
-                Notice = ForecastNotice.Create(progress.GetValueOrDefault(fc.FcIdKey), result,
-                    currentSnapshot.Status == CalculationStatus.Failed),
-            };
-        }).ToArray();
+        return visibleFreeCompanies.Select(fc => this.fleetProjectionCache.Get(currentSnapshot, fc,
+            this.configuration.GetFcPreferences(fc.FcIdKey), this.configuration.Settings, this.catalog, now)).ToArray();
     }
 
     private FcState[] VisibleFreeCompanies(EtaPlannerSnapshot currentSnapshot)

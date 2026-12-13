@@ -8,6 +8,7 @@ public static class FleetPresentationFiltering
             null => true,
             FleetMode.Leveling => projection.RoleSummary.HasLeveling,
             FleetMode.Farming => projection.RoleSummary.HasFarming,
+            FleetMode.Paused => projection.RoleSummary.HasPaused,
             _ => false,
         };
 }

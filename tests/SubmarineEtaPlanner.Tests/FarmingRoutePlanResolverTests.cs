@@ -1,4 +1,5 @@
 using SubmarineEtaPlanner.Planner;
+using SubmarineEtaPlanner.SubmarineTrackerCompat;
 using Xunit;
 
 namespace SubmarineEtaPlanner.Tests;
@@ -215,7 +216,7 @@ public sealed class FarmingRoutePlanResolverTests
         Dictionary<long, SubmarinePreferences> submarinePreferences,
         TimeSpan? duration = null)
     {
-        var catalog = new TestCatalog();
+        var catalog = new CompatSubmarineCatalog();
         var operationalCatalog = new RouteOperationalCalculator(
             new Dictionary<uint, int>
             {
@@ -229,7 +230,7 @@ public sealed class FarmingRoutePlanResolverTests
             [1],
             "FC",
             "World",
-            new HashSet<uint>(),
+            new HashSet<uint> { 1, 2, 3, 4 },
             new HashSet<uint>(),
             submarines);
         var preferences = new FcPreferences { Submarines = submarinePreferences };
@@ -260,36 +261,50 @@ public sealed class FarmingRoutePlanResolverTests
             CurrentVoyageKnown: currentRoute is { Count: > 0 },
             ManualCurrentRouteOverride: []);
 
-    private sealed class TestCatalog : ISubmarineCatalog
+    [Theory]
+    [InlineData("locked", "Not unlocked")]
+    [InlineData("rank", "higher rank")]
+    [InlineData("range", "range")]
+    [InlineData("unknown", "Cannot verify")]
+    public void UnrunnablePinBlocksResendsAndPurchasesButPreservesPaidTrip(string problem, string reason)
     {
-        public int MaximumRank => 120;
+        var catalog = new CompatSubmarineCatalog();
+        var settings = EtaSettings.CreateDefault();
+        var now = DateTimeOffset.UnixEpoch;
+        var sub = CreateSubmarine(1, rank: problem == "rank" ? 5 : 90, currentRoute: [1]);
+        List<uint> pin = problem switch { "rank" => [10], "range" => [26, 27, 28, 29, 30], _ => [2] };
+        var sectors = pin.Append(1u).ToHashSet();
+        var operational = new RouteOperationalCalculator(sectors.ToDictionary(id => id, _ => 5), catalog.CalculateDuration);
+        var prefs = new FcPreferences { Submarines = { [1] = new() { Assignment = SubmarineAssignment.Farming, PinnedFarmingRoute = pin } } };
+        var fc = new FcState([1], "FC", "World", problem == "locked" ? new HashSet<uint> { 1 } : sectors,
+            new HashSet<uint>(), [sub]) { UnlockDataKnown = problem != "unknown" };
+        var plans = FarmingRoutePlanResolver.Resolve(fc, prefs, TargetRank, catalog, operational);
+        var invalid = Assert.Single(plans);
+        Assert.False(invalid.IsUsable);
+        Assert.Contains(invalid.Warnings, warning => warning.Contains(reason, StringComparison.Ordinal));
+        Assert.Equal(pin, invalid.Route);
+        Assert.Equal(pin, prefs.Submarines[1].PinnedFarmingRoute);
+        var assignments = new Dictionary<long, SubmarineAssignment> { [1] = SubmarineAssignment.Farming };
+        var projection = FleetPresentationBuilder.Create(fc, null, settings, catalog, now, assignments);
+        var row = CompactSubmarinePresentation.Create(projection.Submarines.Single(), sub, invalid);
+        Assert.Equal([1u], row.CurrentRoute);
+        Assert.Equal(RecommendedAction.ChooseFarmingRoute, row.Action);
+        Assert.Equal("Review pin", row.NextRouteLabel);
+        Assert.Contains(reason, row.Reason);
+        var cycles = FarmingCyclePlanBuilder.Build(fc, plans, prefs, settings, now, catalog);
+        Assert.Empty(cycles);
+        var stock = FuelStockResolver.Resolve(1, FuelStockMode.Manual, null, 20, []);
+        var fuel = FuelRunwayCalculator.Calculate(stock, cycles, plans.Count, null, now);
+        Assert.Null(FuelRunwayCalculator.CalculatePurchasePlan(fuel, cycles, now));
+        Assert.True(new FleetFuelPresentation(stock, plans, cycles, fuel).NeedsSetup);
 
-        public IReadOnlyList<UnlockRule> UnlockRules => [];
-
-        public SubmarineBuild ResolveBuild(string buildCode, int rank)
-            => new(buildCode, rank, 0, 0, 0, 0, 100);
-
-        public SubmarineBuild? ResolveBuild(SubmarineBuildParts buildParts, int rank)
-            => buildParts == SubmarineBuildParts.Empty ? null : ResolveBuild("SSUW", rank);
-
-        public RouteSearchResult FindBestRoute(RouteSearchRequest request)
-            => new(null, 0, false);
-
-        public uint CalculateExp(IReadOnlyList<uint> route, SubmarineBuild build, ExpMode expMode)
-            => 0;
-
-        public TimeSpan CalculateDuration(IReadOnlyList<uint> route, SubmarineBuild build)
-            => TimeSpan.Zero;
-
-        public (int Rank, uint CurrentExp, uint NextLevelExp) ApplyExp(
-            int rank,
-            uint currentExp,
-            uint gainedExp,
-            int targetRank)
-            => (rank, currentExp, 1_000);
-
-        public string PointName(uint point) => point.ToString();
-
-        public int GetPointRequiredRank(uint point) => 1;
+        var restored = fc with { UnlockDataKnown = true, UnlockedPoints = sectors,
+            Submarines = [sub with { Rank = 90, BuildParts = new(9, 10, 11, 12) }] };
+        var valid = Assert.Single(FarmingRoutePlanResolver.Resolve(restored, prefs, TargetRank, catalog, operational));
+        Assert.True(valid.IsUsable);
+        var recovered = FarmingCyclePlanBuilder.Build(restored, [valid], prefs, settings, now, catalog);
+        Assert.True(Assert.Single(recovered).CurrentVoyageAlreadyPaid);
+        var forecast = FuelRunwayCalculator.Calculate(stock, recovered, 1, null, now);
+        Assert.NotNull(FuelRunwayCalculator.CalculatePurchasePlan(forecast, recovered, now));
     }
 }

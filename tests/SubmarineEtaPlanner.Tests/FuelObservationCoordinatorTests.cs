@@ -218,6 +218,56 @@ public sealed class FuelObservationCoordinatorTests
     }
 
     [Fact]
+    public void FailedFuelRemovalStaysVisibleUntilTheOfflineRetrySavesOnlyTheRemainingCharacter()
+    {
+        var store = new RecordingStore([Observation(1, 10, 100, Utc(0)), Observation(2, 10, 200, Utc(0))])
+        {
+            FailSave = true,
+        };
+        using var coordinator = CreateCoordinator(new FakeReader(null), store);
+        Assert.Null(coordinator.StorageStatus.Notice("Fuel records"));
+        Assert.True(coordinator.ForgetObservation(1));
+        var retry = Assert.IsType<DateTimeOffset>(coordinator.StorageStatus.RetryAtUtc);
+        Assert.Contains("Automatic retry", coordinator.StorageStatus.Notice("Fuel records"));
+        Assert.Equal(2UL, Assert.Single(coordinator.Observations).CharacterId);
+        store.FailSave = false;
+        coordinator.Tick(retry.AddSeconds(-1));
+        Assert.Equal(1, store.SaveAttempts);
+        coordinator.Tick(retry);
+        Assert.Equal(2UL, Assert.Single(Assert.Single(store.Saves)).CharacterId);
+        Assert.Null(coordinator.StorageStatus.Notice("Fuel records"));
+    }
+
+    [Fact]
+    public void ACharacterThatBecameLiveBeforeConfirmationCannotBeForgotten()
+    {
+        var observation = Observation(1, 10, 100, Utc(0));
+        var store = new RecordingStore([observation]);
+        using var coordinator = CreateCoordinator(new FakeReader(observation), store);
+        Assert.False(Assert.Single(coordinator.Observations).IsLive);
+        coordinator.Tick(Utc(0));
+        Assert.False(coordinator.ForgetObservation(1));
+        Assert.True(Assert.Single(coordinator.Observations).IsLive);
+        Assert.Single(store.Saves);
+    }
+
+    [Fact]
+    public void BlockedFuelFileShowsReloadGuidanceAndNeverSchedulesAnUnsafeRetry()
+    {
+        var store = new RecordingStore { WritesBlocked = true };
+        var reader = new FakeReader(Observation(1, 10, 100, Utc(0)));
+        var coordinator = CreateCoordinator(reader, store);
+        Assert.Contains("reload", coordinator.StorageStatus.Notice("Fuel records"));
+        coordinator.Tick(Utc(0));
+        reader.Current = null;
+        coordinator.Tick(Utc(1));
+        Assert.False(coordinator.ForgetObservation(1));
+        Assert.Null(coordinator.StorageStatus.RetryAtUtc);
+        coordinator.Dispose();
+        Assert.Equal(0, store.SaveAttempts);
+    }
+
+    [Fact]
     public void ForgettingUnknownObservationDoesNotRewriteStore()
     {
         var store = new RecordingStore([Observation(1, 10, 100, Utc(0))]);
@@ -264,6 +314,7 @@ public sealed class FuelObservationCoordinatorTests
         public List<CharacterFuelObservation[]> Saves { get; } = [];
         public int SaveAttempts { get; private set; }
         public bool FailSave { get; set; }
+        public bool WritesBlocked { get; init; }
 
         public IReadOnlyList<CharacterFuelObservation> Load(ICollection<string> warnings) => this.loaded;
 

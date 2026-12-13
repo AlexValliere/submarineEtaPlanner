@@ -315,7 +315,7 @@ public sealed partial class PlannerWindow
                 ? "Review the staged display defaults. They will be saved with Save changes."
                 : "Saved automatically. Display preferences do not restart the forecast.");
 
-        using (PlannerUi.SettingRow("Operations", "Reduce vertical spacing in fleet rows, submarine details and the return timeline."))
+        using (PlannerUi.SettingRow("Operations", "Reduce vertical spacing in Fleet rows, submarine details and Agenda."))
             DrawCompactRowsToggle(previewingReset);
 
         var showDiagnostics = previewingReset

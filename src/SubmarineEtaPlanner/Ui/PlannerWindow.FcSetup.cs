@@ -18,7 +18,9 @@ public sealed partial class PlannerWindow
     private int setupManualCeruleumTanks;
     private bool setupAutomaticReserve = true;
     private int setupFixedReserve;
+    private const string ForgetFuelPopupId = "Forget stored observation?###forget-fuel-observation";
     private ulong? pendingForgottenFuelCharacterId;
+    private bool openForgetFuelModal;
     private readonly Dictionary<long, SubmarineSetupDraft> setupSubmarineDrafts = [];
     private long? setupRoutePickerSubmarineId;
     private readonly List<uint> setupRoutePickerRoute = [];
@@ -46,7 +48,7 @@ public sealed partial class PlannerWindow
             RequestSetupFcSelection(requestedFc.FcIdKey);
 
         ImGui.Spacing();
-        BeginSettingsCard("fc-preference-card", selected.DisplayName, "Visibility and favorites are saved automatically. Target, strategy, assignment, and pinned-route changes remain staged until Save changes.");
+        BeginSettingsCard("fc-preference-card", selected.DisplayName, "Visibility and favorites save automatically. Use Save changes to apply other FC preferences.");
         var preferences = this.configuration.GetFcPreferences(selected.FcIdKey);
         var favorite = preferences.Favorite;
         using (PlannerUi.SettingRow("Favorite", "Favorite FCs remain above non-favorites on Operations, Leveling, and Income."))
@@ -89,7 +91,7 @@ public sealed partial class PlannerWindow
         ImGui.Spacing();
         SettingLabel(
             "Submarine assignments",
-            "Tracked routes come from SubmarineTracker. A pinned farming route is a separate saved route used by farming projections.");
+            "A pinned route overrides the tracked route for farming. Collection delay affects fuel and projected income only. Leveling always uses the global delay.");
         DrawSubmarineSetupTable(selected);
         EndSettingsCard();
 
@@ -235,7 +237,7 @@ public sealed partial class PlannerWindow
         var effectiveTargetRank = this.setupUseGlobalTarget
             ? this.configuration.Settings.TargetRank
             : Math.Clamp(this.setupTargetRank, 1, this.catalog.MaximumRank);
-        var fuel = BuildFuelPresentation(
+        var fuel = GetDraftFuelPresentation(
             selected,
             effectiveTargetRank,
             previewPreferences,
@@ -245,8 +247,19 @@ public sealed partial class PlannerWindow
 
         BeginSettingsCard(
             "fc-ceruleum-stock-card",
-            "Ceruleum stock",
+            $"Ceruleum stock · {selected.DisplayName}",
             "Choose the local stock observation used for this FC and preview its read-only fuel forecast.");
+
+        DrawFuelStorageNotice();
+        if (fuel.NeedsStockCheck && this.setupFuelStockMode != FuelStockMode.Manual)
+        {
+            PlannerUi.WrappedText("Check the recorded stock or enter the current tank count.", PlannerUi.Amber);
+            if (ImGui.SmallButton("Enter manual count##setup-check-stock"))
+            {
+                this.setupFuelStockMode = FuelStockMode.Manual;
+                this.setupDraftDirty = true;
+            }
+        }
 
         using (PlannerUi.SettingRow("Source", "Automatic selects a single matching local observation, or the current live character when it belongs to this FC."))
         {
@@ -335,6 +348,12 @@ public sealed partial class PlannerWindow
             "The automatic count covers the selected character’s readable inventory. Tanks stored elsewhere are not included; use Manual count when necessary.");
         ImGui.PopStyleColor();
         EndSettingsCard();
+    }
+
+    private void DrawFuelStorageNotice()
+    {
+        if (this.getFuelStorageStatus().Notice("Fuel records") is { } notice)
+            PlannerUi.WrappedText(notice, PlannerUi.Amber);
     }
 
     private void DrawAutomaticFuelSource(
@@ -458,27 +477,15 @@ public sealed partial class PlannerWindow
             return;
 
         this.pendingForgottenFuelCharacterId = observation.CharacterId;
-        ImGui.OpenPopup("Forget stored observation?###forget-fuel-observation");
+        this.openForgetFuelModal = true;
     }
 
     private FcPreferences CreateSetupFuelPreferences(FcState selected)
     {
-        var savedPreferences = this.configuration.GetFcPreferences(selected.FcIdKey);
         var submarines = selected.Submarines.ToDictionary(
             submarine => submarine.SubmarineId,
-            submarine =>
-            {
-                var saved = savedPreferences.Submarines.GetValueOrDefault(submarine.SubmarineId);
-                var draft = this.setupSubmarineDrafts.GetValueOrDefault(
-                    submarine.SubmarineId,
-                    SubmarineSetupDraft.Automatic);
-                return new SubmarinePreferences
-                {
-                    Assignment = draft.Assignment,
-                    PinnedFarmingRoute = draft.PinnedFarmingRoute?.ToList(),
-                    CollectionDelayMinutes = saved?.CollectionDelayMinutes,
-                };
-            });
+            submarine => this.setupSubmarineDrafts.GetValueOrDefault(
+                submarine.SubmarineId, SubmarineSetupDraft.Automatic).ToPreferences());
         return new FcPreferences
         {
             FuelStockMode = this.setupFuelStockMode,
@@ -511,7 +518,8 @@ public sealed partial class PlannerWindow
                 forecast.TanksPerFullResend is { } tanksPerFullResend
                     ? tanksPerFullResend.ToString("N0")
                     : "Unavailable");
-            DrawSetupRunwayRow("Estimated tanks/day", forecast.TanksPerDay.ToString("N1"));
+            DrawSetupRunwayRow("Estimated tanks/day", forecast.TanksPerFullResend is null
+                ? "Unavailable" : forecast.TanksPerDay.ToString("N1"));
             DrawSetupRunwayRow(
                 "Fleet trips left",
                 forecast.Status == FuelRunwayStatus.Unavailable ? "Unavailable" : forecast.FullFleetSendsRemaining.ToString("N0"));
@@ -591,14 +599,14 @@ public sealed partial class PlannerWindow
             new ResponsiveTableColumn("Rank", selected.Submarines.Select(submarine => submarine.Rank.ToString()), 58, 80),
             new ResponsiveTableColumn("Tracked route", selected.Submarines.Select(submarine => FormatCompactRoute(submarine.CurrentRoute)), 135, 320),
             new ResponsiveTableColumn(
-                "Assignment",
+                "Assignment / delay",
                 selected.Submarines.Select(submarine =>
                 {
                     var draft = this.setupSubmarineDrafts.GetValueOrDefault(submarine.SubmarineId, SubmarineSetupDraft.Automatic);
                     return AssignmentLabel(draft.Assignment, SubmarineRoleResolver.Resolve(draft.Assignment, submarine.Rank, effectiveTargetRank));
                 }),
-                165,
-                235),
+                200,
+                255),
             new ResponsiveTableColumn(
                 "Pinned farming route",
                 selected.Submarines.Select(submarine =>
@@ -618,7 +626,7 @@ public sealed partial class PlannerWindow
         if (layout.RequiresHorizontalScroll)
             flags |= ImGuiTableFlags.ScrollX;
         var tableHeight = layout.RequiresHorizontalScroll
-            ? CalculateTableHeight(selected.Submarines.Count * 2, true)
+            ? CalculateTableHeight(selected.Submarines.Count * 3, true)
             : 0f;
 
         if (!ImGui.BeginTable(
@@ -660,12 +668,35 @@ public sealed partial class PlannerWindow
 
             ImGui.TableNextColumn();
             DrawAssignmentCombo(submarine, draft, effectiveTargetRank);
+            draft = this.setupSubmarineDrafts.GetValueOrDefault(submarine.SubmarineId, draft);
+            if (SubmarineRoleResolver.Resolve(draft.Assignment, submarine.Rank, effectiveTargetRank) == EffectiveSubmarineRole.Farming)
+                DrawFarmingDelay(submarine.SubmarineId, draft);
 
             ImGui.TableNextColumn();
             DrawPinnedRouteControls(selected, submarine, draft);
         }
 
         ImGui.EndTable();
+    }
+
+    private void DrawFarmingDelay(long submarineId, SubmarineSetupDraft draft)
+    {
+        var global = this.configuration.Settings.CollectionDelayMinutes;
+        var inherit = draft.CollectionDelayMinutes is null;
+        var minutes = draft.CollectionDelayMinutes ?? global;
+        var changed = ImGui.Checkbox($"Use global ({global} min)##setup-delay-global-{submarineId}", ref inherit);
+        PlannerUi.Tooltip("Collection delay between a farming return and the next departure.");
+        if (!inherit)
+        {
+            ImGui.SetNextItemWidth(Math.Max(1f, ImGui.GetContentRegionAvail().X - ImGui.CalcTextSize("min").X - ImGui.GetStyle().ItemInnerSpacing.X));
+            changed |= ImGui.InputInt($"min##setup-delay-{submarineId}", ref minutes);
+        }
+        if (!changed) return;
+        this.setupSubmarineDrafts[submarineId] = draft with
+        {
+            CollectionDelayMinutes = inherit ? null : Math.Max(0, minutes),
+        };
+        this.setupDraftDirty = true;
     }
 
     private void DrawAssignmentCombo(
@@ -707,7 +738,8 @@ public sealed partial class PlannerWindow
             var validation = ValidateSetupRoute(freeCompany, submarine, pinnedRoute);
             if (!validation.IsRunnable)
             {
-                ImGui.TextColored(PlannerUi.Amber, "Saved route is not runnable now");
+                ImGui.TextColored(PlannerUi.Amber, freeCompany.UnlockDataKnown
+                    ? "Review saved route" : "Unlock data unavailable");
                 PlannerUi.Tooltip(string.Join('\n', validation.Errors));
             }
         }
@@ -726,11 +758,11 @@ public sealed partial class PlannerWindow
         if (!canUseTrackedRoute)
             PlannerUi.Tooltip("No known tracked route is available to pin.");
 
-        ImGui.SameLine();
+        PlannerUi.SameLineIfFits("Edit");
         if (ImGui.SmallButton($"Edit##setup-edit-route-{submarine.SubmarineId}"))
             OpenPinnedRoutePicker(submarine, draft.PinnedFarmingRoute);
 
-        ImGui.SameLine();
+        PlannerUi.SameLineIfFits("Clear pin");
         var hasPin = draft.PinnedFarmingRoute is { Count: > 0 };
         if (!hasPin)
             ImGui.BeginDisabled();
@@ -787,9 +819,7 @@ public sealed partial class PlannerWindow
         IReadOnlyList<uint> route)
     {
         var build = this.catalog.ResolveBuild(submarine.BuildParts, submarine.Rank);
-        return build is null
-            ? new RouteSelectionValidation(route.ToArray(), ["The current submarine build could not be resolved."], null, null)
-            : this.routeSelectionCatalog.ValidateRoute(route, build, freeCompany.UnlockedPoints);
+        return FarmingRoutePlanResolver.ValidatePin(freeCompany, route, build, this.routeSelectionCatalog);
     }
 
     private void DrawPinnedRoutePicker()
@@ -905,9 +935,8 @@ public sealed partial class PlannerWindow
                 {
                     var alreadySelected = this.setupRoutePickerRoute.Contains(destination.SectorId);
                     var tentative = this.setupRoutePickerRoute.Append(destination.SectorId).ToArray();
-                    var tentativeValidation = build is null
-                        ? new RouteSelectionValidation(tentative, ["The current submarine build could not be resolved."], null, null)
-                        : this.routeSelectionCatalog.ValidateRoute(tentative, build, freeCompany.UnlockedPoints);
+                    var tentativeValidation = FarmingRoutePlanResolver.ValidatePin(
+                        freeCompany, tentative, build, this.routeSelectionCatalog);
                     var canAdd = !alreadySelected && tentativeValidation.IsRunnable;
                     if (!canAdd)
                         ImGui.BeginDisabled();
@@ -1023,9 +1052,13 @@ public sealed partial class PlannerWindow
 
     private void DrawForgetFuelObservationModal()
     {
-        if (!ImGui.BeginPopupModal(
-                "Forget stored observation?###forget-fuel-observation",
-                ImGuiWindowFlags.AlwaysAutoResize))
+        // The button is inside the stock card. Open and render the popup together outside that ID scope.
+        if (this.openForgetFuelModal)
+        {
+            this.openForgetFuelModal = false;
+            ImGui.OpenPopup(ForgetFuelPopupId);
+        }
+        if (!ImGui.BeginPopupModal(ForgetFuelPopupId, ImGuiWindowFlags.AlwaysAutoResize))
             return;
 
         var observation = this.pendingForgottenFuelCharacterId is { } characterId
@@ -1036,7 +1069,15 @@ public sealed partial class PlannerWindow
             : FuelStockPresentation.CharacterLabel(observation);
         ImGui.TextWrapped($"Forget the locally stored ceruleum observation for {character}?");
         ImGui.TextColored(PlannerUi.Muted, "This deletes only Submarine ETA Planner’s local snapshot and performs no game action.");
+        var blocked = this.getFuelStorageStatus().WritesBlocked;
+        if (blocked)
+            ImGui.TextColored(PlannerUi.Amber, "Reload the plugin after restoring access to the fuel file.");
+        else if (observation?.IsLive == true)
+            ImGui.TextColored(PlannerUi.Amber, "This character is logged in. Switch characters first.");
+        else if (observation is null)
+            ImGui.TextColored(PlannerUi.Amber, "This observation is no longer available.");
         ImGui.Spacing();
+        ImGui.BeginDisabled(blocked || observation is not { IsLive: false });
         if (PlannerUi.IconButtonWithText("confirm-forget-fuel", FontAwesomeIcon.Trash, "Forget"))
         {
             if (this.pendingForgottenFuelCharacterId is { } pending)
@@ -1044,6 +1085,7 @@ public sealed partial class PlannerWindow
             this.pendingForgottenFuelCharacterId = null;
             ImGui.CloseCurrentPopup();
         }
+        ImGui.EndDisabled();
         ImGui.SameLine();
         if (PlannerUi.IconButtonWithText("cancel-forget-fuel", FontAwesomeIcon.Times, "Cancel"))
         {

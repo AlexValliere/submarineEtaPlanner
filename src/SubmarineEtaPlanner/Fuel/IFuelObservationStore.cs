@@ -2,6 +2,8 @@ namespace SubmarineEtaPlanner.Fuel;
 
 internal interface IFuelObservationStore
 {
+    bool WritesBlocked => false;
+
     IReadOnlyList<CharacterFuelObservation> Load(ICollection<string> warnings);
 
     bool Save(

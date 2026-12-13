@@ -158,6 +158,8 @@ public sealed record SubmarineState(
 {
     public bool IsAvailable(DateTimeOffset now) => ReturnAtUtc <= now;
 
+    internal bool HasUnconfirmedVoyage => ReturnAtUtc != DateTimeOffset.MinValue && !CurrentVoyageKnown;
+
     public SubmarineSalvageSummary Salvage { get; init; } = SubmarineSalvageSummary.Empty;
 
     public IReadOnlyList<VoyageObservation> VoyageHistory { get; init; } = [];
@@ -287,6 +289,33 @@ public sealed record EtaPercentiles(
     DateTimeOffset P90AtUtc,
     int SampleCount);
 
+public sealed record SimulationStop(string Reason, int Count);
+
+/// <summary>One primary stop reason per unfinished trial. Unstarted trials are never counted.</summary>
+public sealed record SimulationCoverage(
+    int Attempted,
+    int Completed,
+    IReadOnlyList<SimulationStop> Stops,
+    EtaPercentiles? ConditionalRange)
+{
+    public string Summary => $"{Completed} of {Attempted} simulations reached the target within limits.";
+
+    public string Detail
+    {
+        get
+        {
+            var detail = Summary;
+            foreach (var stop in Stops)
+                detail += $" {stop.Count} × {stop.Reason}";
+            if (ConditionalRange is { } range)
+                detail += range.P10AtUtc == range.P90AtUtc
+                    ? $" Conditional estimate (completed simulations only) {range.P50AtUtc.LocalDateTime:g}."
+                    : $" Conditional range (completed simulations only) {range.P10AtUtc.LocalDateTime:g} – {range.P90AtUtc.LocalDateTime:g}.";
+            return detail;
+        }
+    }
+}
+
 public sealed record RouteOutcome(
     IReadOnlyList<uint> Route,
     double Probability,
@@ -370,6 +399,8 @@ public sealed record PerSubEtaResult(
 
     public EtaPercentiles? EtaForecast { get; init; }
 
+    public SimulationCoverage? Coverage { get; init; }
+
     public IReadOnlyList<RouteOutcome> NextRouteOutcomes { get; init; } = [];
 }
 
@@ -394,7 +425,9 @@ public sealed record EtaResult(
 
     public IReadOnlyList<UnlockAttemptForecast> ActiveUnlockAttempts { get; init; } = [];
 
-    public int ProbabilitySampleCount { get; init; }
+    public SimulationCoverage? Coverage { get; init; }
+
+    public int ProbabilitySampleCount => Coverage?.Completed ?? 0;
 
     /// <summary>True when the calculation deadline cut this forecast short.</summary>
     public bool TimedOut { get; init; }

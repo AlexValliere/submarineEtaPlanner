@@ -15,11 +15,20 @@ namespace SubmarineEtaPlanner;
 
 public sealed class Plugin : IDalamudPlugin
 {
+#if PLANNER_DEV
+    internal const string DisplayName = "Submarine ETA Planner (Dev)";
+    private const string CommandName = "/setadev";
+    private const bool OpenOnFirstLoad = false;
+#else
+    internal const string DisplayName = "Submarine ETA Planner";
     private const string CommandName = "/seta";
+    private const bool OpenOnFirstLoad = true;
+#endif
+    internal static readonly string InternalName = typeof(Plugin).Assembly.GetName().Name!;
     // Unloading waits this long for a cancelled calculation so it stops using plugin services.
     private static readonly TimeSpan RefreshStopTimeout = TimeSpan.FromSeconds(2);
 
-    public string Name => "Submarine ETA Planner";
+    public string Name => DisplayName;
 
     /// <summary>The release version shown in the window, e.g. "1.2.4", taken from the assembly version.</summary>
     internal static string DisplayVersion { get; } = typeof(Plugin).Assembly.GetName().Version is { } version
@@ -59,13 +68,13 @@ public sealed class Plugin : IDalamudPlugin
     private readonly BalanceObservationCoordinator balanceObservationCoordinator;
     private readonly List<string> fuelObservationWarnings = [];
     private readonly List<string> balanceObservationWarnings = [];
-    private readonly Dalamud.Interface.Windowing.WindowSystem windowSystem = new("SubmarineEtaPlanner");
+    private readonly Dalamud.Interface.Windowing.WindowSystem windowSystem = new(InternalName);
     private int loggedFuelObservationWarningCount;
     private int loggedBalanceObservationWarningCount;
 
     public Plugin()
     {
-        Configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        Configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration { WindowOpen = OpenOnFirstLoad };
         if (Configuration.Migrate())
             SaveConfiguration();
 
@@ -109,8 +118,10 @@ public sealed class Plugin : IDalamudPlugin
             service,
             catalog,
             () => this.fuelObservationCoordinator.Observations,
+            () => this.fuelObservationCoordinator.StorageStatus,
             characterId => this.fuelObservationCoordinator.ForgetObservation(characterId),
             () => this.balanceObservationCoordinator.Snapshot,
+            () => this.balanceObservationCoordinator.StorageStatus,
             characterId => this.balanceObservationCoordinator.ForgetCharacter(characterId),
             GetSubmarineTrackerState,
             OpenSubmarineTrackerInstaller);
@@ -122,7 +133,7 @@ public sealed class Plugin : IDalamudPlugin
         Framework.Update += OnFrameworkUpdate;
         CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Toggle Submarine ETA Planner. Subcommands: settings, refresh, balance-debug, help.",
+            HelpMessage = $"Toggle {DisplayName}. Subcommands: settings, refresh, balance-debug, help.",
             ShowInHelp = true,
         });
     }
@@ -234,7 +245,7 @@ public sealed class Plugin : IDalamudPlugin
                 PrintCommandHelp();
                 break;
             default:
-                ChatGui.PrintError($"Unknown Submarine ETA Planner command: {subcommand}");
+                ChatGui.PrintError($"Unknown {DisplayName} command: {subcommand}");
                 PrintCommandHelp();
                 break;
         }
@@ -242,12 +253,12 @@ public sealed class Plugin : IDalamudPlugin
 
     private static void PrintCommandHelp()
     {
-        ChatGui.Print("Submarine ETA Planner commands:");
-        ChatGui.Print("/seta — Toggle the dashboard");
-        ChatGui.Print("/seta settings — Open simulation settings");
-        ChatGui.Print("/seta refresh — Open the dashboard and refresh the forecast");
-        ChatGui.Print("/seta balance-debug — Show the latest wallet-to-FC association diagnostic");
-        ChatGui.Print("/seta help — Show this help");
+        ChatGui.Print($"{DisplayName} commands:");
+        ChatGui.Print($"{CommandName} — Toggle the dashboard");
+        ChatGui.Print($"{CommandName} settings — Open simulation settings");
+        ChatGui.Print($"{CommandName} refresh — Open the dashboard and refresh the forecast");
+        ChatGui.Print($"{CommandName} balance-debug — Show the latest wallet-to-FC association diagnostic");
+        ChatGui.Print($"{CommandName} help — Show this help");
     }
 
     private void PrintBalanceDiagnostics()
@@ -255,7 +266,7 @@ public sealed class Plugin : IDalamudPlugin
         var read = this.balanceObservationCoordinator.LastRead;
         if (read?.Association is not { } association)
         {
-            ChatGui.Print("No current balance diagnostic is available. Wait until fully logged in, then try /seta balance-debug again.");
+            ChatGui.Print($"No current balance diagnostic is available. Wait until fully logged in, then try {CommandName} balance-debug again.");
             return;
         }
 

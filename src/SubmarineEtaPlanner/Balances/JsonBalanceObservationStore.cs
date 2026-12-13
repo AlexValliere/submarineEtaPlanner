@@ -14,7 +14,7 @@ internal sealed class JsonBalanceObservationStore : IBalanceObservationStore
     private readonly string filePath;
     private readonly IAtomicFileWriter atomicFileWriter;
     private readonly Func<DateTimeOffset> utcNow;
-    private bool writesBlocked;
+    public bool WritesBlocked { get; private set; }
 
     public JsonBalanceObservationStore(string filePath)
         : this(filePath, new AtomicFileWriter(), () => DateTimeOffset.UtcNow) { }
@@ -29,8 +29,7 @@ internal sealed class JsonBalanceObservationStore : IBalanceObservationStore
 
     public GilBalanceSnapshot Load(ICollection<string> warnings)
     {
-        this.writesBlocked = false;
-        if (!File.Exists(this.filePath)) return GilBalanceSnapshot.Empty;
+        WritesBlocked = false;
         try
         {
             using var stream = new FileStream(this.filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -38,13 +37,17 @@ internal sealed class JsonBalanceObservationStore : IBalanceObservationStore
                 ?? throw new JsonException("The observation file did not contain an object.");
             if (stored.Version != CurrentVersion)
             {
-                this.writesBlocked = true;
+                WritesBlocked = true;
                 Warn(warnings, $"Gil observations use unsupported version {stored.Version}; the file was left unchanged.");
                 return GilBalanceSnapshot.Empty;
             }
             return GilBalanceCalculator.Normalize(new(
                 (stored.Characters ?? []).Where(item => item is not null).ToArray(),
                 (stored.Chests ?? []).Where(item => item is not null).ToArray()), clearLive: true);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return GilBalanceSnapshot.Empty;
         }
         catch (JsonException)
         {
@@ -55,7 +58,7 @@ internal sealed class JsonBalanceObservationStore : IBalanceObservationStore
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
         {
             // A temporary inability to read is not proof that the file is corrupt.
-            this.writesBlocked = true;
+            WritesBlocked = true;
             Warn(warnings, "Saved gil observations could not be read; the existing file was left unchanged.");
             return GilBalanceSnapshot.Empty;
         }
@@ -63,7 +66,7 @@ internal sealed class JsonBalanceObservationStore : IBalanceObservationStore
 
     public bool Save(GilBalanceSnapshot snapshot, ICollection<string> warnings)
     {
-        if (this.writesBlocked) return false;
+        if (WritesBlocked) return false;
         var normalized = GilBalanceCalculator.Normalize(snapshot, clearLive: true);
         var stored = new StoredBalances
         {
@@ -98,7 +101,7 @@ internal sealed class JsonBalanceObservationStore : IBalanceObservationStore
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            this.writesBlocked = true;
+            WritesBlocked = true;
             Warn(warnings, "The corrupt gil observation file could not be renamed and will not be overwritten.");
         }
     }

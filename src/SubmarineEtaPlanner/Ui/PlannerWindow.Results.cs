@@ -62,7 +62,7 @@ public sealed partial class PlannerWindow
     private static Vector4 GetCurrentVoyageColor(CurrentVoyageProgressState? state)
         => state switch
         {
-            CurrentVoyageProgressState.ReadyToCollect => PlannerUi.Amber,
+            CurrentVoyageProgressState.ReadyToCollect or CurrentVoyageProgressState.ReturnDue => PlannerUi.Amber,
             CurrentVoyageProgressState.Syncing => PlannerUi.Muted,
             _ => PlannerUi.Cyan,
         };
@@ -86,7 +86,12 @@ public sealed partial class PlannerWindow
 
     private void DrawSubDetails(PerSubEtaResult sub, bool showDiagnostics, DateTimeOffset renderNow)
     {
-        if (sub.CurrentRoute.Count > 0 && sub.CurrentReturnAtUtc is not null)
+        if (sub.CurrentVoyageUnknown && sub.CurrentReturnAtUtc <= renderNow)
+        {
+            PlannerUi.Callout("current-voyage", FontAwesomeIcon.Ship, CurrentVoyageProgressFormatter.CheckWorkshopLabel,
+                CurrentVoyageProgressFormatter.CheckWorkshopReason, PlannerUi.Amber);
+        }
+        else if (sub.CurrentRoute.Count > 0 && sub.CurrentReturnAtUtc is not null)
         {
             var readyToCollect = sub.CurrentReturnAtUtc.Value <= renderNow;
             PlannerUi.Callout(

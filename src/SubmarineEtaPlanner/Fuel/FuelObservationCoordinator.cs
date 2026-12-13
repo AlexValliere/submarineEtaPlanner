@@ -59,16 +59,17 @@ internal sealed class FuelObservationCoordinator : IDisposable
 
     public IReadOnlyList<CharacterFuelObservation> Observations => this.observations;
 
+    public ObservationStorageStatus StorageStatus => new(this.store.WritesBlocked, this.retrySaveAtUtc);
+
     public bool ForgetObservation(ulong characterId)
     {
-        if (this.disposed || characterId == 0 || this.observations.All(item => item.CharacterId != characterId))
+        if (this.disposed || this.store.WritesBlocked || characterId == 0 ||
+            this.observations.All(item => item.CharacterId != characterId || item.IsLive))
             return false;
 
         this.observations = this.observations
             .Where(observation => observation.CharacterId != characterId)
             .ToArray();
-        if (this.LiveObservation?.CharacterId == characterId)
-            this.LiveObservation = null;
         this.persistedTimestamps.Remove(characterId);
         this.hasPendingChanges = true;
         SavePending(DateTimeOffset.UtcNow, force: true);
@@ -176,7 +177,7 @@ internal sealed class FuelObservationCoordinator : IDisposable
 
     private void SavePending(DateTimeOffset nowUtc, bool force = false)
     {
-        if (!force && nowUtc < this.retrySaveAtUtc)
+        if (this.store.WritesBlocked || (!force && nowUtc < this.retrySaveAtUtc))
             return;
 
         if (!this.store.Save(this.observations, this.warnings))

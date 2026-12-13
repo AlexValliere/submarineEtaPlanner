@@ -239,6 +239,27 @@ public sealed class EtaPlannerIncrementalTests
     }
 
     [Fact]
+    public void MissingRouteCrossingReturnBoundaryWaitsForTrackerUntilCollection()
+    {
+        var now = DateTimeOffset.UnixEpoch.AddDays(100);
+        var fc = CreateFc(1, 50, now, []);
+        var missing = fc with { Submarines = [fc.Submarines[0] with { CurrentVoyageKnown = false }] };
+        var reader = new MutableStateReader([missing with { DataFingerprint = FcDataFingerprint.Create(missing) }]);
+        var service = new EtaPlannerService(reader, new RecordingSimulator());
+        var settings = Settings();
+        var first = service.Calculate(settings, now.AddTicks(-1));
+        var due = service.Calculate(settings, now, CancellationToken.None, null, first, ForecastRefreshMode.Incremental);
+        var waiting = Assert.Single(due.FcProgress);
+        Assert.Equal(FcCalculationStatus.AwaitingTrackerUpdate, waiting.Status);
+        Assert.Contains("Check the workshop", waiting.Message);
+        Assert.Same(first.Results[0], due.Results[0]);
+
+        reader.FreeCompanies = [CreateFc(1, 50, DateTimeOffset.MinValue, [])];
+        var updated = service.Calculate(settings, now.AddSeconds(1), CancellationToken.None, null, due, ForecastRefreshMode.Incremental);
+        Assert.Equal(FcCalculationStatus.Complete, Assert.Single(updated.FcProgress).Status);
+    }
+
+    [Fact]
     public void SettingsFingerprintMismatchDisablesReuse()
     {
         var now = DateTimeOffset.UnixEpoch.AddDays(100);
@@ -550,7 +571,8 @@ public sealed class EtaPlannerIncrementalTests
         public IReadOnlyList<FcState> Read(
             EtaSettings settings,
             ICollection<string> warnings,
-            IReadOnlySet<string>? hiddenFreeCompanyIds = null)
+            IReadOnlySet<string>? hiddenFreeCompanyIds = null,
+            CancellationToken cancellationToken = default)
         {
             LastHiddenFreeCompanyIds = hiddenFreeCompanyIds ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             return FreeCompanies;

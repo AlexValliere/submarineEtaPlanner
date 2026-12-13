@@ -2,7 +2,7 @@ using SubmarineEtaPlanner.Planner;
 
 namespace SubmarineEtaPlanner.TrackerData;
 
-internal sealed record VoyageObservationRawRow(
+internal readonly record struct VoyageObservationRawRow(
     byte[] FcId,
     long SubmarineId,
     DateTimeOffset ReturnAtUtc,
@@ -30,76 +30,77 @@ internal static class VoyageObservationBuilder
         ArgumentNullException.ThrowIfNull(salvageItems);
         ArgumentNullException.ThrowIfNull(warnings);
 
-        var itemValues = salvageItems.ToDictionary(item => item.ItemId);
-        return rows
-            .Select(row => new NormalizedRow(row, row.ReturnAtUtc.ToUniversalTime()))
-            .GroupBy(row => new VoyageKey(
-                row.Row.FcIdKey,
-                row.Row.SubmarineId,
-                row.ReturnAtUtc))
-            .OrderBy(group => group.Key.FcIdKey, StringComparer.Ordinal)
-            .ThenBy(group => group.Key.SubmarineId)
-            .ThenBy(group => group.Key.ReturnAtUtc)
-            .Select(group => BuildObservation(group.Key, group, itemValues, warnings))
-            .ToArray();
+        var ordered = rows.OrderBy(row => row.FcIdKey, StringComparer.Ordinal)
+            .ThenBy(row => row.SubmarineId)
+            .ThenBy(row => row.ReturnAtUtc);
+        return BuildOrdered(ordered, salvageItems, warnings, CancellationToken.None).ToArray();
     }
 
-    private static VoyageObservation BuildObservation(
-        VoyageKey key,
-        IEnumerable<NormalizedRow> rows,
-        IReadOnlyDictionary<uint, SalvageItemValue> itemValues,
-        ICollection<string> warnings)
+    // SQLite already orders by FC, submarine and return. Keep only the current voyage's
+    // aggregates and emit a snapshot of them before reusing the buffers for the next one.
+    public static IEnumerable<VoyageObservation> BuildOrdered(
+        IEnumerable<VoyageObservationRawRow> rows,
+        IReadOnlyList<SalvageItemValue> salvageItems,
+        ICollection<string> warnings,
+        CancellationToken cancellationToken)
     {
-        var voyageRows = rows.ToArray();
-        var first = voyageRows[0].Row;
-        var retainedStats = VoyageStats.From(first);
-        var conflictingStats = voyageRows
-            .Select(row => VoyageStats.From(row.Row))
-            .Where(stats => stats != retainedStats)
-            .Distinct()
-            .ToArray();
-        if (conflictingStats.Length > 0)
-        {
-            warnings.Add(
-                $"Historical voyage {key.FcIdKey}/{key.SubmarineId} returning at {key.ReturnAtUtc:O} " +
-                $"has inconsistent rank or stats; retained the first values " +
-                $"(rank {retainedStats.Rank}, surveillance {retainedStats.Surveillance}, " +
-                $"retrieval {retainedStats.Retrieval}, favor {retainedStats.Favor}) and observed " +
-                string.Join(
-                    ", ",
-                    conflictingStats.Select(stats =>
-                        $"(rank {stats.Rank}, surveillance {stats.Surveillance}, " +
-                        $"retrieval {stats.Retrieval}, favor {stats.Favor})")) +
-                ".");
-        }
-
+        cancellationToken.ThrowIfCancellationRequested();
+        var itemValues = salvageItems.ToDictionary(item => item.ItemId);
+        var sectors = new HashSet<uint>();
         var quantities = new Dictionary<uint, long>();
-        foreach (var row in voyageRows)
+        var conflictingStats = new HashSet<VoyageStats>();
+        VoyageObservationRawRow first = default;
+        string? fcIdKey = null;
+        ulong? gameFcId = null;
+        foreach (var row in rows)
         {
-            AddItem(quantities, itemValues, row.Row.PrimaryItemId, row.Row.PrimaryItemCount);
-            AddItem(quantities, itemValues, row.Row.AdditionalItemId, row.Row.AdditionalItemCount);
+            cancellationToken.ThrowIfCancellationRequested();
+            var changedFc = fcIdKey is null || !row.FcId.AsSpan().SequenceEqual(first.FcId);
+            if (changedFc || row.SubmarineId != first.SubmarineId || row.ReturnAtUtc != first.ReturnAtUtc)
+            {
+                if (fcIdKey is not null)
+                {
+                    yield return FinishVoyage(fcIdKey);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    sectors.Clear();
+                    quantities.Clear();
+                    conflictingStats.Clear();
+                }
+                if (changedFc)
+                {
+                    fcIdKey = row.FcIdKey;
+                    gameFcId = FreeCompanyIdDecoder.TryDecode(row.FcId);
+                }
+                first = row;
+            }
+            if (VoyageStats.From(row) != VoyageStats.From(first))
+                conflictingStats.Add(VoyageStats.From(row));
+            sectors.Add(row.SectorId);
+            AddItem(quantities, itemValues, row.PrimaryItemId, row.PrimaryItemCount);
+            AddItem(quantities, itemValues, row.AdditionalItemId, row.AdditionalItemCount);
         }
+        cancellationToken.ThrowIfCancellationRequested();
+        if (fcIdKey is not null) yield return FinishVoyage(fcIdKey);
 
-        var items = quantities
-            .OrderBy(pair => pair.Key)
-            .Select(pair =>
+        VoyageObservation FinishVoyage(string key)
+        {
+            var returned = first.ReturnAtUtc.ToUniversalTime();
+            if (conflictingStats.Count > 0)
+            {
+                warnings.Add(
+                    $"Historical voyage {key}/{first.SubmarineId} returning at {returned:O} " +
+                    $"has inconsistent rank or stats; retained the first values {VoyageStats.From(first)} " +
+                    $"and observed {string.Join(", ", conflictingStats)}.");
+            }
+
+            var items = quantities.OrderBy(pair => pair.Key).Select(pair =>
             {
                 var item = itemValues[pair.Key];
                 return new SalvageItemTotal(item.ItemId, item.Name, item.NpcSalePrice, pair.Value);
-            })
-            .ToArray();
-
-        return new VoyageObservation(
-            key.FcIdKey,
-            FreeCompanyIdDecoder.TryDecode(first.FcId),
-            key.SubmarineId,
-            key.ReturnAtUtc,
-            voyageRows.Select(row => row.Row.SectorId).Distinct().Order().ToArray(),
-            retainedStats.Rank,
-            retainedStats.Surveillance,
-            retainedStats.Retrieval,
-            retainedStats.Favor,
-            items);
+            }).ToArray();
+            return new VoyageObservation(key, gameFcId, first.SubmarineId, returned, sectors.Order().ToArray(),
+                first.Rank, first.Surveillance, first.Retrieval, first.Favor, items);
+        }
     }
 
     private static void AddItem(
@@ -115,11 +116,6 @@ internal static class VoyageObservationBuilder
         quantities[itemId] = checked(currentQuantity + quantity);
     }
 
-    private readonly record struct VoyageKey(
-        string FcIdKey,
-        long SubmarineId,
-        DateTimeOffset ReturnAtUtc);
-
     private readonly record struct VoyageStats(
         int Rank,
         int Surveillance,
@@ -128,9 +124,8 @@ internal static class VoyageObservationBuilder
     {
         public static VoyageStats From(VoyageObservationRawRow row)
             => new(row.Rank, row.Surveillance, row.Retrieval, row.Favor);
-    }
 
-    private readonly record struct NormalizedRow(
-        VoyageObservationRawRow Row,
-        DateTimeOffset ReturnAtUtc);
+        public override string ToString()
+            => $"(rank {Rank}, surveillance {Surveillance}, retrieval {Retrieval}, favor {Favor})";
+    }
 }

@@ -12,6 +12,8 @@ internal sealed record BalanceReadResult(
 
 internal interface IBalanceObservationStore
 {
+    bool WritesBlocked => false;
+
     GilBalanceSnapshot Load(ICollection<string> warnings);
     bool Save(GilBalanceSnapshot snapshot, ICollection<string> warnings);
 }

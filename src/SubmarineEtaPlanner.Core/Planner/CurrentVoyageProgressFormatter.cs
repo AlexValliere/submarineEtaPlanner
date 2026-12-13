@@ -6,6 +6,7 @@ internal enum CurrentVoyageProgressState
     Underway,
     ReadyToCollect,
     Syncing,
+    ReturnDue,
 }
 
 internal sealed record CurrentVoyageProgressPresentation(
@@ -29,10 +30,13 @@ internal sealed record FcCurrentVoyageProgressPresentation(
 {
     public bool HasActiveVoyages => Primary is not null;
 
-    public string HeaderLabel => ReadyCount switch
+    public int CheckWorkshopCount => Voyages.Count(voyage => voyage.State == CurrentVoyageProgressState.ReturnDue);
+
+    public string HeaderLabel => CheckWorkshopCount switch
     {
-        > 1 => $"{ReadyCount} ready to collect",
-        1 => "1 ready to collect",
+        > 0 and var checks when checks == ReadyCount => $"{checks} due · check workshop",
+        > 0 and var checks => $"{ReadyCount - checks} ready to collect · {checks} to check",
+        _ when ReadyCount > 0 => $"{ReadyCount} ready to collect",
         _ when Primary is not null => $"Next return in {Primary.Countdown}",
         _ => string.Empty,
     };
@@ -40,6 +44,9 @@ internal sealed record FcCurrentVoyageProgressPresentation(
 
 internal static class CurrentVoyageProgressFormatter
 {
+    public const string CheckWorkshopLabel = "Return due · check workshop";
+    public const string CheckWorkshopReason = "The return time has passed, but the route is unknown. Check the workshop and wait for SubmarineTracker to update.";
+
     public static CurrentVoyageProgressPresentation Create(
         SubmarineState submarine,
         ISubmarineCatalog catalog,
@@ -48,20 +55,20 @@ internal static class CurrentVoyageProgressFormatter
         if (submarine.ReturnAtUtc == DateTimeOffset.MinValue)
             return CreateIdle(submarine);
 
-        if (!submarine.CurrentVoyageKnown)
+        if (submarine.HasUnconfirmedVoyage)
         {
-            var readyWithoutRoute = submarine.ReturnAtUtc <= now;
+            var due = submarine.ReturnAtUtc <= now;
             return new CurrentVoyageProgressPresentation(
                 submarine.SubmarineId,
                 submarine.Name,
-                readyWithoutRoute ? CurrentVoyageProgressState.ReadyToCollect : CurrentVoyageProgressState.Syncing,
+                due ? CurrentVoyageProgressState.ReturnDue : CurrentVoyageProgressState.Syncing,
                 submarine.ReturnAtUtc,
                 null,
                 null,
-                readyWithoutRoute ? 1f : null,
-                FormatCountdown(submarine.ReturnAtUtc - now),
-                readyWithoutRoute
-                    ? "The voyage has reached its return time, but the current route never synced."
+                due ? 1f : null,
+                due ? CheckWorkshopLabel : FormatCountdown(submarine.ReturnAtUtc - now),
+                due
+                    ? CheckWorkshopReason
                     : "The return time is known, but the current route has not synced yet.");
         }
 
@@ -122,8 +129,6 @@ internal static class CurrentVoyageProgressFormatter
                 "The inferred departure falls outside the supported date range, so voyage percentage is unavailable.");
         }
 
-        var elapsedTicks = (now - departedAtUtc).Ticks;
-        var fraction = Math.Clamp(elapsedTicks / (double)duration.Ticks, 0d, 1d);
         return new CurrentVoyageProgressPresentation(
             submarine.SubmarineId,
             submarine.Name,
@@ -131,27 +136,54 @@ internal static class CurrentVoyageProgressFormatter
             submarine.ReturnAtUtc,
             departedAtUtc,
             duration,
-            (float)fraction,
+            FractionAt(now, departedAtUtc, duration),
             FormatCountdown(submarine.ReturnAtUtc - now),
-            now < departedAtUtc
-                ? "The inferred departure is in the future; progress is clamped to 0%. Check the system clock or tracker data."
-                : null);
+            DepartureWarning(now, departedAtUtc));
     }
+
+    private static float FractionAt(DateTimeOffset now, DateTimeOffset departure, TimeSpan duration)
+        => (float)Math.Clamp((now - departure).Ticks / (double)duration.Ticks, 0d, 1d);
+
+    private static string? DepartureWarning(DateTimeOffset now, DateTimeOffset departure)
+        => now < departure
+            ? "The inferred departure is in the future; progress is clamped to 0%. Check the system clock or tracker data."
+            : null;
+
+    // Called only within a single voyage state. The cache rebuilds at the return itself.
+    internal static CurrentVoyageProgressPresentation Advance(CurrentVoyageProgressPresentation progress, DateTimeOffset now)
+    {
+        if (progress.State is not (CurrentVoyageProgressState.Underway or CurrentVoyageProgressState.Syncing)
+            || progress.ReturnAtUtc is not { } at) return progress;
+        var countdown = FormatCountdown(at - now);
+        if (progress.DepartedAtUtc is not { } departed || progress.Duration is not { } duration)
+            return progress with { Countdown = countdown };
+        return progress with
+        {
+            Countdown = countdown,
+            Fraction = FractionAt(now, departed, duration),
+            ProgressUnavailableReason = DepartureWarning(now, departed),
+        };
+    }
+
+    internal static FcCurrentVoyageProgressPresentation CreateForFc(IReadOnlyList<SubmarineOperationalProjection> submarines)
+        => Summarize(submarines.Select(sub => sub.CurrentVoyage).OfType<CurrentVoyageProgressPresentation>());
 
     public static FcCurrentVoyageProgressPresentation CreateForFc(
         IEnumerable<SubmarineState> submarines,
         ISubmarineCatalog catalog,
         DateTimeOffset now)
+        => Summarize(submarines.Select(submarine => Create(submarine, catalog, now)));
+
+    private static FcCurrentVoyageProgressPresentation Summarize(IEnumerable<CurrentVoyageProgressPresentation> voyages)
     {
-        var active = submarines
-            .Select(submarine => Create(submarine, catalog, now))
+        var active = voyages
             .Where(progress => progress.IsActive)
             .OrderBy(progress => progress.ReturnAtUtc)
             .ThenBy(progress => progress.SubmarineName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(progress => progress.SubmarineId)
             .ToArray();
         var ready = active
-            .Where(progress => progress.State == CurrentVoyageProgressState.ReadyToCollect)
+            .Where(progress => progress.State is CurrentVoyageProgressState.ReadyToCollect or CurrentVoyageProgressState.ReturnDue)
             .ToArray();
         var primary = ready.FirstOrDefault() ?? active.FirstOrDefault();
         return new FcCurrentVoyageProgressPresentation(primary, active, ready.Length);

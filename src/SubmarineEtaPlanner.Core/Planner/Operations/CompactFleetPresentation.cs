@@ -1,6 +1,6 @@
 namespace SubmarineEtaPlanner.Planner;
 
-internal enum OperationsAttentionFilter { None, Collect, ReturningSoon, LowFuel, NeedsSetup }
+internal enum OperationsAttentionFilter { None, Collect, ReturningSoon, LowFuel, NeedsSetup, CheckStock }
 
 internal sealed record FleetFuelPresentation(
     ResolvedFuelStock Stock,
@@ -9,6 +9,14 @@ internal sealed record FleetFuelPresentation(
     FuelRunwayForecast Forecast)
 {
     public bool HasFarming => Routes.Count > 0;
+    public bool NeedsStockCheck => HasFarming && Forecast.StockUsability == FuelStockUsability.StaleAfterKnownDeparture;
+    public string HolderLabel => Stock.Source switch
+    {
+        FuelStockSourceKind.Manual => "Manual count",
+        null => "No holder selected",
+        _ => FuelStockPresentation.CharacterLabel(Stock.CharacterName, Stock.World),
+    };
+    public string StockCheckMessage => $"A submarine departed since the last count. Log in as {HolderLabel} or enter a manual count.";
     public bool NeedsSetup => HasFarming && (!Stock.IsAvailable || Routes.Any(route => !route.IsUsable));
     public bool LowFuel => HasFarming && Forecast.Status is FuelRunwayStatus.Low or FuelRunwayStatus.Critical;
     public string UnavailableReason => Forecast.Warnings.FirstOrDefault() ?? "Fuel stock is unavailable.";
@@ -22,6 +30,9 @@ internal static class FuelDeadlinePresentation
 
 internal sealed record OperationsAttentionSummary(int Collect, int ReturningSoon, int LowFuel, int NeedsSetup)
 {
+    public int CheckWorkshopCount { get; init; }
+    public int CheckStock { get; init; }
+
     public static OperationsAttentionSummary Create(
         IReadOnlyList<FcOperationalProjection> fleets,
         IReadOnlyDictionary<string, FleetFuelPresentation> fuel,
@@ -31,7 +42,11 @@ internal sealed record OperationsAttentionSummary(int Collect, int ReturningSoon
             fleets.Sum(fc => fc.Submarines.Count(sub => MatchesSubmarine(sub, fc.State, OperationsAttentionFilter.Collect, now, returnWindow))),
             fleets.Sum(fc => fc.Submarines.Count(sub => MatchesSubmarine(sub, fc.State, OperationsAttentionFilter.ReturningSoon, now, returnWindow))),
             fleets.Count(fc => fuel[fc.State.FcIdKey].LowFuel),
-            fleets.Count(fc => fuel[fc.State.FcIdKey].NeedsSetup));
+            fleets.Count(fc => fuel[fc.State.FcIdKey].NeedsSetup))
+        {
+            CheckWorkshopCount = fleets.Sum(fc => fc.Submarines.Count(sub => sub.State == OperationalState.ReturnDue)),
+            CheckStock = fleets.Count(fc => fuel[fc.State.FcIdKey].NeedsStockCheck),
+        };
 
     public static bool MatchesFleet(FcOperationalProjection fleet, FleetFuelPresentation fuel,
         OperationsAttentionFilter filter, DateTimeOffset now, TimeSpan returnWindow)
@@ -39,6 +54,7 @@ internal sealed record OperationsAttentionSummary(int Collect, int ReturningSoon
         {
             OperationsAttentionFilter.None => true,
             OperationsAttentionFilter.LowFuel => fuel.LowFuel,
+            OperationsAttentionFilter.CheckStock => fuel.NeedsStockCheck,
             OperationsAttentionFilter.NeedsSetup => fuel.NeedsSetup,
             _ => fleet.Submarines.Any(sub => MatchesSubmarine(sub, fleet.State, filter, now, returnWindow)),
         };
@@ -47,7 +63,7 @@ internal sealed record OperationsAttentionSummary(int Collect, int ReturningSoon
         OperationsAttentionFilter filter, DateTimeOffset now, TimeSpan returnWindow)
     {
         if (filter == OperationsAttentionFilter.Collect)
-            return sub.State == OperationalState.ReadyToCollect;
+            return sub.IsReturnDue;
         return filter == OperationsAttentionFilter.ReturningSoon &&
             OperationsReturn.Create(fc, sub).IsWithin(now, returnWindow);
     }
@@ -62,6 +78,7 @@ internal sealed record CompactSubmarinePresentation(string Status, RecommendedAc
         var status = sub.State switch
         {
             OperationalState.ReadyToCollect => "To collect",
+            OperationalState.ReturnDue => "Return due",
             OperationalState.Underway => "Underway",
             OperationalState.Syncing => "Syncing",
             _ => "Idle",
@@ -72,12 +89,19 @@ internal sealed record CompactSubmarinePresentation(string Status, RecommendedAc
         var label = (sub.AlternativeRoutes.Count > 1 || sub.AlternativeRoutes.Any(outcome => outcome.RequiredProjectedUnlocks.Count > 0)) ? "Conditional next" : "Proposed next";
         var action = sub.Action;
         var reason = sub.ProjectionUnavailableReason;
+        if (sub.EffectiveRole == EffectiveSubmarineRole.Paused) status += " · Paused";
+        if (sub.State == OperationalState.ReturnDue)
+            return new(status, RecommendedAction.CheckWorkshop, [], [], label, CurrentVoyageProgressFormatter.CheckWorkshopReason);
+        if (action is RecommendedAction.CollectOnly or RecommendedAction.TargetReached)
+            return new(status, action, current, [], label, null);
         if (sub.EffectiveRole == EffectiveSubmarineRole.Paused)
-            return new(status + " · Paused", RecommendedAction.Paused, current, [], label, null);
+            return new(status, RecommendedAction.Paused, current, [], label, null);
         if (sub.EffectiveRole == EffectiveSubmarineRole.Farming)
         {
             next = farming?.Route ?? [];
-            label = farming?.Source == FarmingRouteSource.Pinned ? "Pinned next" : "Tracked next";
+            label = farming?.Source == FarmingRouteSource.Pinned
+                ? farming.IsUsable ? "Pinned next" : "Review pin"
+                : "Tracked next";
             reason = farming?.IsUsable == true ? null : string.Join(" ", farming?.Warnings ?? ["Choose a farming route."]);
             action = sub.State == OperationalState.Syncing ? RecommendedAction.WaitForTracker
                 : farming?.IsUsable != true ? RecommendedAction.ChooseFarmingRoute
@@ -107,6 +131,9 @@ internal sealed record CompactSubmarinePresentation(string Status, RecommendedAc
         RecommendedAction.SendFarmingRouteNow => "Send farming route",
         RecommendedAction.ResendFarmingRouteAfterCollection => "Resend after collection",
         RecommendedAction.Paused => "Paused",
+        RecommendedAction.CheckWorkshop => "Check workshop",
+        RecommendedAction.TargetReached => "Target reached",
+        RecommendedAction.CollectOnly => "Collect only",
         _ => "No action",
     };
 }

@@ -68,12 +68,20 @@ public static class PinnedFarmingRouteParser
 
 public sealed record SubmarineSetupDraft(
     SubmarineAssignment Assignment,
-    IReadOnlyList<uint>? PinnedFarmingRoute)
+    IReadOnlyList<uint>? PinnedFarmingRoute,
+    int? CollectionDelayMinutes = null)
 {
     public static SubmarineSetupDraft Automatic { get; } = new(SubmarineAssignment.Auto, null);
 
     public SubmarineSetupDraft WithPinnedFarmingRoute(IReadOnlyList<uint>? route)
         => this with { PinnedFarmingRoute = CopyRoute(route) };
+
+    internal SubmarinePreferences ToPreferences() => new()
+    {
+        Assignment = Assignment,
+        PinnedFarmingRoute = PinnedFarmingRoute is { Count: > 0 } ? PinnedFarmingRoute.ToList() : null,
+        CollectionDelayMinutes = CollectionDelayMinutes is { } minutes ? Math.Max(0, minutes) : null,
+    };
 
     internal static IReadOnlyList<uint>? CopyRoute(IReadOnlyList<uint>? route)
         => route is null || route.Count == 0
@@ -106,7 +114,8 @@ public sealed record FcSetupDraft(
                                saved is not null
                     ? new SubmarineSetupDraft(
                         saved.Assignment,
-                        SubmarineSetupDraft.CopyRoute(saved.PinnedFarmingRoute))
+                        SubmarineSetupDraft.CopyRoute(saved.PinnedFarmingRoute),
+                        saved.CollectionDelayMinutes)
                     : SubmarineSetupDraft.Automatic);
         return new FcSetupDraft(
             preferences.TargetRankOverride,
@@ -159,27 +168,17 @@ public sealed record FcSetupDraft(
             preferences.Submarines.TryGetValue(submarineId, out var saved);
             var savedAssignment = saved?.Assignment ?? SubmarineAssignment.Auto;
             var savedRoute = SubmarineSetupDraft.CopyRoute(saved?.PinnedFarmingRoute);
-            var draftRoute = SubmarineSetupDraft.CopyRoute(draft.PinnedFarmingRoute);
+            var updated = draft.ToPreferences();
 
             assignmentChanged |= savedAssignment != draft.Assignment;
-            pinnedRouteChanged |= !RoutesEqual(savedRoute, draftRoute);
+            pinnedRouteChanged |= !RoutesEqual(savedRoute, updated.PinnedFarmingRoute);
+            fuelSettingsChanged |= saved?.CollectionDelayMinutes != updated.CollectionDelayMinutes;
 
-            if (draft.Assignment == SubmarineAssignment.Auto && draftRoute is null)
-            {
-                if (saved?.CollectionDelayMinutes is null)
-                    preferences.Submarines.Remove(submarineId);
-                else
-                {
-                    saved.Assignment = SubmarineAssignment.Auto;
-                    saved.PinnedFarmingRoute = null;
-                }
-                continue;
-            }
-
-            saved ??= new SubmarinePreferences();
-            saved.Assignment = draft.Assignment;
-            saved.PinnedFarmingRoute = draftRoute?.ToList();
-            preferences.Submarines[submarineId] = saved;
+            if (updated.Assignment == SubmarineAssignment.Auto &&
+                updated.PinnedFarmingRoute is null && updated.CollectionDelayMinutes is null)
+                preferences.Submarines.Remove(submarineId);
+            else
+                preferences.Submarines[submarineId] = updated;
         }
 
         return new FcSetupDraftApplyResult(

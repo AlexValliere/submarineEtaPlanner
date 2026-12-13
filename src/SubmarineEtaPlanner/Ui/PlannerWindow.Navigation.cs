@@ -14,14 +14,14 @@ public sealed partial class PlannerWindow
     private bool focusSetupFuel;
     private string? incomeFcScope;
     private string? expandIncomeFc;
-    private (PlannerPage Page, string FcTag)? fleetReturn;
+    private (PlannerPage Page, string DisplayName)? fleetReturn;
 
     private void DrawFleetReturn()
     {
         if (this.currentPage is PlannerPage.Operations or PlannerPage.Leveling or PlannerPage.Settings)
             this.fleetReturn = null;
         if (this.fleetReturn is not { } target) return;
-        if (ImGui.SmallButton($"Back to {target.Page} · {target.FcTag}##fleet-return"))
+        if (ImGui.SmallButton($"Back to {target.Page} · {target.DisplayName}##fleet-return"))
         {
             this.currentPage = target.Page;
             this.fleetReturn = null;
@@ -70,7 +70,7 @@ public sealed partial class PlannerWindow
         var fleet = this.snapshot?.FreeCompanies.FirstOrDefault(fc => fc.FcIdKey == request.FcId);
         if (fleet is null) return;
         if (this.currentPage is PlannerPage.Operations or PlannerPage.Leveling)
-            this.fleetReturn = (this.currentPage, fleet.FreeCompanyTag);
+            this.fleetReturn = (this.currentPage, fleet.DisplayName);
         switch (request.Destination)
         {
             case PlannerPage.FcSetup:

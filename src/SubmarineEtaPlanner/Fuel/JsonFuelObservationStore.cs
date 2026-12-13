@@ -22,6 +22,8 @@ internal sealed class JsonFuelObservationStore : IFuelObservationStore
     private readonly IAtomicFileWriter atomicFileWriter;
     private string? blockedSaveWarning;
 
+    public bool WritesBlocked => this.blockedSaveWarning is not null;
+
     public JsonFuelObservationStore(string filePath)
         : this(filePath, () => DateTimeOffset.UtcNow, new AtomicFileWriter())
     {

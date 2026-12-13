@@ -48,6 +48,7 @@ public static class FarmingRoutePlanResolver
                 item.Submarine.Rank,
                 effectiveTargetRank) == EffectiveSubmarineRole.Farming)
             .Select(item => ResolveSubmarine(
+                freeCompany,
                 item.Submarine,
                 item.Preferences?.PinnedFarmingRoute,
                 submarineCatalog,
@@ -56,6 +57,7 @@ public static class FarmingRoutePlanResolver
     }
 
     private static FarmingRoutePlan ResolveSubmarine(
+        FcState freeCompany,
         SubmarineState submarine,
         IReadOnlyList<uint>? pinnedRoute,
         ISubmarineCatalog submarineCatalog,
@@ -79,6 +81,17 @@ public static class FarmingRoutePlanResolver
         }
         else
         {
+            // A saved pin describes a future send. It can become impossible after a
+            // build change, even though its duration and fuel cost still calculate.
+            if (source == FarmingRouteSource.Pinned)
+            {
+                var validation = ValidatePin(freeCompany, route, build,
+                    submarineCatalog as IRouteSelectionCatalog ?? operationalCatalog as IRouteSelectionCatalog);
+                if (!validation.IsRunnable)
+                    return new FarmingRoutePlan(submarine.SubmarineId, submarine.Name, source, route,
+                        buildPresentation, new RouteFuelProfile(null, false, []), null, validation.Errors);
+            }
+
             var operationalProfile = operationalCatalog.AnalyzeOrderedRoute(route, build);
             fuel = SnapshotFuel(operationalProfile.Fuel);
             duration = operationalProfile.Duration > TimeSpan.Zero
@@ -96,6 +109,20 @@ public static class FarmingRoutePlanResolver
             fuel,
             duration,
             warnings);
+    }
+
+    internal static RouteSelectionValidation ValidatePin(
+        FcState freeCompany, IReadOnlyList<uint> route, SubmarineBuild? build, IRouteSelectionCatalog? catalog)
+    {
+        if (build is null)
+            return Unavailable("The current submarine build could not be resolved.");
+        if (!freeCompany.UnlockDataKnown)
+            return Unavailable("Cannot verify this route until SubmarineTracker records the FC's unlocked destinations.");
+        if (catalog is null)
+            return Unavailable("Route validation is unavailable.");
+        return catalog.ValidateRoute(route, build, freeCompany.UnlockedPoints);
+
+        RouteSelectionValidation Unavailable(string reason) => new(route.ToArray(), [reason], null, null);
     }
 
     private static (FarmingRouteSource Source, IReadOnlyList<uint> Route) SelectRoute(

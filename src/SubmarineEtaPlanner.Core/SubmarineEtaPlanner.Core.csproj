@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="SubmarineEtaPlanner" />
+    <InternalsVisibleTo Include="SubmarineEtaPlannerDev" Condition="'$(Configuration)' == 'Development'" />
     <InternalsVisibleTo Include="SubmarineEtaPlanner.Tests" />
   </ItemGroup>
 </Project>

@@ -1,4 +1,5 @@
 using SubmarineEtaPlanner.Planner;
+using SubmarineEtaPlanner.SubmarineTrackerCompat;
 using Xunit;
 using static SubmarineEtaPlanner.Tests.IncomeProjectionTestData;
 
@@ -240,6 +241,26 @@ public sealed class IncomeProjectionTests
     }
 
     [Fact]
+    public void LockedPinExcludesOnlyThatFarmerEvenWhenHistoryMatches()
+    {
+        var prefs = new Dictionary<string, FcPreferences>
+        {
+            ["01"] = new() { Submarines = { [1] = new() { PinnedFarmingRoute = [2, 1] } } },
+        };
+        var fleet = Fc(1, Sub(1, 10), Sub(2, 10)) with { UnlockedPoints = new HashSet<uint> { 1 } };
+        var partial = Calculate([fleet], prefs).FreeCompanies.Single();
+        Assert.True(partial.Totals.IsPartial);
+        Assert.Equal(50_000m, partial.Totals.GilPerDay);
+        var blocked = partial.Submarines.Single(sub => sub.SubmarineId == 1);
+        Assert.Null(blocked.GilPerDay);
+        Assert.Contains("Not unlocked", blocked.UnavailableReason);
+        Assert.Equal(10, blocked.Sample.ReturnCount);
+
+        var restored = Calculate([fleet with { UnlockedPoints = new HashSet<uint> { 1, 2 } }], prefs);
+        Assert.Equal(100_000m, restored.FreeCompanies.Single().Totals.GilPerDay);
+    }
+
+    [Fact]
     public void HistoryUnavailableIsNotReportedAsRecordedZero()
     {
         var fc = Fc(1, Sub(1, 0)) with { IncomeHistory = new(IncomeHistoryReadStatus.Unavailable, "Missing loot table") };
@@ -266,7 +287,7 @@ internal static class IncomeProjectionTestData
         => new() { Submarines = roles.ToDictionary(role => role.Id, role => new SubmarinePreferences { Assignment = role.Role }) };
 
     internal static FcState Fc(byte id, params SubmarineState[] submarines)
-        => new([id], $"FC {id}", "World", new HashSet<uint>(), new HashSet<uint>(),
+        => new([id], $"FC {id}", "World", new HashSet<uint> { 1, 2, 3, 4 }, new HashSet<uint>(),
             submarines.Select(sub => sub with { FcId = [id], VoyageHistory = sub.VoyageHistory
                 .Select(v => v with { FcIdKey = Convert.ToHexString([id]), SubmarineId = sub.SubmarineId }).ToArray() }).ToArray())
         { IncomeHistory = IncomeHistoryReadState.Available };
@@ -279,8 +300,13 @@ internal static class IncomeProjectionTestData
         => new("01", 1, id, returned, [1, 2], 100, 100, 110, 120,
             gil == 0 ? [] : [new SalvageItemTotal(22500, "Salvage", 1, gil)]);
 
-    internal sealed class ProjectionCatalog : ISubmarineCatalog, IRouteOperationalCatalog
+    internal sealed class ProjectionCatalog : ISubmarineCatalog, IRouteOperationalCatalog, IRouteSelectionCatalog
     {
+        private static readonly CompatSubmarineCatalog Selection = new();
+        public IReadOnlyList<RouteDestination> RouteDestinations => Selection.RouteDestinations;
+        public RouteSelectionValidation ValidateRoute(IReadOnlyList<uint> route, SubmarineBuild build, IReadOnlySet<uint> unlockedPoints)
+            => Selection.ValidateRoute(route, build, unlockedPoints);
+
         public Func<IReadOnlyList<uint>, TimeSpan> Duration { get; set; } = _ => TimeSpan.FromHours(46);
         public Func<SubmarineBuildParts, int, SubmarineBuild?>? Build { get; set; }
         public Func<IReadOnlyList<uint>, SubmarineBuild, TimeSpan>? BuildDuration { get; set; }

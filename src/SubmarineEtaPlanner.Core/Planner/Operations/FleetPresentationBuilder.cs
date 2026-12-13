@@ -30,15 +30,16 @@ public static class FleetPresentationBuilder
             projections.Count(submarine => submarine.EffectiveRole == EffectiveSubmarineRole.Leveling),
             projections.Count(submarine => submarine.EffectiveRole == EffectiveSubmarineRole.Farming),
             projections.Count(submarine => submarine.EffectiveRole == EffectiveSubmarineRole.Paused));
-        var farming = fc.Submarines.Count > 0 && fc.Submarines.All(submarine => submarine.Rank >= effectiveSettings.TargetRank);
-        var hasTarget = projections.Any(sub => sub.EffectiveRole == EffectiveSubmarineRole.Leveling && !sub.IsTargetComplete);
+        var mode = roleSummary.HasLeveling ? FleetMode.Leveling
+            : roleSummary.HasFarming ? FleetMode.Farming : FleetMode.Paused;
+        var hasTarget = projections.Any(sub => sub.IsLeveling && !sub.IsTargetComplete);
         var forecast = hasTarget ? result?.CompletionForecast : null;
         DateTimeOffset? completedAt = hasTarget && result is { IsComplete: true } ? result.FcCompletionAtUtc : null;
         return new FcOperationalProjection(
             fc,
             result,
             effectiveSettings.TargetRank,
-            farming ? FleetMode.Farming : FleetMode.Leveling,
+            mode,
             projections,
             forecast?.P50AtUtc ?? completedAt,
             forecast?.P10AtUtc,
@@ -59,39 +60,47 @@ public static class FleetPresentationBuilder
         var progress = CurrentVoyageProgressFormatter.Create(submarine, catalog, now);
         var trackedBuild = catalog.ResolveBuild(submarine.BuildParts, submarine.Rank);
         var currentBuild = CurrentBuildPresentation.Create(trackedBuild);
-        var state = !submarine.CurrentVoyageKnown && submarine.ReturnAtUtc != DateTimeOffset.MinValue
-            ? OperationalState.Syncing
-            : progress.State switch
+        var state = progress.State switch
         {
             CurrentVoyageProgressState.Underway => OperationalState.Underway,
             CurrentVoyageProgressState.ReadyToCollect => OperationalState.ReadyToCollect,
             CurrentVoyageProgressState.Syncing => OperationalState.Syncing,
+            CurrentVoyageProgressState.ReturnDue => OperationalState.ReturnDue,
             _ => OperationalState.Idle,
         };
         var ready = submarine.Rank >= settings.TargetRank;
-        var route = ready
-            ? state is OperationalState.Underway or OperationalState.ReadyToCollect ? submarine.CurrentRoute : []
-            : state is OperationalState.Underway or OperationalState.ReadyToCollect
-                ? submarine.CurrentRoute
-                : result?.NextRoute ?? [];
+        var effectiveRole = SubmarineRoleResolver.Resolve(assignment, submarine.Rank, settings.TargetRank);
+        // A reassignment changes future recommendations, never the tracked voyage.
+        if (effectiveRole != EffectiveSubmarineRole.Leveling || ready) result = null;
+        var route = state switch
+        {
+            OperationalState.Underway or OperationalState.ReadyToCollect => submarine.CurrentRoute,
+            OperationalState.Idle when !ready => result?.NextRoute ?? [],
+            _ => [],
+        };
         var plannedVoyage = result?.VoyagePreview.FirstOrDefault(plan => plan.Route.SequenceEqual(route)) ??
                             result?.VoyagePreview.FirstOrDefault();
-        var purpose = ready
-            ? RoutePurpose.Farming
-            : plannedVoyage?.UnlockObjective is not null ||
-              plannedVoyage is { UnlocksApplied.Count: > 0 } ||
-              plannedVoyage?.DependsOnProjectedUnlocks == true
-                ? RoutePurpose.Unlock
-                : route.Count > 0 ? RoutePurpose.Leveling : RoutePurpose.Unknown;
+        var purpose = effectiveRole switch
+        {
+            EffectiveSubmarineRole.Farming => RoutePurpose.Farming,
+            EffectiveSubmarineRole.Paused => RoutePurpose.Unknown,
+            _ when plannedVoyage?.UnlockObjective is not null || plannedVoyage is { UnlocksApplied.Count: > 0 }
+                || plannedVoyage?.DependsOnProjectedUnlocks == true => RoutePurpose.Unlock,
+            _ => route.Count > 0 ? RoutePurpose.Leveling : RoutePurpose.Unknown,
+        };
 
         uint? expectedExp = null;
         int? projectedRank = null;
         string? unavailableReason = null;
         if (route.Count == 0)
         {
-            unavailableReason = ready
-                ? "No previous or current farming route is available."
-                : result?.IncompleteReason ?? "A route is not available until the forecast completes.";
+            unavailableReason = progress.ProgressUnavailableReason ?? (effectiveRole switch
+            {
+                EffectiveSubmarineRole.Paused => "This submarine is paused in port.",
+                EffectiveSubmarineRole.Farming => "No current farming voyage is recorded.",
+                _ when ready => "The leveling target has been reached.",
+                _ => result?.IncompleteReason ?? "A route is not available until the forecast completes.",
+            });
         }
         else if (plannedVoyage is not null && !ready && state == OperationalState.Idle)
         {
@@ -125,21 +134,21 @@ public static class FleetPresentationBuilder
             }
         }
 
-        var effectiveRole = SubmarineRoleResolver.Resolve(assignment, submarine.Rank, settings.TargetRank);
-        var action = SelectAction(state, effectiveRole, route.Count > 0);
+        var action = SelectAction(state, effectiveRole, ready, route.Count > 0);
         var stateLabel = state switch
         {
             OperationalState.ReadyToCollect => "Ready to collect",
+            OperationalState.ReturnDue => CurrentVoyageProgressFormatter.CheckWorkshopLabel,
             OperationalState.Underway => $"Returns {CurrentVoyageProgressFormatter.FormatCountdown(submarine.ReturnAtUtc - now)}",
             OperationalState.Syncing => "Waiting for SubmarineTracker sync",
             _ => "Idle",
         };
-        var immediate = state == OperationalState.ReadyToCollect ||
-                        (state == OperationalState.Idle && effectiveRole != EffectiveSubmarineRole.Paused);
+        var immediate = state is OperationalState.ReadyToCollect or OperationalState.ReturnDue ||
+                        (state == OperationalState.Idle && action is not (RecommendedAction.Paused or RecommendedAction.TargetReached));
         DateTimeOffset? nextAction = immediate
             ? now
             : state == OperationalState.Idle || submarine.ReturnAtUtc == DateTimeOffset.MinValue ? null : submarine.ReturnAtUtc;
-        var includedInLevelingTarget = effectiveRole == EffectiveSubmarineRole.Leveling && result?.IncludedInLevelingTarget == true;
+        var includedInLevelingTarget = result?.IncludedInLevelingTarget == true;
         DateTimeOffset? completedAt = result is { IsComplete: true } ? result.EtaAtUtc : null;
         var targetEta = result?.EtaForecast?.P50AtUtc ?? completedAt;
         return new SubmarineOperationalProjection(
@@ -153,29 +162,37 @@ public static class FleetPresentationBuilder
             immediate,
             nextAction,
             route,
-            ready && route.Count > 0 ? route : result?.NextRoute ?? [],
+            state == OperationalState.ReturnDue ? [] : result?.NextRoute ?? [],
             purpose,
             expectedExp,
             projectedRank,
-            includedInLevelingTarget ? ready ? now : targetEta : null,
-            !ready && includedInLevelingTarget && result is { CurrentVoyageUnknown: false }
+            includedInLevelingTarget ? targetEta : null,
+            includedInLevelingTarget && result is { CurrentVoyageUnknown: false }
                 ? VoyageProgressFormatter.CountPlannedAndCurrent(result) : 0,
             unavailableReason,
             result?.NextRouteOutcomes ?? [])
         {
             CurrentBuild = currentBuild,
             EffectiveRole = effectiveRole,
-            CurrentVoyageFraction = progress.Fraction,
+            CurrentVoyage = progress,
         };
     }
 
     private static RecommendedAction SelectAction(
         OperationalState state,
         EffectiveSubmarineRole role,
+        bool targetReached,
         bool hasKnownRoute)
     {
-        if (role == EffectiveSubmarineRole.Paused)
-            return RecommendedAction.Paused;
+        if (state == OperationalState.ReturnDue)
+            return RecommendedAction.CheckWorkshop;
+        // A stopped assignment can still have a real voyage to collect.
+        if (role == EffectiveSubmarineRole.Paused || (role == EffectiveSubmarineRole.Leveling && targetReached))
+        {
+            if (state == OperationalState.ReadyToCollect) return RecommendedAction.CollectOnly;
+            if (role == EffectiveSubmarineRole.Paused) return RecommendedAction.Paused;
+            if (state != OperationalState.Syncing) return RecommendedAction.TargetReached;
+        }
         if (state == OperationalState.Syncing)
             return RecommendedAction.WaitForTracker;
         if (role == EffectiveSubmarineRole.Farming)

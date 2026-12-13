@@ -1,5 +1,6 @@
 using System.Globalization;
 using SubmarineEtaPlanner.Planner;
+using SubmarineEtaPlanner.SubmarineTrackerCompat;
 using Xunit;
 
 namespace SubmarineEtaPlanner.Tests;
@@ -152,6 +153,61 @@ public sealed class CompactInterfaceTests
             row.Submarine, row.Fleet, OperationsAttentionFilter.ReturningSoon, Now, ReturnWindow)));
     }
 
+    [Theory]
+    [InlineData(SubmarineAssignment.Leveling)]
+    [InlineData(SubmarineAssignment.Farming)]
+    [InlineData(SubmarineAssignment.Paused)]
+    public void UnknownRouteMovesFromTimelineToWorkshopCheckUntilTrackerSyncs(SubmarineAssignment assignment)
+    {
+        var tracked = Tracked(1, Now) with { CurrentRoute = [], CurrentVoyageKnown = false };
+        var fleet = new FcState([1], "Test", "World", new HashSet<uint>(), new HashSet<uint>(), [tracked]);
+        var settings = EtaSettings.CreateDefault() with { TargetRank = 100 };
+        var catalog = new CompatSubmarineCatalog();
+        var assignments = new Dictionary<long, SubmarineAssignment> { [1] = assignment };
+        var fuel = Fuel(FuelRunwayStatus.Healthy);
+        var fuelByFc = new Dictionary<string, FleetFuelPresentation> { [fleet.FcIdKey] = fuel };
+
+        var before = Now.AddTicks(-1);
+        var underway = FleetPresentationBuilder.Create(fleet, null, settings, catalog, before, assignments);
+        Assert.Equal(OperationalState.Syncing, Assert.Single(underway.Submarines).State);
+        Assert.Single(OperationsReturn.Timeline([underway], before, ReturnWindow));
+        Assert.Equal(new OperationsAttentionSummary(0, 1, 0, 0),
+            OperationsAttentionSummary.Create([underway], fuelByFc, before, ReturnWindow));
+
+        foreach (var now in new[] { Now, Now.AddTicks(1) })
+        {
+            var due = FleetPresentationBuilder.Create(fleet, null, settings, catalog, now, assignments);
+            var sub = Assert.Single(due.Submarines);
+            Assert.Equal(OperationalState.ReturnDue, sub.State);
+            Assert.True(sub.NeedsImmediateAction);
+            Assert.Equal(now, sub.NextActionAtUtc);
+            Assert.Null(due.EarliestFutureReturnAtUtc);
+            Assert.Equal(RecommendedAction.CheckWorkshop, sub.Action);
+            Assert.Empty(OperationsReturn.Timeline([due], now, ReturnWindow));
+            Assert.True(OperationsAttentionSummary.MatchesFleet(due, fuel, OperationsAttentionFilter.Collect, now, ReturnWindow));
+            var counts = OperationsAttentionSummary.Create([due], fuelByFc, now, ReturnWindow);
+            Assert.Equal((1, 1, 0), (counts.Collect, counts.CheckWorkshopCount, counts.ReturningSoon));
+            var summary = CurrentVoyageProgressFormatter.CreateForFc(fleet.Submarines, catalog, now);
+            Assert.Equal("1 due · check workshop", summary.HeaderLabel);
+            var slot = Assert.Single(OperationsReturn.ForHeader(due));
+            Assert.Equal("Check workshop", slot.TimeLeftLabel(now));
+            Assert.Equal("Check workshop", slot.LocalReturnLabel(now, TimeZoneInfo.Utc));
+            Assert.Equal("Check workshop", OperationsFcHeaderPresentation.Create(due, false, now).Attention);
+            Assert.Equal("Check workshop", CompactOperationalStatePresentation.Create(sub, now).Label);
+            var row = CompactSubmarinePresentation.Create(sub, tracked, Plan());
+            Assert.StartsWith("Return due", row.Status);
+            if (assignment == SubmarineAssignment.Paused) Assert.Contains("Paused", row.Status);
+            Assert.Equal("Check workshop", row.ActionLabel);
+            Assert.Empty(row.NextRoute);
+        }
+
+        var collected = fleet with { Submarines = [tracked with { ReturnAtUtc = DateTimeOffset.MinValue }] };
+        var idle = FleetPresentationBuilder.Create(collected, null, settings, catalog, Now, assignments);
+        Assert.Equal(OperationalState.Idle, Assert.Single(idle.Submarines).State);
+        Assert.Equal(assignment != SubmarineAssignment.Paused, idle.Submarines[0].NeedsImmediateAction);
+        Assert.Equal(0, OperationsAttentionSummary.Create([idle], fuelByFc, Now, ReturnWindow).Collect);
+    }
+
     [Fact]
     public void TimelineKeepsRepeatedLocalTimesInRealReturnOrder()
     {
@@ -163,6 +219,42 @@ public sealed class CompactInterfaceTests
         Assert.Equal(["Today 02:30", "Today 02:30"], rows.Select(row => row.LocalReturnLabel(now, zone)));
         Assert.Equal(["30m", "1h 30m"], rows.Select(row => row.TimeLeftLabel(now)));
         Assert.Equal([2L, 1L], rows.Select(row => row.Submarine.SubmarineId));
+    }
+
+    [Theory]
+    [InlineData(SubmarineAssignment.Leveling, RecommendedAction.TargetReached)]
+    [InlineData(SubmarineAssignment.Paused, RecommendedAction.Paused)]
+    public void FinishedAndPausedAssignmentsKeepRealReturnsWithoutResending(
+        SubmarineAssignment assignment, RecommendedAction beforeReturn)
+    {
+        var tracked = Tracked(1, Now);
+        var fleet = new FcState([1], "Test", "World", new HashSet<uint>(), new HashSet<uint>(), [tracked]);
+        var catalog = new CompatSubmarineCatalog();
+        var settings = EtaSettings.CreateDefault() with { TargetRank = tracked.Rank };
+        var assignments = new Dictionary<long, SubmarineAssignment> { [1] = assignment };
+        var before = Now.AddMinutes(-1);
+        var underway = FleetPresentationBuilder.Create(fleet, null, settings, catalog, before, assignments);
+        var outbound = Assert.Single(OperationsReturn.Agenda([underway], before, ReturnWindow).Upcoming).Submarine;
+        Assert.Equal(beforeReturn, outbound.Action);
+        Assert.False(outbound.NeedsImmediateAction);
+        Assert.Equal(Now, outbound.NextActionAtUtc);
+        Assert.Equal(tracked.CurrentRoute, outbound.DisplayedRoute);
+        Assert.Empty(outbound.RecommendedNextRoute);
+
+        var returned = FleetPresentationBuilder.Create(fleet, null, settings, catalog, Now, assignments);
+        var due = Assert.Single(OperationsReturn.Agenda([returned], Now, ReturnWindow).Ready).Submarine;
+        Assert.Equal(1, returned.ImmediateActionCount);
+        Assert.Equal(RecommendedAction.CollectOnly, due.Action);
+        var row = CompactSubmarinePresentation.Create(due, tracked, Plan());
+        Assert.Equal("Collect only", row.ActionLabel);
+        if (assignment == SubmarineAssignment.Paused) Assert.Contains("Paused", row.Status);
+        Assert.Equal(tracked.CurrentRoute, row.CurrentRoute);
+        Assert.Empty(row.NextRoute);
+        Assert.Contains("Collect this return", CompactOperationalStatePresentation.Create(due, Now).Tooltip);
+
+        var unknown = fleet with { Submarines = [tracked with { CurrentRoute = [], CurrentVoyageKnown = false }] };
+        var check = FleetPresentationBuilder.Create(unknown, null, settings, catalog, Now, assignments);
+        Assert.Equal(RecommendedAction.CheckWorkshop, Assert.Single(check.Submarines).Action);
     }
 
     [Fact]
@@ -311,6 +403,141 @@ public sealed class CompactInterfaceTests
     }
 
     [Fact]
+    public void AgendaCanShowOnlyReadyReturnsAndCarriesSimultaneousArrivalsAcrossTheDeadline()
+    {
+        var catalog = new CompatSubmarineCatalog();
+        var settings = EtaSettings.CreateDefault();
+        var first = Fleet([Sub(1, OperationalState.Underway), Sub(2, OperationalState.Underway)],
+            [Now, Now], 1).State;
+        var second = Fleet([Sub(1, OperationalState.Syncing)], [Now], 2).State;
+        second = second with { Submarines = [second.Submarines[0] with { CurrentRoute = [], CurrentVoyageKnown = false }] };
+        var assignments = new Dictionary<long, SubmarineAssignment> { [2] = SubmarineAssignment.Paused };
+        var before = Now.AddTicks(-1);
+        FcOperationalProjection[] Project(DateTimeOffset at) =>
+        [
+            FleetPresentationBuilder.Create(second, null, settings, catalog, at),
+            FleetPresentationBuilder.Create(first, null, settings, catalog, at, assignments),
+        ];
+        var upcoming = OperationsReturn.Agenda(Project(before), before, ReturnWindow);
+        Assert.Empty(upcoming.Ready);
+        Assert.Equal([("01", 1L), ("01", 2L), ("02", 1L)],
+            upcoming.Upcoming.Select(row => (row.Fleet.FcIdKey, row.Submarine.SubmarineId)));
+        Assert.Equal(("Soon · <1m", "Today 12:00"),
+            upcoming.Upcoming[0].AgendaTimes(OperationsTimeMode.TimeLeft, before, TimeZoneInfo.Utc));
+        Assert.Equal(("Today 12:00", "Soon · <1m"),
+            upcoming.Upcoming[0].AgendaTimes(OperationsTimeMode.LocalReturn, before, TimeZoneInfo.Utc));
+
+        var ready = OperationsReturn.Agenda(Project(Now), Now, ReturnWindow);
+        Assert.Empty(ready.Upcoming);
+        Assert.Equal(upcoming.Upcoming.Select(row => (row.Fleet.FcIdKey, row.Submarine.SubmarineId)),
+            ready.Ready.Select(row => (row.Fleet.FcIdKey, row.Submarine.SubmarineId)));
+        Assert.Equal(EffectiveSubmarineRole.Paused, ready.Ready[1].Submarine.EffectiveRole);
+        Assert.Equal("Ready", ready.Ready[0].AgendaTimes(OperationsTimeMode.TimeLeft, Now, TimeZoneInfo.Utc).Primary);
+        Assert.Equal("Check workshop", ready.Ready[2].AgendaTimes(OperationsTimeMode.TimeLeft, Now, TimeZoneInfo.Utc).Primary);
+        Assert.Equal("Check workshop", ready.Ready[2].AgendaTimes(OperationsTimeMode.LocalReturn, Now, TimeZoneInfo.Utc).Secondary);
+    }
+
+    [Fact]
+    public void AgendaUsesOnlyMatchingFleetsWithCollectibleOrUpcomingTrips()
+    {
+        var matched = Fleet([Sub(1, OperationalState.ReadyToCollect), Sub(2, OperationalState.Underway),
+            Sub(3, OperationalState.Underway), Sub(4, OperationalState.Idle)],
+            [Now.AddDays(-1), Now + ReturnWindow, (Now + ReturnWindow).AddTicks(1), DateTimeOffset.MinValue])
+            with { RoleSummary = new(0, 4, 0) };
+        var excluded = Fleet([Sub(1, OperationalState.ReadyToCollect)], [Now], 2) with { RoleSummary = new(1, 0, 0) };
+        var scope = new[] { excluded, matched }.Where(fc => FleetPresentationFiltering.Includes(fc, FleetMode.Farming));
+        var agenda = OperationsReturn.Agenda(scope, Now, ReturnWindow);
+        Assert.Equal(matched.State.FcIdKey, Assert.Single(agenda.Ready).Fleet.FcIdKey);
+        Assert.Equal(2, Assert.Single(agenda.Upcoming).Submarine.SubmarineId);
+    }
+
+    [Theory]
+    [InlineData(1530, 1.5f, 1)]
+    [InlineData(1270, 1f, 1)]
+    [InlineData(780, 1f, 1)]
+    [InlineData(780, 1.5f, 2)]
+    [InlineData(530, 1f, 2)]
+    [InlineData(340, 1f, 3)]
+    [InlineData(340, 1.5f, 3)]
+    public void AgendaKeepsEveryFieldInTheSameGridForBothDensities(float width, float scale, int lines)
+    {
+        var lineHeight = 17.5f * scale;
+        var compact = AgendaRowLayout.Measure(width, lineHeight, 2f * scale, scale);
+        var regular = AgendaRowLayout.Measure(width, lineHeight, 4f * scale, scale);
+        Assert.Equal(lines, compact.Lines);
+        Assert.True(compact.Height >= lines * lineHeight);
+        Assert.True(regular.Height > compact.Height);
+        var cells = Enumerable.Range(0, 6).Select(compact.Cell).ToArray();
+        Assert.Equal(cells, Enumerable.Range(0, 6).Select(regular.Cell).ToArray());
+        for (var line = 0; line < lines; line++)
+        {
+            var row = cells.Where(cell => cell.Line == line).ToArray();
+            Assert.Equal(6 / lines, row.Length);
+            var x = compact.Gutter;
+            foreach (var cell in row)
+            {
+                Assert.Equal(x, cell.Offset);
+                Assert.True(cell.Width > 0);
+                x += cell.Width;
+            }
+            Assert.InRange(x, width - 1f, width);
+        }
+    }
+
+    [Fact]
+    public void AgendaSeparatesBothClocksAndOnlyMarksReturnsWithinOneHourAsSoon()
+    {
+        var now = new DateTimeOffset(2026, 12, 13, 13, 35, 0, TimeSpan.Zero);
+        var sub = Sub(1, OperationalState.Underway);
+        var fc = Fleet([sub], [now.AddHours(1)]).State;
+        (string, string) Times(int minutes) => new OperationsReturn(fc, sub, now.AddMinutes(minutes))
+            .AgendaTimes(OperationsTimeMode.TimeLeft, now, TimeZoneInfo.Utc);
+        Assert.Equal(("Soon · 1h 0m", "Today 14:35"), Times(60));
+        Assert.Equal(("1h 1m", "Today 14:36"), Times(61));
+        Assert.Equal(("14h 56m", "Tomorrow 04:31"), Times(14 * 60 + 56));
+        Assert.Equal(("14h 58m", "Tomorrow 04:33"), Times(14 * 60 + 58));
+        Assert.Equal(("15h 2m", "Tomorrow 04:37"), Times(15 * 60 + 2));
+        Assert.Equal(("15h 4m", "Tomorrow 04:39"), Times(15 * 60 + 4));
+    }
+
+    [Fact]
+    public void ReassignmentSeparatesLevelingTargetsFromTheTripAlreadyAtSea()
+    {
+        var fc = Fleet([Sub(1, OperationalState.Underway), Sub(2, OperationalState.Underway)],
+            [Now.AddHours(1), Now.AddHours(2)]).State;
+        fc = fc with { Submarines = fc.Submarines.Select(sub => sub with { Rank = 73 }).ToArray() };
+        var previous = new PerSubEtaResult(1, "Sub 1", 73, 90, Now.AddDays(1), TimeSpan.FromDays(1), 1, "SSSS",
+            [3], [], [], [], CalculationStatus.Complete, null);
+        var forecast = new EtaResult(fc.FcId, fc.DisplayName, Now, 90, SimulationMode.Fleet, [previous],
+            Now.AddDays(1), 1, [], [], [], CalculationStatus.Complete, null);
+        FcOperationalProjection Project(SubmarineAssignment assignment) => FleetPresentationBuilder.Create(
+            fc, forecast, EtaSettings.CreateDefault(), new CompatSubmarineCatalog(), Now,
+            new Dictionary<long, SubmarineAssignment> { [1] = assignment });
+
+        var leveling = Project(SubmarineAssignment.Leveling).Submarines[0];
+        Assert.Equal(RoutePurpose.Leveling, leveling.RoutePurpose);
+        Assert.Equal([3u], leveling.RecommendedNextRoute);
+        Assert.Equal("1d", leveling.TargetLabel("1d"));
+        var farming = Project(SubmarineAssignment.Farming);
+        Assert.Equal(new FcRoleSummary(1, 1, 0), farming.RoleSummary);
+        Assert.Equal("Farming", farming.Submarines[0].AssignmentLabel);
+        Assert.Equal(RoutePurpose.Farming, farming.Submarines[0].RoutePurpose);
+        Assert.Contains("0/1 leveling", OperationsCompletionPresentation.Create(farming).Label);
+        var paused = Project(SubmarineAssignment.Paused);
+        Assert.Equal("Paused", paused.Submarines[0].AssignmentLabel);
+        foreach (var sub in new[] { farming.Submarines[0], paused.Submarines[0] })
+        {
+            Assert.Equal(OperationalState.Underway, sub.State);
+            Assert.Equal(leveling.NextActionAtUtc, sub.NextActionAtUtc);
+            Assert.Equal(leveling.DisplayedRoute, sub.DisplayedRoute);
+            Assert.Empty(sub.RecommendedNextRoute);
+            Assert.Null(sub.TargetEtaAtUtc);
+            Assert.Equal("Excluded from leveling", sub.TargetLabel("1d"));
+            Assert.Equal("Excluded from leveling", (sub with { Rank = 100 }).TargetLabel(null));
+        }
+    }
+
+    [Fact]
     public void MissingFuelAndStaleFuelRemainDifferentFromLowStock()
     {
         var missing = Fuel(FuelRunwayStatus.Unavailable) with { Stock = Stock() with { CeruleumTanks = null, UnavailableReason = "Choose fuel holder" } };
@@ -319,6 +546,17 @@ public sealed class CompactInterfaceTests
         var stale = Fuel(FuelRunwayStatus.Unavailable) with { Forecast = Forecast(FuelRunwayStatus.Unavailable) with { StockUsability = FuelStockUsability.StaleAfterKnownDeparture } };
         Assert.False(stale.NeedsSetup);
         Assert.False(stale.LowFuel);
+        Assert.True(stale.NeedsStockCheck);
+        Assert.False(missing.NeedsStockCheck);
+        Assert.False((stale with { Routes = [] }).NeedsStockCheck);
+        var fleet = Fleet([Sub(1, OperationalState.Underway)], [Now.AddHours(1)]);
+        var fuel = new Dictionary<string, FleetFuelPresentation> { [fleet.State.FcIdKey] = stale };
+        Assert.Equal(1, OperationsAttentionSummary.Create([fleet], fuel, Now, ReturnWindow).CheckStock);
+        Assert.True(OperationsAttentionSummary.MatchesFleet(fleet, stale, OperationsAttentionFilter.CheckStock, Now, ReturnWindow));
+        var fresh = Fuel(FuelRunwayStatus.Healthy);
+        fuel[fleet.State.FcIdKey] = fresh;
+        Assert.Equal(0, OperationsAttentionSummary.Create([fleet], fuel, Now, ReturnWindow).CheckStock);
+        Assert.False(OperationsAttentionSummary.MatchesFleet(fleet, fresh, OperationsAttentionFilter.CheckStock, Now, ReturnWindow));
         Assert.True(Fuel(FuelRunwayStatus.Critical).LowFuel);
         Assert.False((missing with { Routes = [] }).NeedsSetup);
         Assert.False((Fuel(FuelRunwayStatus.Critical) with { Routes = [] }).LowFuel);

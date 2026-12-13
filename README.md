@@ -1,7 +1,7 @@
 # Submarine ETA Planner
 
 [![Build](https://github.com/AlexValliere/submarineEtaPlanner/actions/workflows/build.yml/badge.svg)](https://github.com/AlexValliere/submarineEtaPlanner/actions/workflows/build.yml)
-[![Version: 1.2.12](https://img.shields.io/badge/version-1.2.12-teal.svg)](CHANGELOG.md)
+[![Version: 1.2.13](https://img.shields.io/badge/version-1.2.13-teal.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-teal.svg)](LICENSE)
 
 Plan your Free Company submarine fleets from one place. See what is ready to collect, what returns next, when leveling fleets should reach their target, how much your current farmers could earn, and how long your farming fuel will last.
@@ -16,7 +16,7 @@ The planner uses local [Submarine Tracker](https://github.com/Infiziert90/Submar
 
 | View | What you can do |
 | --- | --- |
-| **Operations** | Prioritize ready submarines, upcoming returns, low fuel, and fleets needing setup. Choose **Time left** or **Local return** and turn on **Compact rows** to see more fleets. |
+| **Operations** | Check **Fleet rows** for actions, use **Agenda** to see returns in order, and plan tank purchases across FCs in **Shopping list**. |
 | **Leveling** | Forecast progress toward each FC's target rank, with routes, EXP, expected completion dates, and likely ranges. |
 | **Unlocks** | Explore sector maps, follow discovery prerequisites, and see unlock attempts shared across your FC fleet. |
 | **Income** | Compare recorded salvage value, project 30/90/365-day earnings, and inspect separately recorded character wallets and FC chest gil. |
@@ -45,9 +45,9 @@ If Submarine Tracker is unavailable, the planner keeps existing results visible,
 
 ## Quick start
 
-1. Open `/seta` and review **Operations**. Use **Ready to collect**, **Returning within 4h**, **Low fuel**, and **Needs setup** to focus the fleet list. The return-window dropdown offers 1, 2, 4, 8, or 24 hours. Select the return filter and **Show return timeline** to see each submarine in arrival order across FCs.
+1. Open `/seta` and review **Operations**. **Fleet rows** highlights returns, low fuel, stale stock and setup issues. **Agenda** shows ready submarines and the next 1, 2, 4, 8 or 24 hours of arrivals. Expand a row to check its routes.
 2. Open **FC Setup** and choose the FCs you want to see. Set each fleet's target and assign submarine roles. Visibility and favorites save automatically; target, strategy, and assignment edits use **Save changes**.
-3. For farming submarines, optionally pin a route, adjust collection delay, choose a fuel-stock source, and set safety stock. Check **Tanks to buy** under **Fuel details** for 1, 3, 6 or 12 months of farming.
+3. For farming submarines, optionally pin a route, adjust each collection delay, choose a fuel source and set safety stock. Open **Operations → Shopping list** and choose 1, 3, 6 or 12 months to total purchases across matching FCs.
 4. Check **Leveling** for readiness forecasts, **Unlocks** for discovery paths, and **Income** for recorded salvage returns and current-farming income projections.
 5. Use **Settings** for global preferences. Select **Save changes** to apply staged edits or **Discard changes** to abandon them.
 
@@ -95,6 +95,8 @@ Development used substantial AI assistance under human direction and in-game val
 
 ## Development
 
+To test changes locally alongside the installed plugin, follow the [dev build and in-game checklist](docs/DEV_TESTING.md). The dev build opens with `/setadev` and keeps its settings separate from `/seta`.
+
 The projects target **.NET 10**; the plugin uses **Dalamud API 15**. Building the plugin also requires the matching Dalamud development libraries. See the [build workflow](.github/workflows/build.yml) for the development-library setup used in CI.
 
 ```powershell
@@ -110,6 +112,6 @@ For core-only validation with the .NET 10 SDK:
 dotnet test tests/SubmarineEtaPlanner.Tests/SubmarineEtaPlanner.Tests.csproj --configuration Release
 ```
 
-See the [Public Release Checklist](docs/PUBLIC_RELEASE_CHECKLIST.md) for release preparation and the [D17 Submission Template](docs/D17_SUBMISSION.md) for official Dalamud submissions. This release is named **1.2.12**, with **1.2.12.0** used in the plugin's four-part assembly and repository version fields.
+See the [Public Release Checklist](docs/PUBLIC_RELEASE_CHECKLIST.md) for release preparation and the [D17 Submission Template](docs/D17_SUBMISSION.md) for official Dalamud submissions. This release is named **1.2.13**, with **1.2.13.0** used in the plugin's four-part assembly and repository version fields.
 
 See the [Changelog](CHANGELOG.md) for release history.

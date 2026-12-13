@@ -125,6 +125,7 @@ public sealed class BalanceObservationCoordinatorTests
 
         Assert.Equal(1, store.SaveCount);
         Assert.Equal(300, Assert.Single(coordinator.Snapshot.Characters).Gil);
+        Assert.Null(coordinator.StorageStatus.Notice("Wallets"));
 
         coordinator.Tick(Now.AddSeconds(30));
         Assert.Equal(2, store.SaveCount);
@@ -201,6 +202,45 @@ public sealed class BalanceObservationCoordinatorTests
         Assert.Equal((ulong)2, Assert.Single(store.Saved!.Characters).CharacterId);
         // The FC chest is not a wallet and survives.
         Assert.Equal(500, Assert.Single(store.Saved.Chests).Gil);
+    }
+
+    [Fact]
+    public void FailedWalletDeletionShowsRetryUntilSavedWhileKeepingTheChest()
+    {
+        var store = new FakeStore
+        {
+            Loaded = new([Read(1, 10, 100).Character], [new(10, 500, Now)]),
+            SaveSucceeds = false,
+        };
+        using var coordinator = new BalanceObservationCoordinator(new FakeReader(), store, []);
+        Assert.True(coordinator.ForgetCharacter(1));
+        Assert.Empty(coordinator.Snapshot.Characters);
+        Assert.Contains("Automatic retry", coordinator.StorageStatus.Notice("Wallets"));
+        var retry = Assert.IsType<DateTimeOffset>(coordinator.StorageStatus.RetryAtUtc);
+        store.SaveSucceeds = true;
+        coordinator.Tick(retry.AddSeconds(-1));
+        Assert.Equal(1, store.SaveCount);
+        coordinator.Tick(retry);
+        Assert.Equal(2, store.SaveCount);
+        Assert.Empty(store.Saved!.Characters);
+        Assert.Equal(500, Assert.Single(store.Saved.Chests).Gil);
+        Assert.Null(coordinator.StorageStatus.Notice("Wallets"));
+    }
+
+    [Fact]
+    public void BlockedBalancesNeverAttemptToReplaceTheOriginalFile()
+    {
+        var store = new FakeStore { WritesBlocked = true };
+        var reader = new FakeReader { Current = Read(1, 10, 100) };
+        var coordinator = new BalanceObservationCoordinator(reader, store, []);
+        Assert.Contains("reload", coordinator.StorageStatus.Notice("Wallets"));
+        coordinator.Tick(Now);
+        reader.Current = null;
+        coordinator.Tick(Now.AddMinutes(1));
+        Assert.False(coordinator.ForgetCharacter(1));
+        Assert.Null(coordinator.StorageStatus.RetryAtUtc);
+        coordinator.Dispose();
+        Assert.Equal(0, store.SaveCount);
     }
 
     [Fact]
@@ -363,6 +403,7 @@ public sealed class BalanceObservationCoordinatorTests
         public GilBalanceSnapshot? Saved { get; private set; }
         public int SaveCount { get; private set; }
         public bool SaveSucceeds { get; set; } = true;
+        public bool WritesBlocked { get; init; }
         public GilBalanceSnapshot Load(ICollection<string> warnings) => Loaded;
         public bool Save(GilBalanceSnapshot snapshot, ICollection<string> warnings)
         {
