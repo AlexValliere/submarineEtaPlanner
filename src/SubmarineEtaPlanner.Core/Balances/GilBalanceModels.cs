@@ -7,7 +7,13 @@ public sealed record CharacterGilObservation(
     string World,
     long Gil,
     DateTimeOffset ObservedAtUtc,
-    bool IsLive);
+    bool IsLive)
+{
+    // Missing on older snapshots. Follow the FC association until the user makes a choice.
+    public bool? IncludeInTotals { get; init; }
+
+    public bool IsIncludedInTotals() => IncludeInTotals ?? FreeCompanyId is > 0;
+}
 
 public sealed record FcChestGilObservation(
     ulong FreeCompanyId,
@@ -26,12 +32,14 @@ public sealed record FcGilBalance(
     IReadOnlyList<CharacterGilObservation> Characters,
     FcChestGilObservation? Chest)
 {
-    public long? WalletGil => Characters.Count == 0 ? null : Characters.Sum(character => character.Gil);
+    // Keep excluded characters available in the table so the user can add them back.
+    private IEnumerable<CharacterGilObservation> IncludedWallets => Characters.Where(character => character.IsIncludedInTotals());
+    public int IncludedWalletCount => IncludedWallets.Count();
+    public long? WalletGil => IncludedWallets.Any() ? IncludedWallets.Sum(character => character.Gil) : null;
     public long? ChestGil => Chest?.Gil;
-    public long? RecordedGil => HasAnyObservation ? (WalletGil ?? 0) + (ChestGil ?? 0) : null;
+    public long? RecordedGil => WalletGil is { } wallets ? wallets + (ChestGil ?? 0) : ChestGil;
     public bool HasAnyObservation => Characters.Count > 0 || Chest is not null;
-    public DateTimeOffset? OldestWalletObservationAtUtc => Characters.Count == 0
-        ? null : Characters.Min(character => character.ObservedAtUtc);
+    public DateTimeOffset? OldestWalletObservationAtUtc => IncludedWallets.Min(character => (DateTimeOffset?)character.ObservedAtUtc);
 }
 
 public static class GilBalanceCalculator

@@ -32,9 +32,8 @@ internal static class PlannerUi
         var innerWidth = Math.Max(1f, width - padding * 2);
         var amount = balances.RecordedGil is { } gil ? ResultsViewState.FormatCompactGil(gil) : "—";
         var coverage = !balances.ScopeKnown ? (refreshing ? "Loading FC scope" : "FC scope unavailable")
-            : balances.RecordedGil is null ? "No balances recorded"
-            : $"{balances.VisibleFcCount} visible FC{(balances.VisibleFcCount == 1 ? string.Empty : "s")}"
-                + (balances.IsPartial ? " · partial" : string.Empty);
+            : balances.RecordedGil is null ? "No balances included"
+            : FormatBalanceScope(balances) + (balances.IsPartial ? " · partial" : string.Empty);
         var balanceLabel = $"Balance · {amount} · {coverage}";
         var balancePadding = ImGui.GetStyle().FramePadding;
         Vector2 chevronSize;
@@ -120,6 +119,15 @@ internal static class PlannerUi
         return clicked;
     }
 
+    internal static string FormatBalanceScope(GilBalanceOverview balances)
+    {
+        var extra = balances.IncludedUnassignedCount;
+        if (balances.VisibleFcCount == 0)
+            return extra == 0 ? "No visible FCs" : $"{extra} wallet{(extra == 1 ? "" : "s")}";
+        var fleets = $"{balances.VisibleFcCount} visible FC{(balances.VisibleFcCount == 1 ? "" : "s")}";
+        return extra == 0 ? fleets : $"{fleets} + {extra} unassigned";
+    }
+
     private static void DrawHeaderBalanceTooltip(GilBalanceOverview balances, bool refreshing)
     {
         BeginTooltip();
@@ -130,15 +138,15 @@ internal static class PlannerUi
                 : "The visible FC list is unavailable. Open Operations and refresh fleet data; Submarine Tracker must be enabled. Existing observations remain stored locally.", Muted);
         else
         {
-            WrappedText($"Character wallets: {FormatHeaderGil(balances.WalletGil)} · {balances.ObservedWalletCount} observed");
+            WrappedText($"Character wallets · {FormatHeaderGil(balances.WalletGil)} · {balances.ObservedWalletCount} included");
             WrappedText($"FC chests: {FormatHeaderGil(balances.ChestGil)} · {balances.ObservedChestCount} of {balances.VisibleFcCount} observed");
             WrappedText($"Known recorded total: {FormatHeaderGil(balances.RecordedGil)}");
             WrappedText($"{balances.ObservedFcCount} of {balances.VisibleFcCount} visible FCs have observations.", Muted);
             if (balances.OldestObservationAtUtc is { } oldest)
                 WrappedText($"Oldest observation: {oldest.LocalDateTime:g}", Muted);
             if (balances.RecordedGil is null)
-                WrappedText("Log in on your FC characters and open each FC chest to record gil.", Muted);
-            WrappedText("Includes all visible FCs, independent of page filters. Hidden FCs, unassigned characters, and retainers are excluded. Snapshots may have different ages; balances may have changed.", Muted);
+                WrappedText("Log in on each character to record its wallet. Open each FC chest to record its gil.", Muted);
+            WrappedText("Includes visible FCs and selected unassigned wallets, regardless of page filters. Choose wallets in Balances. Hidden FCs and retainers are excluded. Balances may have changed since they were recorded.", Muted);
         }
         ImGui.Spacing();
         WrappedText("Open Income → Balances", Teal);

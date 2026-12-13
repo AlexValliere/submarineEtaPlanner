@@ -46,6 +46,7 @@ public sealed partial class PlannerWindow : Window
     private readonly FuelRemovalPopup fuelRemovalPopup;
     private readonly Func<GilBalanceSnapshot> getGilBalances;
     private readonly Func<ObservationStorageStatus> getBalanceStorageStatus;
+    private readonly Action<ulong, bool> setWalletIncluded;
     private readonly Action<ulong> forgetWalletObservation;
     private readonly Func<SubmarineTrackerDependencyState> getSubmarineTrackerState;
     private readonly Action<bool> openSubmarineTrackerInstaller;
@@ -81,6 +82,7 @@ public sealed partial class PlannerWindow : Window
         Action<ulong> forgetFuelObservation,
         Func<GilBalanceSnapshot> getGilBalances,
         Func<ObservationStorageStatus> getBalanceStorageStatus,
+        Action<ulong, bool> setWalletIncluded,
         Action<ulong> forgetWalletObservation,
         Func<SubmarineTrackerDependencyState> getSubmarineTrackerState,
         Action<bool> openSubmarineTrackerInstaller)
@@ -102,6 +104,7 @@ public sealed partial class PlannerWindow : Window
         this.fuelRemovalPopup = new FuelRemovalPopup(getFuelObservations, getFuelStorageStatus, forgetFuelObservation);
         this.getGilBalances = getGilBalances ?? throw new ArgumentNullException(nameof(getGilBalances));
         this.getBalanceStorageStatus = getBalanceStorageStatus;
+        this.setWalletIncluded = setWalletIncluded ?? throw new ArgumentNullException(nameof(setWalletIncluded));
         this.forgetWalletObservation = forgetWalletObservation ?? throw new ArgumentNullException(nameof(forgetWalletObservation));
         this.getSubmarineTrackerState = getSubmarineTrackerState;
         this.openSubmarineTrackerInstaller = openSubmarineTrackerInstaller;
@@ -355,7 +358,7 @@ public sealed partial class PlannerWindow : Window
         PlannerPage.Income => this.configuration.IncomeDisplayMode switch
         {
             IncomeDisplayMode.Projection => "Projected income",
-            IncomeDisplayMode.Balances => "FC balances",
+            IncomeDisplayMode.Balances => "Gil balances",
             _ => "Recorded income",
         },
         PlannerPage.FcSetup => "Free company setup",

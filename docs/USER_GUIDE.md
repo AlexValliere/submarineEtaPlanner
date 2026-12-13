@@ -1,6 +1,6 @@
 # Submarine ETA Planner user guide
 
-Detailed behavior, forecasting assumptions, and data handling for version 1.2.17. For installation and first steps, see the [README](../README.md).
+Detailed behavior, forecasting assumptions, and data handling for version 1.2.18. For installation and first steps, see the [README](../README.md).
 
 ## Defaults and saved settings
 
@@ -14,7 +14,7 @@ The installed plugin version appears at the bottom of the sidebar. When the wind
 
 Until SubmarineTracker has recorded at least one FC's submarines, each page shows **No submarines tracked yet** with any database warning. If SubmarineTracker already lists your submarines, check **Settings → Data source**.
 
-The **Balance** shortcut in the header shows the combined last observed character wallets and FC chests across all visible FCs. This total stays independent of Operations search, role, sort, attention filters, and an individual FC's Income scope. Hidden FCs and unassigned characters are excluded. Click the total to open **Income → Balances** with the individual FC scope cleared. Hover it for separate wallet and chest amounts, coverage and freshness details. At narrow widths, the shortcut moves below the title.
+The **Balance** shortcut in the header combines selected character wallets and FC chests across visible FCs with any unassigned wallets you include. Hidden FCs stay excluded. Operations filters and an individual FC's Income scope leave this total unchanged. Click the total to open **Income → Balances** with the individual FC scope cleared. Hover it for separate wallet and chest amounts, coverage and freshness details. At narrow widths, the shortcut moves below the title.
 
 The header identifies partial coverage when amounts are missing. No recorded amounts display **—**, while an observed total of zero displays **0**. Its balance observations are separate from the forecast snapshot time: **Refresh** recalculates forecasts and does not make an offline wallet or closed chest current.
 
@@ -142,13 +142,17 @@ The projection assumes current ranks, builds, routes, and collection delays cont
 
 Open **Income → Balances** to see character wallets and FC chest gil separately, with a combined recorded total for each visible FC. Select **When balances update** for observation rules. Expand an FC for a table of each character or source, its gil, and when it was last observed. **FC chest** uses the same row layout as the characters. Favorites, FC visibility, and selected FC scope apply to this view.
 
+**If your main has no FC**, log in on that character, click **Balance** in the header and check **Include** beside the character under **Unassigned wallets**. Its gil now counts toward **Character wallets** and **Recorded total** in the overall view. It stays separate from every individual FC total.
+
+Wallets in visible FCs start checked. Unassigned wallets start unchecked. Clear **Include** on any wallet to stop counting it while keeping its last balance and future updates. You can change this even while logged in. Choices save automatically and follow the character across logins and FC changes. If a character joins a visible FC, its selected wallet counts once under that FC. Hiding the FC also hides its wallets and chest.
+
 Wallet gil is observed while a character is logged in. FC chest gil is recorded only when its chest is open and ready, with a valid matching FC identity. Log into each character and open each FC chest at least once to populate the view. After switching characters or closing a chest, its last recorded amount and timestamp remain available. This uses the same local observation pattern as fuel tracking; AutoRetainer is not required.
 
 An unobserved amount displays **—**, while a recorded empty wallet or chest displays **0**. Known recorded totals include only observed amounts, and partial coverage is identified. Coverage describes recorded characters, not the FC's full membership. Unassigned characters are shown separately and excluded from FC totals. Retainer gil, salvage income, and projected earnings are excluded from these balances.
 
 Snapshots may have been recorded at different times. Transfers between characters and the FC chest can temporarily make their combined recorded total inaccurate until the affected balances are observed again. Use the individual observation times when assessing freshness. Opening the planner or recalculating forecasts does not make an offline balance current.
 
-To remove an outdated wallet, such as an alt that left the FC, select **Forget** on its row and confirm. This deletes only the planner's local snapshot and performs no game action; the wallet is recorded again if that character logs in. The character currently logged in cannot be forgotten.
+To delete an outdated wallet, select **Forget** on an offline character's row and confirm. This clears its local snapshot and **Include** choice. The next login records the wallet again with the default for its FC status. In-game gil is unaffected.
 
 Balances are stored locally in `gil-balances.json` in the plugin configuration directory. Each character is identified by its content ID and each chest by its numeric FC ID, so observing several characters in one FC does not count the chest more than once. No balances are uploaded.
 
@@ -168,7 +172,7 @@ The planner reads only the inventory of the character currently being played. It
 
 ## Local storage notices
 
-Fuel views and **Income → Balances** warn when their local records could not be loaded or saved. If a file cannot be loaded, the planner protects it, keeps new observations temporarily and disables forgetting records for that file. Check the plugin log, fix the file issue and reload the plugin.
+Fuel views and **Income → Balances** warn when their local records could not be loaded or saved. If a file cannot be loaded, the planner protects it, keeps new observations temporarily and disables changes such as **Include** and **Forget** for that file. Check the plugin log, fix the file issue and reload the plugin.
 
 If a save fails, the notice shows the next automatic retry time. The planner retries after 30 seconds and again on unload if needed. Removed records can reappear if the plugin closes before a successful save.
 

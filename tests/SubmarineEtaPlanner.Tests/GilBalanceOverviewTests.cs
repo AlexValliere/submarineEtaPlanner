@@ -26,6 +26,74 @@ public sealed class GilBalanceOverviewTests
     }
 
     [Fact]
+    public void SelectedMainCountsOnlyInOverallBalanceAndDoesNotMaskMissingFcWallets()
+    {
+        var main = Wallet(1, 0, 900) with { IncludeInTotals = true, ObservedAtUtc = Now.AddHours(-2) };
+        var balances = new GilBalanceSnapshot(
+            [main, Wallet(2, null, 50), Wallet(3, 10, 100), Wallet(4, 20, 200) with { IncludeInTotals = true }],
+            [new(10, 500, Now), new(20, 800, Now), new(30, 0, Now)]);
+
+        var overall = GilBalanceOverview.Create([10, 30], balances);
+        Assert.Equal(1_000, overall.WalletGil);
+        Assert.Equal(1_500, overall.RecordedGil);
+        Assert.Equal(2, overall.ObservedWalletCount);
+        Assert.Equal(1, overall.IncludedUnassignedCount);
+        Assert.Equal(2, overall.ObservedFcCount);
+        Assert.True(overall.IsPartial);
+        Assert.Equal(main.ObservedAtUtc, overall.OldestObservationAtUtc);
+
+        var selectedFc = GilBalanceOverview.Create([10], balances, includeUnassigned: false);
+        Assert.Equal(600, selectedFc.RecordedGil);
+        Assert.Equal(GilBalanceCalculator.ForFreeCompany(10, balances).RecordedGil, selectedFc.RecordedGil);
+        Assert.Equal(0, selectedFc.IncludedUnassignedCount);
+        Assert.Equal(Now, selectedFc.OldestObservationAtUtc);
+        Assert.False(selectedFc.IsPartial);
+    }
+
+    [Fact]
+    public void UnassignedWalletCanBeTheOnlyBalanceEvenWhenZero()
+    {
+        var main = Wallet(1, null, 0) with { IncludeInTotals = true };
+        var balances = new GilBalanceSnapshot([main, Wallet(2, 0, 50)], []);
+
+        var overall = GilBalanceOverview.Create([], balances);
+        Assert.Equal(0, overall.RecordedGil);
+        Assert.Equal(1, overall.IncludedUnassignedCount);
+        Assert.Equal(0, overall.ObservedFcCount);
+        Assert.False(overall.IsPartial);
+        Assert.Null(GilBalanceOverview.Create([], balances, scopeKnown: false).RecordedGil);
+        Assert.Null(GilBalanceOverview.Create([], balances, includeUnassigned: false).RecordedGil);
+    }
+
+    [Fact]
+    public void SelectedWalletJoiningAnFcIsCountedOnceAndRespectsVisibility()
+    {
+        var main = Wallet(1, 0, 900) with { IncludeInTotals = true };
+        var joined = main with { FreeCompanyId = 10, Gil = 850, ObservedAtUtc = Now.AddMinutes(1) };
+        var balances = new GilBalanceSnapshot([main, joined], []);
+
+        var visible = GilBalanceOverview.Create([10], balances);
+        Assert.Equal(850, visible.RecordedGil);
+        Assert.Equal(0, visible.IncludedUnassignedCount);
+        Assert.Empty(GilBalanceCalculator.UnassignedCharacters(balances));
+        Assert.Null(GilBalanceOverview.Create([20], balances).RecordedGil);
+    }
+
+    [Fact]
+    public void ExcludingAnFcWalletLeavesItsChestAndDoesNotMakeCoverageStaleOrPartial()
+    {
+        var excluded = Wallet(1, 10, 250) with { IncludeInTotals = false, ObservedAtUtc = Now.AddDays(-4) };
+        var balances = new GilBalanceSnapshot([excluded], [new(10, 400, Now)]);
+
+        var overview = GilBalanceOverview.Create([10], balances);
+        Assert.Null(overview.WalletGil);
+        Assert.Equal(0, overview.ObservedWalletCount);
+        Assert.Equal(400, overview.RecordedGil);
+        Assert.Equal(Now, overview.OldestObservationAtUtc);
+        Assert.False(overview.IsPartial);
+    }
+
+    [Fact]
     public void LatestWalletAssociationIsResolvedBeforeVisibleScopeIsApplied()
     {
         var balances = new GilBalanceSnapshot(

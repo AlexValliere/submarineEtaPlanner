@@ -1,12 +1,12 @@
 # Submarine ETA Planner
 
 [![Build](https://github.com/AlexValliere/submarineEtaPlanner/actions/workflows/build.yml/badge.svg)](https://github.com/AlexValliere/submarineEtaPlanner/actions/workflows/build.yml)
-[![Version: 1.2.17](https://img.shields.io/badge/version-1.2.17-teal.svg)](CHANGELOG.md)
+[![Version: 1.2.18](https://img.shields.io/badge/version-1.2.18-teal.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-teal.svg)](LICENSE)
 
 Plan your Free Company submarine fleets from one place. See what is ready to collect, what returns next, when leveling fleets should reach their target, how much your current farmers could earn, and how long your farming fuel will last.
 
-The **Balance** shortcut in the header shows the last observed gil in character wallets and FC chests across all visible FCs. Click it to open the full breakdown. Operations filters do not change its scope.
+The **Balance** shortcut shows the last observed gil in selected character wallets and visible FC chests. Click it to open **Income → Balances**. If your main has no FC, log in once and check **Include** under **Unassigned wallets**. Operations filters do not change the total.
 
 **1.0.0 is the first stable release**, shaped by player use and in-game validation. Six connected views bring daily operations, progression, income, and fleet setup into a compact graphite-and-teal interface that adapts to your window size. Existing users keep their saved settings and fleet preferences when updating.
 
@@ -67,7 +67,7 @@ When two sectors share a source, the remaining path repeats that source. On Map 
 - **Income is recorded gross salvage value.** It uses Submarine Tracker's local loot history and NPC sale prices. It is not net profit or proof of a sale, and missing history cannot be reconstructed.
 - **Income projections assume your current farming pace continues.** They use the last 90 days of matching history, require 10 returns, and can borrow matching samples from your other visible FCs. When exact history is insufficient, a saved toggle allows labelled approximations from the immediately previous rank. Partial coverage and approximations are identified separately; future leveling and expenses are excluded.
 - **Fuel runway is a projection.** It depends on your farming routes, collection delays, reserves, and last known stock. Fuel observations come from the character currently being played and remain available locally after switching characters.
-- **Balances are last observed snapshots.** Character wallets and FC chests are tracked separately and grouped by FC. Log in on each character and open each FC chest to record them. Missing balances are unknown, not zero; totals can be incomplete or out of date, and exclude retainers.
+- **Balances are last observed snapshots.** Log in on each character and open each FC chest to record them. Use **Include** to choose which wallets count. Selected unassigned wallets contribute only to the overall balance. After transferring gil, update both sides of the transfer for an accurate total. Retainers are excluded.
 
 See the [user guide](docs/USER_GUIDE.md) for detailed filters and save behavior, income-chart coverage, calculation limits, unlock probabilities, fuel observations, and data handling.
 
@@ -120,6 +120,6 @@ For core-only validation with the .NET 10 SDK:
 dotnet test tests/SubmarineEtaPlanner.Tests/SubmarineEtaPlanner.Tests.csproj --configuration Release
 ```
 
-See the [Public Release Checklist](docs/PUBLIC_RELEASE_CHECKLIST.md) for release preparation and the [D17 Submission Template](docs/D17_SUBMISSION.md) for official Dalamud submissions. This release is named **1.2.17**, with **1.2.17.0** used in the plugin's four-part assembly and repository version fields.
+See the [Public Release Checklist](docs/PUBLIC_RELEASE_CHECKLIST.md) for release preparation and the [D17 Submission Template](docs/D17_SUBMISSION.md) for official Dalamud submissions. This release is named **1.2.18**, with **1.2.18.0** used in the plugin's four-part assembly and repository version fields.
 
 See the [Changelog](CHANGELOG.md) for release history.

@@ -61,6 +61,7 @@ internal sealed class BalanceObservationCoordinator : IDisposable
         {
             // A visiting character or a temporarily unloaded FC proxy does not prove an FC change.
             FreeCompanyId = read.Character.FreeCompanyId ?? previous?.FreeCompanyId,
+            IncludeInTotals = previous?.IncludeInTotals,
             ObservedAtUtc = now,
             IsLive = true,
         };
@@ -92,15 +93,30 @@ internal sealed class BalanceObservationCoordinator : IDisposable
             SavePending(now);
     }
 
+    public bool SetWalletIncluded(ulong characterId, bool included)
+    {
+        if (this.disposed || this.store.WritesBlocked || characterId == 0 ||
+            Snapshot.Characters.All(character => character.CharacterId != characterId || character.IncludeInTotals == included))
+            return false;
+        SaveWallets(Snapshot.Characters.Select(character => character.CharacterId == characterId
+            ? character with { IncludeInTotals = included } : character).ToArray());
+        return true;
+    }
+
     public bool ForgetCharacter(ulong characterId)
     {
         if (this.disposed || this.store.WritesBlocked || characterId == 0 ||
             Snapshot.Characters.All(character => character.CharacterId != characterId || character.IsLive))
             return false;
-        Snapshot = Snapshot with { Characters = Snapshot.Characters.Where(character => character.CharacterId != characterId).ToArray() };
+        SaveWallets(Snapshot.Characters.Where(character => character.CharacterId != characterId).ToArray());
+        return true;
+    }
+
+    private void SaveWallets(CharacterGilObservation[] characters)
+    {
+        Snapshot = Snapshot with { Characters = characters };
         this.pending = true;
         SavePending(DateTimeOffset.UtcNow, force: true);
-        return true;
     }
 
     public void Dispose()

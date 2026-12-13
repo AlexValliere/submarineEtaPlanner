@@ -24,6 +24,25 @@ public sealed class GilBalanceTests
     }
 
     [Fact]
+    public void ExcludedWalletStaysAvailableToReincludeWithoutAffectingSumsOrFreshness()
+    {
+        var excluded = Wallet(1, 10, 100, -2) with { IncludeInTotals = false };
+        var included = Wallet(2, 10, 90);
+        var fc = GilBalanceCalculator.ForFreeCompany(10, new([excluded, included], [new(10, 600, Now)]));
+        Assert.Equal(2, fc.Characters.Count);
+        Assert.Equal(1, fc.IncludedWalletCount);
+        Assert.Equal(90, fc.WalletGil);
+        Assert.Equal(690, fc.RecordedGil);
+        Assert.Equal(Now, fc.OldestWalletObservationAtUtc);
+
+        var none = GilBalanceCalculator.ForFreeCompany(10, new([excluded], []));
+        Assert.Single(none.Characters);
+        Assert.Null(none.WalletGil);
+        Assert.Null(none.RecordedGil);
+        Assert.Null(none.OldestWalletObservationAtUtc);
+    }
+
+    [Fact]
     public void MissingBalancesAreDifferentFromObservedZero()
     {
         var unknown = GilBalanceCalculator.ForFreeCompany(10, GilBalanceSnapshot.Empty);

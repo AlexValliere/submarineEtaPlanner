@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.18
+
+- Choose which character wallets count in **Income → Balances**. Under **Unassigned wallets**, check **Include** to count a character without an FC in your overall balance. You can also exclude a wallet without deleting its record.
+
 ## 1.2.17
 
 - **FC Setup** rechecks the selected character and fuel storage status before forgetting a stored fuel count. Automated tests now open the dialog, cancel it and confirm removal with an offline character.
