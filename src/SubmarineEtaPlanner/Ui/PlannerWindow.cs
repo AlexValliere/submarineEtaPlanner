@@ -228,6 +228,7 @@ public sealed partial class PlannerWindow : Window
         if (balancesClicked) OpenGlobalBalances();
 
         ImGui.Spacing();
+        DrawFleetReturn();
         if (this.currentPage == PlannerPage.Settings)
         {
             var displayPage = this.settingsSection == SettingsSection.Display;
@@ -251,7 +252,8 @@ public sealed partial class PlannerWindow : Window
         }
         else
         {
-            if (ImGui.BeginChild("fleet-screen-scroll", new Vector2(-1, -1), false))
+            // Each page owns its scroll offset and expanded ImGui controls.
+            if (ImGui.BeginChild($"fleet-screen-scroll-{this.currentPage}", new Vector2(-1, -1), false))
             {
                 switch (this.currentPage)
                 {
@@ -317,7 +319,10 @@ public sealed partial class PlannerWindow : Window
     private void DrawNavigationItem(PlannerPage page, FontAwesomeIcon icon, string label, bool compact)
     {
         if (PlannerUi.NavigationButton($"nav-{page}", icon, label, compact, this.currentPage == page))
+        {
+            this.fleetReturn = null;
             this.currentPage = page;
+        }
     }
 
     private void SetOpen(bool isOpen)

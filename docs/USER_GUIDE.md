@@ -1,6 +1,6 @@
 # Submarine ETA Planner user guide
 
-Detailed behavior, forecasting assumptions, and data handling for version 1.2.10. For installation and first steps, see the [README](../README.md).
+Detailed behavior, forecasting assumptions, and data handling for version 1.2.11. For installation and first steps, see the [README](../README.md).
 
 ## Defaults and saved settings
 
@@ -20,13 +20,21 @@ The header identifies partial coverage when amounts are missing. No recorded amo
 
 Operations shows submarine, status, return time, route, and next action. Expand a submarine to inspect rank, build, expected EXP, target ETA, uncertainty, and missing-data explanations. At narrow widths, route and action move beneath the submarine row. Current voyages and proposed or pinned next routes are labeled separately; workshop actions must still be performed in game.
 
-Collapsed Operations fleet headings show current submarine ranks in a compact group such as `[R84·88·90·90]`, beside Role. The ranks stay in submarine ID order as actions and return times change. Hover over the heading for each submarine's name, current rank, and role in that same order. Narrow windows wrap ranks onto the heading's second line.
+Collapsed Operations rows show each submarine's return beside the rank group. The ranks and returns use the same submarine ID order, even when the expanded rows reorder by action. Times are local. A suffix such as **+1** means tomorrow. **Ready** means a voyage can be collected, **Idle** means the submarine is in port, and **Paused** marks a paused submarine in port. Paused submarines at sea still show their return. At narrow widths the row can summarize the group. Hover over the heading for every name, rank, role and known return.
+
+Select **Returning within** and then **Show return timeline** to see individual arrivals across the matching FCs in chronological order. Each submarine has its own entry, even when several return together. Choose **Show fleet rows** to see the rest of each FC again.
 
 Attention counters apply after the FC search and role filter. Selecting one filters FC groups while retaining their submarine companions; selecting it again clears it. Voyage counters count submarines (including paused assignments with relevant voyage states). **Returning within 4h** counts known current-voyage returns after now and up to the selected number of elapsed hours ahead, including the exact upper boundary. Already collectible submarines appear only under **Ready to collect**. Choose **1h, 2h, 4h, 8h, or 24h** with the adjacent dropdown; the default is **4h**. The window advances automatically across midnight and clock changes. Its duration is **Saved automatically** for all fleets and remembered across plugin restarts; clearing filters preserves it. Changing the duration updates the counter, filtered fleets, and highlighted submarines together without refreshing forecasts or changing staged settings. Fuel/setup counters count FCs with active farming assignments; missing or stale information is not treated as zero stock.
 
-FC headers include independent favorite stars. Expanded groups provide **Setup**, **Unlock map**, and **Income** shortcuts for that FC. An Income shortcut temporarily shows one FC regardless of the saved role filter; **Show all FCs** restores the overview. Ordinary navigation retains unsaved edits. Opening a different FC's setup offers **Save changes**, **Discard changes**, or **Cancel**.
+Operations and Leveling keep independent searches and scroll positions. The FC selectors in FC Setup and Unlocks accept an FC tag, world or submarine name. The Operations controls stay above the scrolling list when space permits.
+
+FC headers include independent favorite stars. Expanded groups provide **Setup**, **Unlock map**, and **Income** shortcuts for that FC. Use **Back to Operations** or **Back to Leveling** to return to the list. An Income shortcut temporarily shows one FC regardless of the saved role filter. **Show all FCs** restores the overview. Ordinary navigation retains unsaved edits. Opening a different FC's setup offers **Save changes**, **Discard changes**, or **Cancel**.
 
 Healthy fuel appears as a short expandable summary. Low, critical, and unavailable fuel remain visible in collapsed Operations headers. Expand **Fuel details** for stock source, observation age, reserve, consumption, and refill deadlines; **Fuel setup** opens the matching settings. FCs without active farming submarines do not show a farming-fuel panel.
+
+**Tanks to buy** in **Fuel details** and **FC Setup → Ceruleum stock** shows how many additional tanks would cover **1, 3, 6 or 12 calendar months** for that FC. Choose one amount. Each includes the safety stock and deducts the available inventory once. A zero means the current stock covers the period. If the stock cannot be verified against known departures or a farming route is incomplete, the planner withholds the amounts.
+
+Each estimate counts scheduled sends from now up to the corresponding UTC calendar date, excluding a send exactly at the end. Hover over the amount for the local cutoff. Voyages at sea have already been paid for. Each submarine resumes on its own schedule, with its own collection delay. Longer estimates assume the same farming assignments, routes and delays throughout. The seven-day low-fuel warning is independent of these purchase estimates.
 
 On **Unlocks**, search sector codes or names across all maps, click a sector to keep its details open, and follow prerequisite links between maps. **Remaining only** keeps required path context and any explicitly selected sector visible. Unknown tracker unlock state disables this filter.
 

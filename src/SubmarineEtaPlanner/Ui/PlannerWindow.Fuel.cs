@@ -16,14 +16,11 @@ public sealed partial class PlannerWindow
             this.configuration.Settings.CollectionDelayMinutes, stock);
         return this.fuelPresentationCache.Get(projection.State.FcIdKey, key, now, () =>
         {
-            var routes = FarmingRoutePlanResolver.Resolve(projection.State, preferences, projection.EffectiveTargetRank,
-                this.catalog, this.operationalCatalog);
-            var cycles = FarmingCyclePlanBuilder.Build(projection.State, routes, preferences, this.configuration.Settings, now);
-            var forecast = FuelRunwayCalculator.Calculate(stock, cycles, routes.Count, preferences.CeruleumReserve, now);
+            var fuel = BuildFuelPresentation(projection.State, projection.EffectiveTargetRank, preferences, stock, now);
             var boundary = projection.State.Submarines.Select(sub => sub.ReturnAtUtc)
-                .Concat(cycles.Select(cycle => cycle.NextDepartureAtUtc))
+                .Concat(fuel.Cycles.Select(cycle => cycle.NextDepartureAtUtc))
                 .Where(value => value > now).Select(value => (DateTimeOffset?)value).Min();
-            return (new FleetFuelPresentation(stock, routes, cycles, forecast), boundary);
+            return (fuel, boundary);
         });
     }
 
@@ -46,9 +43,8 @@ public sealed partial class PlannerWindow
             _ => PlannerUi.Muted,
         };
 
-    private void DrawFuelRunway(FcOperationalProjection projection, DateTimeOffset now)
+    private void DrawFuelRunway(FcOperationalProjection projection, FleetFuelPresentation fuel, DateTimeOffset now)
     {
-        var fuel = GetFuelPresentation(projection, now);
         if (!fuel.HasFarming) return;
         var open = ImGui.CollapsingHeader($"Fuel details##fuel-details-{projection.State.FcIdKey}");
         PlannerUi.WrappedText(CompactFuelLabel(fuel), FuelStatusColor(fuel));
@@ -109,6 +105,7 @@ public sealed partial class PlannerWindow
             ImGui.EndTable();
         }
 
+        DrawFuelPurchasePlan(projection.State.FcIdKey, fuel, now);
         if (forecast.ApproximateRunway is { } runway && forecast.Status != FuelRunwayStatus.Unavailable)
         {
             ImGui.TextColored(PlannerUi.Muted, $"Approximate time above safety stock: {FormatDuration(runway)}.");
@@ -120,6 +117,36 @@ public sealed partial class PlannerWindow
         EndContentPanel();
     }
 
+    private static void DrawFuelPurchasePlan(string fcId, FleetFuelPresentation fuel, DateTimeOffset now)
+    {
+        // A scheduled send can enter a rolling period between fuel cache refreshes.
+        if (FuelRunwayCalculator.CalculatePurchasePlan(fuel.Forecast, fuel.Cycles, now) is not { } plan)
+            return;
+
+        ImGui.Spacing();
+        ImGui.TextColored(PlannerUi.Teal, "Tanks to buy");
+        if (ImGui.BeginTable($"fuel-purchases-{fcId}", 4,
+                ImGuiTableFlags.BordersInnerV | ImGuiTableFlags.SizingStretchSame))
+        {
+            ImGui.TableNextRow();
+            DrawPeriod(1, plan.OneMonth);
+            DrawPeriod(3, plan.ThreeMonths);
+            DrawPeriod(6, plan.SixMonths);
+            DrawPeriod(12, plan.TwelveMonths);
+            ImGui.EndTable();
+        }
+        PlannerUi.WrappedText("Choose one period. Each estimate keeps safety stock and assumes the same farming routes and delays.", PlannerUi.Muted);
+
+        void DrawPeriod(int months, long tanks)
+        {
+            ImGui.TableNextColumn();
+            ImGui.TextColored(PlannerUi.Muted, months == 1 ? "1 month" : $"{months} months");
+            ImGui.TextUnformatted($"{tanks:N0}");
+            if (ImGui.IsItemHovered())
+                PlannerUi.Tooltip($"Departures before {now.ToUniversalTime().AddMonths(months).LocalDateTime:g} · {fuel.Forecast.Reserve:N0} tanks reserved.");
+        }
+    }
+
     private ResolvedFuelStock ResolveFuelStock(FcState freeCompany, FcPreferences preferences)
         => FuelStockResolver.Resolve(
             freeCompany.GameFreeCompanyId,
@@ -128,7 +155,7 @@ public sealed partial class PlannerWindow
             preferences.ManualCeruleumTanks.GetValueOrDefault(),
             this.getFuelObservations());
 
-    private FuelRunwayForecast CalculateFuelRunway(
+    private FleetFuelPresentation BuildFuelPresentation(
         FcState freeCompany,
         int effectiveTargetRank,
         FcPreferences preferences,
@@ -146,14 +173,16 @@ public sealed partial class PlannerWindow
             routePlans,
             preferences,
             this.configuration.Settings,
-            now);
+            now,
+            this.catalog);
 
-        return FuelRunwayCalculator.Calculate(
+        var forecast = FuelRunwayCalculator.Calculate(
             stock,
             cycles,
             routePlans.Count,
             preferences.CeruleumReserve,
             now);
+        return new FleetFuelPresentation(stock, routePlans, cycles, forecast);
     }
 
     private static string FormatFuelStock(FuelRunwayForecast forecast)

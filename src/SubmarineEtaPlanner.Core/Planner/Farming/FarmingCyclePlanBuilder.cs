@@ -20,7 +20,8 @@ public static class FarmingCyclePlanBuilder
         IReadOnlyList<FarmingRoutePlan> routePlans,
         FcPreferences preferences,
         EtaSettings settings,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        ISubmarineCatalog? catalog = null)
     {
         ArgumentNullException.ThrowIfNull(freeCompany);
         ArgumentNullException.ThrowIfNull(routePlans);
@@ -52,9 +53,20 @@ public static class FarmingCyclePlanBuilder
 
             var collectionDelay = TimeSpan.FromMinutes(collectionDelayMinutes);
             var currentVoyageAlreadyPaid = submarine.ReturnAtUtc != DateTimeOffset.MinValue;
-            var currentVoyageDepartureAtUtc = currentVoyageAlreadyPaid && submarine.CurrentVoyageKnown
-                ? submarine.ReturnAtUtc - voyageDuration
-                : (DateTimeOffset?)null;
+            DateTimeOffset? currentVoyageDepartureAtUtc = null;
+            if (currentVoyageAlreadyPaid && submarine.CurrentVoyageKnown)
+            {
+                // A new pin determines future costs, but cannot date the voyage already paid for.
+                if (submarine.CurrentRoute.SequenceEqual(routePlan.Route))
+                {
+                    if (voyageDuration <= submarine.ReturnAtUtc - DateTimeOffset.MinValue)
+                        currentVoyageDepartureAtUtc = submarine.ReturnAtUtc.ToUniversalTime() - voyageDuration;
+                }
+                else if (catalog is not null)
+                {
+                    currentVoyageDepartureAtUtc = CurrentVoyageProgressFormatter.Create(submarine, catalog, now).DepartedAtUtc;
+                }
+            }
             var nextDepartureAtUtc = currentVoyageAlreadyPaid && submarine.ReturnAtUtc > now
                 ? submarine.ReturnAtUtc + collectionDelay
                 : now;

@@ -41,7 +41,13 @@ public sealed partial class PlannerWindow
             this.selectedUnlockSectorId = null;
         }
         var selectedFc = orderedFcs.First(fc => fc.FcIdKey == this.selectedUnlockFcId);
-        DrawUnlockFcSelector(orderedFcs, selectedFc);
+        if (DrawFreeCompanyCombo("unlock-fc", orderedFcs, selectedFc) is { } requestedFc)
+        {
+            selectedFc = requestedFc;
+            this.selectedUnlockFcId = selectedFc.FcIdKey;
+            this.selectedUnlockMapId = null;
+            this.selectedUnlockSectorId = null;
+        }
 
         var presentation = UnlockMapPresentationBuilder.Build(
             selectedFc,
@@ -150,24 +156,6 @@ public sealed partial class PlannerWindow
             }
         }
         EndContentPanel();
-    }
-
-    private void DrawUnlockFcSelector(IReadOnlyList<FcState> freeCompanies, FcState selected)
-    {
-        ImGui.SetNextItemWidth(Math.Min(420f * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X));
-        if (!ImGui.BeginCombo("Free company##unlock-fc", selected.DisplayName))
-            return;
-
-        foreach (var fc in freeCompanies)
-        {
-            var favoritePrefix = this.configuration.GetFcPreferences(fc.FcIdKey).Favorite ? "★ " : string.Empty;
-            if (!ImGui.Selectable($"{favoritePrefix}{fc.DisplayName}##unlock-select-{fc.FcIdKey}", fc.FcIdKey == selected.FcIdKey))
-                continue;
-            this.selectedUnlockFcId = fc.FcIdKey;
-            this.selectedUnlockMapId = null;
-            this.selectedUnlockSectorId = null;
-        }
-        ImGui.EndCombo();
     }
 
     private void DrawUnlockSummary(FcUnlockMapsPresentation presentation)

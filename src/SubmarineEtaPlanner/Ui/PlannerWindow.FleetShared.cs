@@ -8,6 +8,8 @@ namespace SubmarineEtaPlanner.Ui;
 
 public sealed partial class PlannerWindow
 {
+    private string fcPickerSearch = string.Empty;
+
     private EtaPlannerSnapshot? EnsureFleetSnapshot()
     {
         var dependency = this.getSubmarineTrackerState();
@@ -140,15 +142,61 @@ public sealed partial class PlannerWindow
         }
     }
 
-    private void DrawSearch(string hint)
+    private FcState? DrawFreeCompanyCombo(string id, IReadOnlyList<FcState> freeCompanies, FcState selected)
     {
-        ImGui.SetNextItemWidth(Math.Min(290f * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X * 0.38f));
-        ImGui.InputTextWithHint("##fleet-search", hint, ref this.fcSearch, 100);
+        ImGui.SetNextItemWidth(Math.Min(420f * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X));
+        var preview = this.configuration.IsFcVisible(selected.FcIdKey)
+            ? selected.DisplayName : $"{selected.DisplayName} · Hidden";
+        if (!ImGui.BeginCombo($"Free company##{id}", preview, ImGuiComboFlags.HeightLarge))
+            return null;
+
+        var opening = ImGui.IsWindowAppearing();
+        if (opening)
+        {
+            this.fcPickerSearch = string.Empty;
+            ImGui.SetKeyboardFocusHere();
+        }
+        ImGui.SetNextItemWidth(-1);
+        var changed = ImGui.InputTextWithHint($"##{id}-search", "Search FC, world, or submarine…", ref this.fcPickerSearch, 100);
+        var search = this.fcPickerSearch.Trim();
+        FcState? requested = null;
+        // Scroll the options independently so the filter remains accessible in large fleets.
+        var height = ImGui.GetTextLineHeightWithSpacing() * Math.Min(8, freeCompanies.Count);
+        if (ImGui.BeginChild($"##{id}-choices", new Vector2(-1, height), false))
+        {
+            if (opening || changed) ImGui.SetScrollY(0);
+            var any = false;
+            foreach (var fc in freeCompanies)
+            {
+                if (!MatchesSearch(fc, search)) continue;
+                any = true;
+                var preferences = this.configuration.GetFcPreferences(fc.FcIdKey);
+                var prefix = preferences.Favorite ? "★ " : string.Empty;
+                var suffix = preferences.Hidden ? " · Hidden" : string.Empty;
+                if (ImGui.Selectable($"{prefix}{fc.DisplayName}{suffix}##select-{fc.FcIdKey}", fc.FcIdKey == selected.FcIdKey))
+                    requested = fc;
+            }
+            if (!any) ImGui.TextColored(PlannerUi.Muted, "No matching free companies.");
+        }
+        ImGui.EndChild();
+        if (requested is not null) ImGui.CloseCurrentPopup();
+        ImGui.EndCombo();
+        return requested;
     }
 
-    private bool MatchesSearch(FcState fc) => string.IsNullOrWhiteSpace(this.fcSearch) ||
-        fc.DisplayName.Contains(this.fcSearch, StringComparison.OrdinalIgnoreCase) ||
-        fc.Submarines.Any(submarine => submarine.Name.Contains(this.fcSearch, StringComparison.OrdinalIgnoreCase));
+    private void DrawSearch(string hint) => DrawSearch("##fleet-search", hint, ref this.fcSearch);
+
+    private static void DrawSearch(string id, string hint, ref string search)
+    {
+        ImGui.SetNextItemWidth(Math.Min(290f * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X * 0.38f));
+        ImGui.InputTextWithHint(id, hint, ref search, 100);
+    }
+
+    private bool MatchesSearch(FcState fc) => MatchesSearch(fc, this.fcSearch);
+
+    private static bool MatchesSearch(FcState fc, string search) => string.IsNullOrWhiteSpace(search) ||
+        fc.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+        fc.Submarines.Any(submarine => submarine.Name.Contains(search, StringComparison.OrdinalIgnoreCase));
 
     private bool IsFavorite(FcOperationalProjection projection)
         => this.configuration.GetFcPreferences(projection.State.FcIdKey).Favorite;

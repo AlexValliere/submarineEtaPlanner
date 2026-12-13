@@ -8,6 +8,26 @@ public sealed class CurrentVoyageProgressFormatterTests
     private static readonly DateTimeOffset Now = DateTimeOffset.UnixEpoch.AddDays(100);
 
     [Fact]
+    public void ChangedFarmingPinUsesTheTrackedDurationToCheckLastObservedFuel()
+    {
+        var catalog = new TestCatalog(TimeSpan.FromHours(8));
+        var sub = CreateSubmarine("Nautilus", Now.AddHours(5), [1], currentVoyageKnown: true);
+        var fc = new FcState([1], "FC", "World", new HashSet<uint>(), new HashSet<uint>(), [sub]);
+        var pin = new FarmingRoutePlan(1, sub.Name, FarmingRouteSource.Pinned, [2],
+            new("TEST", null), new(10, true, []), TimeSpan.FromDays(2), []);
+        var cycle = Assert.Single(FarmingCyclePlanBuilder.Build(fc, [pin], new FcPreferences(),
+            new EtaSettings { CollectionDelayMinutes = 0 }, Now, catalog));
+        Assert.Equal(Now.AddHours(-3), cycle.CurrentVoyageDepartureAtUtc);
+        Assert.Equal(TimeSpan.FromDays(2), cycle.FullCycleDuration);
+
+        var stock = new ResolvedFuelStock(100, FuelStockSourceKind.LastObservedCharacter, 1, "Test", "World",
+            Now.AddHours(-4), false, null);
+        var forecast = FuelRunwayCalculator.Calculate(stock, [cycle], 1, 0, Now);
+        Assert.Equal(FuelStockUsability.StaleAfterKnownDeparture, forecast.StockUsability);
+        Assert.Null(FuelRunwayCalculator.CalculatePurchasePlan(forecast, [cycle], Now));
+    }
+
+    [Fact]
     public void KnownVoyageCalculatesElapsedFractionFromRouteAndBuild()
     {
         var catalog = new TestCatalog(TimeSpan.FromDays(2));

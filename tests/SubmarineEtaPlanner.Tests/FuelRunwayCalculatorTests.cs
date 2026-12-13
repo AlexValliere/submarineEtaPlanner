@@ -8,6 +8,129 @@ public sealed class FuelRunwayCalculatorTests
     private static readonly DateTimeOffset Now = new(2026, 8, 9, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
+    public void PurchasesCountStaggeredDeparturesAndKeepOneAutomaticReserve()
+    {
+        var cycles = new[]
+        {
+            Cycle(1, 10, TimeSpan.FromDays(2), Now),
+            Cycle(2, 6, TimeSpan.FromDays(3), Now.AddHours(36)),
+        };
+        var forecast = Calculate(LiveStock(25), cycles);
+
+        // The submarines send 16+10, 46+31, 92+61 and 183+122 times. Each period has nine spendable tanks.
+        var expected = new FuelPurchasePlan(211, 637, 1277, 2553);
+        Assert.Equal(expected, FuelRunwayCalculator.CalculatePurchasePlan(forecast, cycles, Now));
+        Assert.Equal(expected, FuelRunwayCalculator.CalculatePurchasePlan(forecast, cycles.Reverse().ToArray(), Now));
+    }
+
+    [Fact]
+    public void PurchasesExcludeAnExactEndAndUpdateOneTickLaterWithoutRefreshingTheForecast()
+    {
+        var cycles = new[] { Cycle(1, 10, TimeSpan.FromDays(1), Now.AddMonths(1)) };
+        var forecast = Calculate(ManualStock(0), cycles, fixedReserve: 0);
+
+        Assert.Equal(new FuelPurchasePlan(0, 610, 1530, 3340),
+            FuelRunwayCalculator.CalculatePurchasePlan(forecast, cycles, Now));
+        Assert.Equal(new FuelPurchasePlan(10, 620, 1540, 3350),
+            FuelRunwayCalculator.CalculatePurchasePlan(forecast, cycles, Now.AddTicks(1)));
+    }
+
+    [Theory]
+    [InlineData(2023, 1, 31, 28, 89, 181, 365)]
+    [InlineData(2024, 1, 31, 29, 90, 182, 366)]
+    [InlineData(2024, 2, 29, 29, 90, 182, 365)]
+    public void PurchasesUseUtcCalendarMonthsFromTheOriginalDate(
+        int year, int month, int day, int one, int three, int six, int twelve)
+    {
+        var start = new DateTimeOffset(year, month, day, 23, 59, 0, TimeSpan.Zero);
+        var cycles = new[] { Cycle(1, 1, TimeSpan.FromDays(1), start) };
+        var forecast = FuelRunwayCalculator.Calculate(ManualStock(0), cycles, 1, 0, start);
+        var expected = new FuelPurchasePlan(one, three, six, twelve);
+
+        Assert.Equal(expected, FuelRunwayCalculator.CalculatePurchasePlan(forecast, cycles, start));
+        Assert.Equal(expected, FuelRunwayCalculator.CalculatePurchasePlan(
+            forecast, cycles, start.ToOffset(TimeSpan.FromHours(2))));
+    }
+
+    [Fact]
+    public void PurchasesBeginNowForOverdueSubmarinesAndNeverGoNegative()
+    {
+        var cycles = new[] { Cycle(1, 10, TimeSpan.FromDays(1), Now.AddDays(-3)) };
+        var forecast = Calculate(ManualStock(390), cycles, fixedReserve: 15);
+
+        Assert.Equal(new FuelPurchasePlan(0, 545, 1465, 3275),
+            FuelRunwayCalculator.CalculatePurchasePlan(forecast, cycles, Now));
+    }
+
+    [Fact]
+    public void PurchasesIncludeTheReserveShortfallEvenBeforeTheFirstDeparture()
+    {
+        var cycles = new[] { Cycle(1, 10, TimeSpan.FromDays(100), Now.AddMonths(3)) };
+        var forecast = Calculate(LiveStock(4), cycles, fixedReserve: 12);
+
+        Assert.Equal(new FuelPurchasePlan(8, 8, 18, 38),
+            FuelRunwayCalculator.CalculatePurchasePlan(forecast, cycles, Now));
+    }
+
+    [Fact]
+    public void PurchasesUseTheFullCycleAndExcludeThePaidVoyageForCompatibleOfflineStock()
+    {
+        var cycle = Cycle(1, 10, TimeSpan.FromDays(2), Now.AddHours(46), Now.AddHours(-2)) with
+        {
+            VoyageDuration = TimeSpan.FromHours(40),
+            CollectionDelay = TimeSpan.FromHours(8),
+        };
+        var forecast = Calculate(LastObservedStock(10, Now.AddHours(-1)), [cycle], fixedReserve: 5);
+
+        Assert.Equal(new FuelPurchasePlan(145, 455, 915, 1815),
+            FuelRunwayCalculator.CalculatePurchasePlan(forecast, [cycle], Now));
+    }
+
+    [Fact]
+    public void PurchasesAreUnavailableForStaleMissingOrInvalidStock()
+    {
+        var cycle = Cycle(1, 10, TimeSpan.FromDays(1), Now.AddHours(22), Now.AddHours(-2));
+        var missing = new ResolvedFuelStock(null, null, null, null, null, null, false, "No observation.");
+        var offline = LastObservedStock(100, Now.AddHours(-3));
+        var unknownDeparture = cycle with { CurrentVoyageDepartureAtUtc = null };
+
+        foreach (var stock in new[] { missing, offline, LiveStock(-1) })
+            Assert.Null(FuelRunwayCalculator.CalculatePurchasePlan(Calculate(stock, [cycle]), [cycle], Now));
+        Assert.Null(FuelRunwayCalculator.CalculatePurchasePlan(
+            Calculate(offline, [unknownDeparture]), [unknownDeparture], Now));
+    }
+
+    [Fact]
+    public void PurchasesRequireCompleteActiveFarmingCycles()
+    {
+        var cycle = Cycle(1, 10, TimeSpan.FromDays(1), Now);
+        var stock = LiveStock(1);
+        Assert.Null(FuelRunwayCalculator.CalculatePurchasePlan(Calculate(stock, []), [], Now));
+        Assert.Null(FuelRunwayCalculator.CalculatePurchasePlan(Calculate(stock, [cycle], activeCount: 2), [cycle], Now));
+        Assert.Null(FuelRunwayCalculator.CalculatePurchasePlan(Calculate(stock, [cycle, cycle]), [cycle, cycle], Now));
+        var incomplete = cycle with { Route = [] };
+        Assert.Null(FuelRunwayCalculator.CalculatePurchasePlan(Calculate(stock, [incomplete]), [incomplete], Now));
+        var other = Cycle(2, 12, TimeSpan.FromDays(1), Now);
+        Assert.Null(FuelRunwayCalculator.CalculatePurchasePlan(Calculate(stock, [cycle, other]), [cycle], Now));
+    }
+
+    [Fact]
+    public void PurchasesSupportLargeTotalsAndWithholdUnsupportedAmounts()
+    {
+        var cycle = Cycle(1, int.MaxValue, TimeSpan.FromDays(1), Now);
+        var stock = LiveStock(0);
+        var forecast = Calculate(stock, [cycle], fixedReserve: 0);
+        Assert.Equal(new FuelPurchasePlan(31L * int.MaxValue, 92L * int.MaxValue, 184L * int.MaxValue, 365L * int.MaxValue),
+            FuelRunwayCalculator.CalculatePurchasePlan(forecast, [cycle], Now));
+        Assert.Null(FuelRunwayCalculator.CalculatePurchasePlan(forecast, [cycle], DateTimeOffset.MaxValue));
+
+        var rapid = Cycle(1, 500_000, TimeSpan.FromTicks(1), Now);
+        Assert.Null(FuelRunwayCalculator.CalculatePurchasePlan(Calculate(stock, [rapid]), [rapid], Now));
+        var tooLarge = new[] { cycle, cycle with { SubmarineId = 2 } };
+        Assert.Null(FuelRunwayCalculator.CalculatePurchasePlan(Calculate(stock, tooLarge), tooLarge, Now));
+    }
+
+    [Fact]
     public void LiveStockWithFourSynchronizedSubmarinesUsesGroupedFleetDebits()
     {
         var cycles = Enumerable.Range(1, 4)

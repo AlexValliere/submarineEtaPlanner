@@ -10,6 +10,49 @@ public sealed class CompactInterfaceTests
     private static readonly TimeSpan ReturnWindow = TimeSpan.FromHours(4);
 
     [Fact]
+    public void HeaderKeepsRankOrderAndDistinguishesReadyIdlePausedAndNextDayReturns()
+    {
+        var fleet = Fleet(
+            [Sub(3, OperationalState.Idle, EffectiveSubmarineRole.Paused), Sub(4, OperationalState.Underway),
+                Sub(1, OperationalState.ReadyToCollect), Sub(2, OperationalState.Idle)],
+            [DateTimeOffset.MinValue, Now.AddHours(13), Now.AddMinutes(-2), DateTimeOffset.MinValue]);
+        var slots = OperationsReturn.ForHeader(fleet);
+        Assert.Equal(["Ready", "Idle", "Paused", "01:00+1"], slots.Select(s => s.Label(Now, TimeZoneInfo.Utc)));
+        Assert.Equal(["Ready", "Idle", "Paused", "01:00+1"], OperationsReturn.ForHeader(
+            fleet with { Submarines = fleet.Submarines.Reverse().ToArray() }).Select(s => s.Label(Now, TimeZoneInfo.Utc)));
+    }
+
+    [Fact]
+    public void TimelineInterleavesFleetsWithoutMergingSimultaneousOrPausedArrivals()
+    {
+        var first = Fleet([Sub(1, OperationalState.Underway), Sub(2, OperationalState.Syncing),
+                Sub(3, OperationalState.Underway, EffectiveSubmarineRole.Paused), Sub(4, OperationalState.ReadyToCollect)],
+            [Now.AddHours(3), Now.AddHours(1), Now.AddHours(3), Now.AddMinutes(-10)]);
+        var second = Fleet([Sub(1, OperationalState.Underway), Sub(2, OperationalState.Underway),
+                Sub(3, OperationalState.Underway), Sub(4, OperationalState.Syncing)],
+            [Now.AddHours(2), Now.AddHours(4), Now.AddHours(5), DateTimeOffset.MinValue], 2);
+
+        var rows = OperationsReturn.Timeline([second, first], Now, ReturnWindow).ToArray();
+        Assert.Equal([2L, 1L, 1L, 3L, 2L], rows.Select(r => r.Submarine.SubmarineId));
+        Assert.Equal([first.State, second.State, first.State, first.State, second.State], rows.Select(r => r.Fleet));
+        Assert.Equal([1d, 2d, 3d, 3d, 4d], rows.Select(r => (r.ReturnAtUtc!.Value - Now).TotalHours));
+        Assert.All(rows, row => Assert.True(OperationsAttentionSummary.MatchesSubmarine(
+            row.Submarine, row.Fleet, OperationsAttentionFilter.ReturningSoon, Now, ReturnWindow)));
+    }
+
+    [Fact]
+    public void TimelineKeepsRepeatedLocalTimesInRealReturnOrder()
+    {
+        var now = new DateTimeOffset(2026, 10, 25, 0, 0, 0, TimeSpan.Zero);
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Paris");
+        var fleet = Fleet([Sub(1, OperationalState.Underway), Sub(2, OperationalState.Underway)],
+            [now.AddMinutes(90), now.AddMinutes(30)]);
+        var rows = OperationsReturn.Timeline([fleet], now, ReturnWindow).ToArray();
+        Assert.Equal(["02:30", "02:30"], rows.Select(row => row.Label(now, zone)));
+        Assert.Equal([2L, 1L], rows.Select(row => row.Submarine.SubmarineId));
+    }
+
+    [Fact]
     public void AttentionCountsUseDisplayedFleetsAndPreservePausedVoyages()
     {
         var paused = Sub(1, OperationalState.ReadyToCollect, EffectiveSubmarineRole.Paused);

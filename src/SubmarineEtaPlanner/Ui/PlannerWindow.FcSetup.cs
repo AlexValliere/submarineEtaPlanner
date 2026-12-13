@@ -42,24 +42,8 @@ public sealed partial class PlannerWindow
         DrawFcVisibilityManager(ordered);
         ImGui.Spacing();
 
-        ImGui.SetNextItemWidth(Math.Min(420f * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X));
-        var selectedHidden = this.configuration.GetFcPreferences(selected.FcIdKey).Hidden;
-        if (ImGui.BeginCombo(
-                "Free company##setup-fc",
-                selectedHidden ? $"{selected.DisplayName} · Hidden" : selected.DisplayName))
-        {
-            foreach (var fc in ordered)
-            {
-                var fcPreferences = this.configuration.GetFcPreferences(fc.FcIdKey);
-                var favoritePrefix = fcPreferences.Favorite ? "★ " : string.Empty;
-                var hiddenSuffix = fcPreferences.Hidden ? " · Hidden" : string.Empty;
-                if (ImGui.Selectable(
-                        $"{favoritePrefix}{fc.DisplayName}{hiddenSuffix}##select-{fc.FcIdKey}",
-                        fc.FcIdKey == selected.FcIdKey))
-                    RequestSetupFcSelection(fc.FcIdKey);
-            }
-            ImGui.EndCombo();
-        }
+        if (DrawFreeCompanyCombo("setup-fc", ordered, selected) is { } requestedFc)
+            RequestSetupFcSelection(requestedFc.FcIdKey);
 
         ImGui.Spacing();
         BeginSettingsCard("fc-preference-card", selected.DisplayName, "Visibility and favorites are saved automatically. Target, strategy, assignment, and pinned-route changes remain staged until Save changes.");
@@ -251,12 +235,13 @@ public sealed partial class PlannerWindow
         var effectiveTargetRank = this.setupUseGlobalTarget
             ? this.configuration.Settings.TargetRank
             : Math.Clamp(this.setupTargetRank, 1, this.catalog.MaximumRank);
-        var forecast = CalculateFuelRunway(
+        var fuel = BuildFuelPresentation(
             selected,
             effectiveTargetRank,
             previewPreferences,
             stock,
             now);
+        var forecast = fuel.Forecast;
 
         BeginSettingsCard(
             "fc-ceruleum-stock-card",
@@ -339,6 +324,7 @@ public sealed partial class PlannerWindow
         ImGui.Separator();
         ImGui.Spacing();
         DrawSetupRunwayPreview(stock, forecast, now, selected.FcIdKey);
+        DrawFuelPurchasePlan(selected.FcIdKey, fuel, now);
 
         ImGui.Spacing();
         ImGui.TextWrapped(

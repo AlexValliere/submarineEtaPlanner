@@ -48,10 +48,8 @@ internal sealed record OperationsAttentionSummary(int Collect, int ReturningSoon
     {
         if (filter == OperationsAttentionFilter.Collect)
             return sub.State == OperationalState.ReadyToCollect;
-        if (filter != OperationsAttentionFilter.ReturningSoon || sub.State == OperationalState.ReadyToCollect)
-            return false;
-        var returned = fc.Submarines.FirstOrDefault(item => item.SubmarineId == sub.SubmarineId)?.ReturnAtUtc;
-        return returned is { } timestamp && timestamp > now && timestamp - now <= returnWindow;
+        return filter == OperationsAttentionFilter.ReturningSoon &&
+            OperationsReturn.Create(fc, sub).IsWithin(now, returnWindow);
     }
 }
 

@@ -7,7 +7,7 @@
   "ApplicableVersion": "any",
   "RepoUrl": "https://github.com/AlexValliere/submarineEtaPlanner",
   "IconUrl": "https://alexvalliere.github.io/submarineEtaPlanner/images/icon.png",
-  "Changelog": "Version 1.2.10 labels retained forecasts with their calculation time, explains unsuccessful route searches, and excludes idle paused submarines from action counts. This update also corrects ETAs, voyage caps, EXP and voyage counts, protects saved fuel and fleet data, and reduces work in Income History.",
+  "Changelog": "Version 1.2.11 shows how many ceruleum tanks to buy for 1, 3, 6 or 12 months. Operations shows each submarine’s return time and a timeline across FCs. Search FC selectors and return to your place in Operations or Leveling.",
   "Tags": [
     "Submarine",
     "ETA",

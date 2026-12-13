@@ -165,6 +165,7 @@ public static class FleetPresentationBuilder
         {
             CurrentBuild = currentBuild,
             EffectiveRole = effectiveRole,
+            CurrentVoyageFraction = progress.Fraction,
         };
     }
 

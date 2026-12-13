@@ -165,6 +165,19 @@ public sealed class FarmingCyclePlanBuilderTests
     }
 
     [Fact]
+    public void DifferentPinCannotDateAnAlreadyPaidVoyageWithoutItsActualDuration()
+    {
+        var submarine = CreateSubmarine(1, Now.AddHours(7)) with { CurrentRoute = [2, 1] };
+        var pin = CreateRoutePlan(1, TimeSpan.FromDays(2)) with { Route = [1, 2] };
+        var plan = Assert.Single(Build([submarine], [pin]));
+
+        Assert.Null(plan.CurrentVoyageDepartureAtUtc);
+        Assert.True(plan.CurrentVoyageAlreadyPaid);
+        Assert.Equal(Now.AddHours(9), plan.NextDepartureAtUtc);
+        Assert.Equal(TimeSpan.FromHours(50), plan.FullCycleDuration);
+    }
+
+    [Fact]
     public void UnknownCurrentVoyageDoesNotInventADepartureFromPinnedRouteDuration()
     {
         var submarine = CreateSubmarine(1, Now.AddHours(7)) with { CurrentVoyageKnown = false };

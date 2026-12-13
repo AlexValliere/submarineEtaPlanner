@@ -8,6 +8,8 @@ namespace SubmarineEtaPlanner.Ui;
 
 public sealed partial class PlannerWindow
 {
+    private string levelingSearch = string.Empty;
+
     private void DrawLevelingPage()
     {
         var currentSnapshot = EnsureFleetSnapshot();
@@ -18,7 +20,7 @@ public sealed partial class PlannerWindow
         if (DrawNoVisibleFreeCompanies(currentSnapshot))
             return;
         PlannerUi.WrappedText($"Global target R{this.configuration.Settings.TargetRank} · {EtaModelLabels[(int)this.configuration.Settings.EtaModel]}", PlannerUi.Muted);
-        DrawSearch("Search all leveling fleets…");
+        DrawSearch("##leveling-search", "Search all leveling fleets…", ref this.levelingSearch);
         PlannerUi.SameLineIfFits("", 210f * ImGuiHelpers.GlobalScale);
         DrawLevelingFilterCombo();
         PlannerUi.SameLineIfFits("", 210f * ImGuiHelpers.GlobalScale);
@@ -27,7 +29,7 @@ public sealed partial class PlannerWindow
         var now = DateTimeOffset.UtcNow;
         var projections = CreateProjections(currentSnapshot, now)
             .Where(projection => projection.RoleSummary.HasLeveling)
-            .Where(projection => MatchesSearch(projection.State))
+            .Where(projection => MatchesSearch(projection.State, this.levelingSearch))
             .Where(projection => this.configuration.LevelingFilter switch
             {
                 LevelingFilter.Actionable => projection.ImmediateActionCount > 0,

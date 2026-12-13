@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.11
+
+- **Tanks to buy** in Operations and FC Setup estimates additional ceruleum for 1, 3, 6 or 12 calendar months. Each estimate accounts for individual departure schedules, available stock and reserves.
+- Changing a pinned route no longer uses the new route's duration to date a voyage already at sea. The planner withholds purchase estimates when it cannot verify stock or a farming schedule is incomplete.
+- Collapsed Operations rows show individual return times. Select **Returning within** and **Show return timeline** to see arrivals across FCs in order, including simultaneous returns.
+- Operations keeps filters visible while scrolling when space permits. Operations and Leveling keep independent searches and scroll positions, and the FC selectors in FC Setup and Unlocks are searchable.
+
 ## 1.2.10
 
 - Operations and Leveling identify earlier forecasts kept after a timeout and show when they were calculated. Retry progress replaces the previous error while the planner reads data.

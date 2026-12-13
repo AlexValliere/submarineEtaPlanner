@@ -64,6 +64,8 @@ public sealed record SubmarineOperationalProjection(
 
     public EffectiveSubmarineRole EffectiveRole { get; init; }
 
+    internal float? CurrentVoyageFraction { get; init; }
+
     public bool IsTargetComplete => Rank >= EffectiveTargetRank;
 }
 

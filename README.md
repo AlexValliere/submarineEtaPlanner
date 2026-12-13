@@ -1,7 +1,7 @@
 # Submarine ETA Planner
 
 [![Build](https://github.com/AlexValliere/submarineEtaPlanner/actions/workflows/build.yml/badge.svg)](https://github.com/AlexValliere/submarineEtaPlanner/actions/workflows/build.yml)
-[![Version: 1.2.10](https://img.shields.io/badge/version-1.2.10-teal.svg)](CHANGELOG.md)
+[![Version: 1.2.11](https://img.shields.io/badge/version-1.2.11-teal.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-teal.svg)](LICENSE)
 
 Plan your Free Company submarine fleets from one place. See what is ready to collect, what returns next, when leveling fleets should reach their target, how much your current farmers could earn, and how long your farming fuel will last.
@@ -45,9 +45,9 @@ If Submarine Tracker is unavailable, the planner keeps existing results visible,
 
 ## Quick start
 
-1. Open `/seta` and review **Operations**. Use **Ready to collect**, **Returning within 4h**, **Low fuel**, and **Needs setup** to focus the fleet list. The return-window dropdown offers 1, 2, 4, 8, or 24 hours.
+1. Open `/seta` and review **Operations**. Use **Ready to collect**, **Returning within 4h**, **Low fuel**, and **Needs setup** to focus the fleet list. The return-window dropdown offers 1, 2, 4, 8, or 24 hours. Select the return filter and **Show return timeline** to see each submarine in arrival order across FCs.
 2. Open **FC Setup** and choose the FCs you want to see. Set each fleet's target and assign submarine roles. Visibility and favorites save automatically; target, strategy, and assignment edits use **Save changes**.
-3. For farming submarines, optionally pin a route, adjust collection delay, choose a fuel-stock source, and set safety stock.
+3. For farming submarines, optionally pin a route, adjust collection delay, choose a fuel-stock source, and set safety stock. Check **Tanks to buy** under **Fuel details** for 1, 3, 6 or 12 months of farming.
 4. Check **Leveling** for readiness forecasts, **Unlocks** for discovery paths, and **Income** for recorded salvage returns and current-farming income projections.
 5. Use **Settings** for global preferences. Select **Save changes** to apply staged edits or **Discard changes** to abandon them.
 
@@ -110,6 +110,6 @@ For core-only validation with the .NET 10 SDK:
 dotnet test tests/SubmarineEtaPlanner.Tests/SubmarineEtaPlanner.Tests.csproj --configuration Release
 ```
 
-Release preparation is documented in the [Public Release Checklist](docs/PUBLIC_RELEASE_CHECKLIST.md); official Dalamud submission guidance is in the [D17 Submission Template](docs/D17_SUBMISSION.md). This release is named **1.2.10**, with **1.2.10.0** used in the plugin's four-part assembly and repository version fields.
+See the [Public Release Checklist](docs/PUBLIC_RELEASE_CHECKLIST.md) for release preparation and the [D17 Submission Template](docs/D17_SUBMISSION.md) for official Dalamud submissions. This release is named **1.2.11**, with **1.2.11.0** used in the plugin's four-part assembly and repository version fields.
 
 See the [Changelog](CHANGELOG.md) for release history.

@@ -30,6 +30,9 @@ public sealed record FuelRunwayForecast(
     FuelRunwayStatus Status,
     IReadOnlyList<string> Warnings);
 
+/// <summary>Alternative tank purchases for the same FC, each including its safety stock.</summary>
+public sealed record FuelPurchasePlan(long OneMonth, long ThreeMonths, long SixMonths, long TwelveMonths);
+
 public static class FuelRunwayCalculator
 {
     public static readonly TimeSpan LowRunwayThreshold = TimeSpan.FromDays(7);
@@ -75,7 +78,13 @@ public static class FuelRunwayCalculator
         var tanksPerDay = usableCycles.Sum(cycle =>
             cycle.TanksPerVoyage / cycle.FullCycleDuration.TotalDays);
         var fullDispatchTanks = usableCycles.Sum(cycle => checked((long)cycle.TanksPerVoyage));
-        var automaticReserve = checked((int)fullDispatchTanks);
+        if (fullDispatchTanks > int.MaxValue)
+        {
+            warnings.Add("The fuel required for one fleet departure exceeds the supported tank count.");
+            return CreateUnavailableForecast(stock, FuelStockUsability.Unavailable, fixedReserve ?? 0,
+                null, tanksPerDay, warnings);
+        }
+        var automaticReserve = (int)fullDispatchTanks;
         int? tanksPerFullResend = cyclesAreComplete ? automaticReserve : null;
         var reserve = fixedReserve ?? automaticReserve;
 
@@ -143,6 +152,67 @@ public static class FuelRunwayCalculator
             approximateRunway,
             status,
             warnings.ToArray());
+    }
+
+    /// <summary>Count departures from now up to, but excluding, each UTC calendar-month anniversary.</summary>
+    public static FuelPurchasePlan? CalculatePurchasePlan(
+        FuelRunwayForecast forecast,
+        IReadOnlyList<FarmingCyclePlan> cycles,
+        DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(forecast);
+        ArgumentNullException.ThrowIfNull(cycles);
+        if (forecast.Status == FuelRunwayStatus.Unavailable ||
+            forecast.StockUsability is not (FuelStockUsability.Current or FuelStockUsability.LastObservedScheduleCompatible) ||
+            forecast.StockBasis is not { } stock || stock < 0 || forecast.Reserve < 0 ||
+            forecast.TanksPerFullResend is not > 0 || cycles.Count == 0)
+            return null;
+
+        var nowUtc = now.ToUniversalTime();
+        if (nowUtc.Year == DateTimeOffset.MaxValue.Year)
+            return null; // No representable twelve-month endpoint.
+        var oneMonthEnd = nowUtc.AddMonths(1);
+        var threeMonthsEnd = nowUtc.AddMonths(3);
+        var sixMonthsEnd = nowUtc.AddMonths(6);
+        var twelveMonthsEnd = nowUtc.AddMonths(12);
+
+        // Every horizon uses the same stock once. Very short cycles can exceed a long in tank costs.
+        Int128 oneMonth = (long)forecast.Reserve - stock;
+        Int128 threeMonths = oneMonth;
+        Int128 sixMonths = oneMonth;
+        Int128 twelveMonths = oneMonth;
+        long fullResend = 0;
+        foreach (var cycle in cycles)
+        {
+            if (cycle.TanksPerVoyage <= 0 || cycle.FullCycleDuration <= TimeSpan.Zero ||
+                cycle.Route.Count == 0 || cycle.RouteSource == FarmingRouteSource.Missing)
+                return null;
+
+            fullResend += cycle.TanksPerVoyage;
+            var first = cycle.NextDepartureAtUtc > nowUtc ? cycle.NextDepartureAtUtc : nowUtc;
+            oneMonth += ScheduledTanks(cycle, first, oneMonthEnd);
+            threeMonths += ScheduledTanks(cycle, first, threeMonthsEnd);
+            sixMonths += ScheduledTanks(cycle, first, sixMonthsEnd);
+            twelveMonths += ScheduledTanks(cycle, first, twelveMonthsEnd);
+        }
+
+        if (fullResend != forecast.TanksPerFullResend || twelveMonths > long.MaxValue)
+            return null;
+
+        return new FuelPurchasePlan(
+            Math.Max(0, (long)oneMonth),
+            Math.Max(0, (long)threeMonths),
+            Math.Max(0, (long)sixMonths),
+            Math.Max(0, (long)twelveMonths));
+    }
+
+    private static Int128 ScheduledTanks(FarmingCyclePlan cycle, DateTimeOffset first, DateTimeOffset end)
+    {
+        var remainingTicks = (end - first).Ticks;
+        if (remainingTicks <= 0) return 0;
+        // The last eligible instant is one tick before the end of the window.
+        var departures = 1 + (remainingTicks - 1) / cycle.FullCycleDuration.Ticks;
+        return (Int128)departures * cycle.TanksPerVoyage;
     }
 
     private static FuelStockUsability EvaluateStockUsability(
