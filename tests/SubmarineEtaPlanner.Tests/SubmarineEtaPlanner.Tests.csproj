@@ -56,5 +56,11 @@
              Link="Runtime\Balances\JsonBalanceObservationStore.cs" />
     <Compile Include="..\..\src\SubmarineEtaPlanner\Balances\BalanceObservationCoordinator.cs"
              Link="Runtime\Balances\BalanceObservationCoordinator.cs" />
+    <Compile Include="..\..\src\SubmarineEtaPlanner\Parts\IPartObservationStore.cs"
+             Link="Runtime\Parts\IPartObservationStore.cs" />
+    <Compile Include="..\..\src\SubmarineEtaPlanner\Parts\JsonPartObservationStore.cs"
+             Link="Runtime\Parts\JsonPartObservationStore.cs" />
+    <Compile Include="..\..\src\SubmarineEtaPlanner\Parts\PartObservationCoordinator.cs"
+             Link="Runtime\Parts\PartObservationCoordinator.cs" />
   </ItemGroup>
 </Project>

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.19
+
+- **Inventory** counts submarine parts in character bags, FC chest tabs and retainer inventories. Each character’s bags update automatically on their home world and still count after logout. Use **Next change** or **Full profile** to see which parts are missing after accounting for fitted parts, reuse and recorded stock.
+- **Inventory → Craft list** totals missing parts across visible watched FCs. Switch between next changes and the full profile, show each FC’s share and copy the list.
+- **Farming build** in **FC Setup** and **Inventory → Watchlist** overrides the farming parts planned for one FC. Pick a fitted build or enter a code, including modified parts. Recorded equipment, income and fuel projections stay unchanged.
+- **Inventory → Watchlist** lets you plan one to four submarines before your FC has a house or workshop. Add an FC from a character or create a plan by name and link it later. Tracked submarines replace planned slots automatically. Removing an FC from Inventory preserves its stock records and keeps it off the watchlist across refreshes.
+- Home-world logins now save the FC tag even when the planner is closed and the FC is outside the watchlist. **Add a known FC…** can show that tag after you switch characters.
+- **Settings → Build profile** warns about invalid codes and overlapping or reversed rank ranges.
+
 ## 1.2.18
 
 - Choose which character wallets count in **Income → Balances**. Under **Unassigned wallets**, check **Include** to count a character without an FC in your overall balance. You can also exclude a wallet without deleting its record.

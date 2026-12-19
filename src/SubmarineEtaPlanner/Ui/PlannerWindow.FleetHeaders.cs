@@ -314,13 +314,13 @@ public sealed partial class PlannerWindow
         => DrawCompactFcHeaderLegend(layout, ["FC tag", "World", "Gross gil", "Avg. gil/day", "Salvage returns"],
             rightAlignFrom: 2);
 
-    private bool DrawIncomeFcHeader(string fcId, string widgetId, string tag, string world,
-        CompactFcHeaderLayout layout, out Vector2 origin)
+    private bool DrawCompactFcHeader(string fcId, string widgetId, string tag, string world,
+        CompactFcHeaderLayout layout, out Vector2 origin, bool defaultOpen = false)
     {
         var style = ImGui.GetStyle();
         ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(style.ItemSpacing.X, 3f * ImGuiHelpers.GlobalScale));
         DrawFavoriteControl(fcId);
-        if (this.expandIncomeFc == fcId)
+        if (this.currentPage == PlannerPage.Income && this.expandIncomeFc == fcId)
         {
             ImGui.SetNextItemOpen(true, ImGuiCond.Always);
             this.expandIncomeFc = null;
@@ -331,7 +331,7 @@ public sealed partial class PlannerWindow
         ImGui.PushStyleColor(ImGuiCol.Header, PlannerUi.PanelBackgroundAlt);
         ImGui.PushStyleColor(ImGuiCol.HeaderHovered, PlannerTheme.Hover);
         ImGui.PushStyleColor(ImGuiCol.HeaderActive, PlannerTheme.Selected);
-        var open = ImGui.CollapsingHeader($"###{widgetId}");
+        var open = ImGui.CollapsingHeader($"###{widgetId}", defaultOpen ? ImGuiTreeNodeFlags.DefaultOpen : ImGuiTreeNodeFlags.None);
         ImGui.PopStyleColor(3);
         ImGui.PopStyleVar(2);
         DrawCompactFcHeaderCell(origin, layout, 0, tag, open ? PlannerUi.Teal : PlannerTheme.Text);

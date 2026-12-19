@@ -14,6 +14,8 @@ public sealed class Configuration : IPluginConfiguration
 
     public Dictionary<string, FcPreferences> FreeCompanyPreferences { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    public PartWatchlist PartWatchlist { get; set; } = new();
+
     public OperationsView OperationsView { get; set; } = OperationsView.AllFleets;
 
     public OperationsSort OperationsSort { get; set; } = OperationsSort.NextReturnActionsFirst;
@@ -45,6 +47,12 @@ public sealed class Configuration : IPluginConfiguration
     public bool Migrate()
     {
         var changed = false;
+        if (PartWatchlist is null)
+        {
+            PartWatchlist = new();
+            changed = true;
+        }
+        changed |= PartWatchlist.Normalize();
         if (Settings is null)
         {
             Settings = EtaSettings.CreateDefault();
@@ -85,6 +93,25 @@ public sealed class Configuration : IPluginConfiguration
 
     public bool IsFcVisible(string fcIdKey)
         => !GetFcPreferences(fcIdKey).Hidden;
+
+    // Alternative Tracker encodings may coexist. Keep both sets of setup and voyage preferences.
+    // When linking a plan, the real FC's own farming build takes precedence.
+    internal void CopyInventoryPreferences(string oldKey, string newKey)
+    {
+        if (string.Equals(oldKey, newKey, StringComparison.OrdinalIgnoreCase) ||
+            !FreeCompanyPreferences.TryGetValue(oldKey, out var previous)) return;
+        var destination = GetFcPreferences(newKey);
+        destination.Favorite |= previous.Favorite;
+        destination.FarmingBuildOverride ??= previous.FarmingBuildOverride;
+    }
+
+    internal bool LinkPartPlan(PartCompany plan, PartCompany destination)
+    {
+        if (!PartWatchlist.Link(plan, destination)) return false;
+        CopyInventoryPreferences(plan.FcIdKey, destination.FcIdKey);
+        FreeCompanyPreferences.Remove(plan.FcIdKey);
+        return true;
+    }
 
     public IReadOnlySet<string> GetHiddenFreeCompanyIds()
         => FreeCompanyPreferences

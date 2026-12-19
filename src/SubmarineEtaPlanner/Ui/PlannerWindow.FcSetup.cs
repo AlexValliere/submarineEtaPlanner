@@ -26,6 +26,7 @@ public sealed partial class PlannerWindow
 
     private void DrawFcSetupPage()
     {
+        DrawWatchlistShortcut();
         var currentSnapshot = EnsureFleetSnapshot();
         if (currentSnapshot is null || DrawNoTrackedFreeCompanies(currentSnapshot))
             return;
@@ -45,7 +46,7 @@ public sealed partial class PlannerWindow
             RequestSetupFcSelection(requestedFc.FcIdKey);
 
         ImGui.Spacing();
-        BeginSettingsCard("fc-preference-card", selected.DisplayName, "Visibility and favorites save automatically. Use Save changes to apply other FC preferences.");
+        BeginSettingsCard("fc-preference-card", selected.DisplayName, "Visibility and favorites save automatically. Farming builds have their own Apply button. Use Save changes for other FC preferences.");
         var preferences = this.configuration.GetFcPreferences(selected.FcIdKey);
         var favorite = preferences.Favorite;
         using (PlannerUi.SettingRow("Favorite", "Favorite FCs remain above non-favorites on Operations, Leveling, and Income."))
@@ -75,6 +76,14 @@ public sealed partial class PlannerWindow
                     this.setupDraftDirty = true;
                 }
             }
+        }
+
+        using (PlannerUi.SettingRow("Inventory", "Choose a farming build for this FC’s parts list. Forecasts still use fitted parts for farming."))
+        {
+            ImGui.PushID(selected.FcIdKey);
+            DrawFarmingBuildButton(selected.FcIdKey);
+            DrawFarmingBuildEditor(selected.FcIdKey);
+            ImGui.PopID();
         }
 
         using (PlannerUi.SettingRow("Leveling strategy", "Recommended unlocks missing slots and required main leveling routes, then selects the best expected EXP/hour."))
@@ -191,6 +200,7 @@ public sealed partial class PlannerWindow
 
     private void SaveVisibilityAndRefresh()
     {
+        this.inventoryCache = null;
         this.saveConfiguration();
         QueueRefresh(ForecastRefreshMode.Incremental);
     }
@@ -1031,6 +1041,7 @@ public sealed partial class PlannerWindow
         foreach (var (submarineId, submarineDraft) in this.setupSubmarineDrafts)
             draft = draft.WithSubmarine(submarineId, submarineDraft);
         var applyResult = draft.ApplyTo(preferences);
+        this.inventoryCache = null;
         this.setupDraftDirty = false;
         ClosePinnedRoutePicker();
         this.saveConfiguration();

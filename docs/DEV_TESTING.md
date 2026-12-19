@@ -1,6 +1,6 @@
 # Testing the planner in Dalamud
 
-The installed **Submarine ETA Planner** keeps its `/seta` command. The local **Submarine ETA Planner (Dev)** opens with `/setadev`. Both read SubmarineTracker data without writing to it. Each has its own window, preferences, fuel observations and gil observations.
+The installed **Submarine ETA Planner** keeps its `/seta` command. The local **Submarine ETA Planner (Dev)** opens with `/setadev`. Both read SubmarineTracker data without writing to it. Each has its own window, preferences, fuel, gil and part observations.
 
 ## Run the headless popup test
 
@@ -39,6 +39,18 @@ pwsh -NoProfile -File ./tools/Register-DevPlugin.ps1 -Apply -CopySettings
 Registration backs up `dalamudConfig.json` beside the original as `dalamudConfig.pre-SubmarineEtaPlannerDev-<id>.bak`. The optional `-CopySettings` seeds the dev preferences once from the installed plugin if no dev settings exist. The dev window starts closed. Live fuel and balance observations accumulate separately, so a newly registered build may initially show missing stock or balances.
 
 To stop testing, disable **Submarine ETA Planner (Dev)** in `/xlplugins`. To stop discovery as well, remove just the `artifacts/dev/SubmarineEtaPlannerDev.dll` location in Dalamud's dev plugin settings. Restoring an old full backup can erase unrelated settings changes.
+
+## Inventory checks in game
+
+1. On your home world, leave a chest tab open for two seconds. Check **Inventory → Stored parts** for its tab number, timestamp and quantities. Switch to an empty tab, then to the gil page. Check that the other tabs keep their counts.
+2. With the inventory closed, check that **Bags** matches the character's four regular pages. Open two retainers' inventories, including one with no parts. Check the owner and retainer names and test both normal and expanded layouts. Confirm that saddlebags and market listings stay excluded.
+3. Check a transfer between storage and character bags after both counts settle. The combined FC count should stay the same. Switch to an alt, verify both characters appear separately with one shared chest, then restart the dev plugin and verify the counts and timestamps. Check that another FC has separate totals.
+4. With the example build ranges in the [user guide](USER_GUIDE.md), verify the rank 15, 25 and 90 changes, **Missing only** and **Full profile**. Check a narrow window and a scaled UI. Close a storage window, cancel **Forget**, then confirm it on a test record and reopen that source to restore the scan.
+5. Before Tracker has any fleets, open **Inventory → Watchlist** and plan an FC by name. With an SSSS starter build and a fleet size of four, check for four of each Shark part. Confirm a name-only plan has no stock until linked. On a home-world character, link the plan to the current FC and check the recorded bags. Verify that Operations, Income and Leveling have no planned submarines.
+6. Add a current FC with no workshop and set its fleet size to four. Once Tracker records a first submarine, check for a single watchlist entry with the tracked submarine and three starter sets. Remove that FC, refresh and reload the plugin. Verify that the FC stays off the watchlist and that adding it again restores recorded stock. With automatic additions disabled, check that previously linked FCs still sync.
+7. In **Inventory → Craft list**, compare the totals with individual FC shortages for both scopes. Search for one FC in **Next change** and check that the combined list still includes all visible watched FCs. Hide, restore and unwatch an FC. Check **Copy list** with and without **FC breakdown**, including a plan with no scans.
+8. In **FC Setup**, choose **Farming build**, pick a fitted build and apply it. Confirm the override in **Watchlist** and check the new totals without a refresh. Try a modified part, an invalid code and **Use profile**. Check Automatic at the target, Farming below the target, explicit Leveling and Paused. Verify other FCs, fuel and projected income remain unchanged.
+9. Keep the planner closed and log in on the home world of an alt whose FC is absent from both Tracker and the watchlist. Wait for the character to load, then switch to another character and reload the plugin. Verify that **Watchlist → Add a known FC…** shows the alt’s FC tag and world. Check that the FC only joins the watchlist when selected.
 
 ## P1 checks in game
 

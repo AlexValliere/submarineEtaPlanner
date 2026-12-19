@@ -110,7 +110,7 @@ public sealed partial class PlannerWindow
         IncomeFcHeaderPresentation presentation,
         CompactFcHeaderLayout layout)
     {
-        var open = DrawIncomeFcHeader(projection.State.FcIdKey, presentation.WidgetId, presentation.FreeCompany,
+        var open = DrawCompactFcHeader(projection.State.FcIdKey, presentation.WidgetId, presentation.FreeCompany,
             presentation.World, layout, out var origin);
         DrawCompactFcHeaderCell(origin, layout, 2, presentation.GrossGil, PlannerTheme.Text, rightAligned: true);
         DrawCompactFcHeaderCell(origin, layout, 3, presentation.RecordedAverageGilPerDay, PlannerTheme.Text, rightAligned: true);

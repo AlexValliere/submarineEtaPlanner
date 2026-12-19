@@ -110,8 +110,8 @@ public sealed class DalamudSubmarineCatalog :
 
     public SubmarineBuild ResolveBuild(string buildCode, int rank)
     {
-        var parts = ParseBuildCode(buildCode);
-        return ResolveBuild(parts, rank);
+        var normalized = new string((buildCode ?? string.Empty).ToUpperInvariant().Where(char.IsLetter).Take(4).ToArray());
+        return ResolveParts(SubmarineParts.FromCode(normalized.PadRight(4, 'S')), rank);
     }
 
     public SubmarineBuild? ResolveBuild(SubmarineBuildParts buildParts, int rank)
@@ -127,7 +127,7 @@ public sealed class DalamudSubmarineCatalog :
 
         try
         {
-            return ResolveBuild(new PartIds(buildParts.Hull, buildParts.Stern, buildParts.Bow, buildParts.Bridge), rank);
+            return ResolveParts(buildParts, rank);
         }
         catch
         {
@@ -135,7 +135,7 @@ public sealed class DalamudSubmarineCatalog :
         }
     }
 
-    private SubmarineBuild ResolveBuild(PartIds parts, int rank)
+    private SubmarineBuild ResolveParts(SubmarineBuildParts parts, int rank)
     {
         var rankRow = this.rankSheet.GetRow((uint)rank);
         var hull = this.partSheet.GetRow((uint)parts.Hull);
@@ -144,7 +144,7 @@ public sealed class DalamudSubmarineCatalog :
         var bridge = this.partSheet.GetRow((uint)parts.Bridge);
 
         return new SubmarineBuild(
-            FormatBuildCode(parts),
+            SubmarineParts.Format(parts),
             rank,
             rankRow.SurveillanceBonus + hull.Surveillance + stern.Surveillance + bow.Surveillance + bridge.Surveillance,
             rankRow.RetrievalBonus + hull.Retrieval + stern.Retrieval + bow.Retrieval + bridge.Retrieval,
@@ -682,46 +682,6 @@ public sealed class DalamudSubmarineCatalog :
             4 => (uint)(exp * 2.00),
             _ => exp,
         };
-
-    private static PartIds ParseBuildCode(string buildCode)
-    {
-        var normalized = new string((buildCode ?? string.Empty).ToUpperInvariant().Where(char.IsLetter).Take(4).ToArray());
-        normalized = (normalized + "SSSS")[..4];
-
-        return new PartIds(
-            ToPartId(normalized[0], 3),
-            ToPartId(normalized[1], 4),
-            ToPartId(normalized[2], 1),
-            ToPartId(normalized[3], 2));
-    }
-
-    private static string FormatBuildCode(PartIds parts)
-        => $"{ToIdentifier(parts.Hull)}{ToIdentifier(parts.Stern)}{ToIdentifier(parts.Bow)}{ToIdentifier(parts.Bridge)}";
-
-    private static int ToPartId(char code, int offset)
-        => code switch
-        {
-            'S' => 0 + offset,
-            'U' => 4 + offset,
-            'W' => 8 + offset,
-            'C' => 12 + offset,
-            'Y' => 16 + offset,
-            _ => offset,
-        };
-
-    private static string ToIdentifier(int partId)
-        => ((partId - 1) / 4) switch
-        {
-            0 => "S",
-            1 => "U",
-            2 => "W",
-            3 => "C",
-            4 => "Y",
-            5 or 6 or 7 or 8 or 9 => $"{ToIdentifier(partId - 20)}+",
-            _ => "?",
-        };
-
-    private readonly record struct PartIds(int Hull, int Stern, int Bow, int Bridge);
 
     [MessagePackObject]
     public sealed class CalculatedRouteData

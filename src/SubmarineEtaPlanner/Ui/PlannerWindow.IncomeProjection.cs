@@ -91,7 +91,7 @@ public sealed partial class PlannerWindow
 
     private void DrawIncomeProjectionFleet(IncomeFcProjection fc, IncomeProjectionHorizon horizon, CompactFcHeaderLayout layout)
     {
-        var open = DrawIncomeFcHeader(fc.FcIdKey, $"projection-fc-{fc.FcIdKey}", fc.FreeCompanyTag, fc.World,
+        var open = DrawCompactFcHeader(fc.FcIdKey, $"projection-fc-{fc.FcIdKey}", fc.FreeCompanyTag, fc.World,
             layout, out var origin);
         var color = fc.Totals.GilPerDay is null ? PlannerUi.Muted : PlannerTheme.Text;
         DrawCompactFcHeaderCell(origin, layout, 2, FormatProjectedGil(fc.Totals.ProjectedGil(horizon)), color,

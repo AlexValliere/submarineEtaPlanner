@@ -2,6 +2,7 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Windowing;
+using SubmarineEtaPlanner.Parts;
 using SubmarineEtaPlanner.Planner;
 using SubmarineEtaPlanner.TrackerData;
 using System.Collections.Concurrent;
@@ -48,6 +49,7 @@ public sealed partial class PlannerWindow : Window
     private readonly Func<ObservationStorageStatus> getBalanceStorageStatus;
     private readonly Action<ulong, bool> setWalletIncluded;
     private readonly Action<ulong> forgetWalletObservation;
+    private readonly PartObservationCoordinator partInventory;
     private readonly Func<SubmarineTrackerDependencyState> getSubmarineTrackerState;
     private readonly Action<bool> openSubmarineTrackerInstaller;
     private readonly HashSet<string> expandedSubmarines = [];
@@ -84,6 +86,7 @@ public sealed partial class PlannerWindow : Window
         Func<ObservationStorageStatus> getBalanceStorageStatus,
         Action<ulong, bool> setWalletIncluded,
         Action<ulong> forgetWalletObservation,
+        PartObservationCoordinator partInventory,
         Func<SubmarineTrackerDependencyState> getSubmarineTrackerState,
         Action<bool> openSubmarineTrackerInstaller)
         : base($"{Plugin.DisplayName}###{Plugin.InternalName}", ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
@@ -106,6 +109,7 @@ public sealed partial class PlannerWindow : Window
         this.getBalanceStorageStatus = getBalanceStorageStatus;
         this.setWalletIncluded = setWalletIncluded ?? throw new ArgumentNullException(nameof(setWalletIncluded));
         this.forgetWalletObservation = forgetWalletObservation ?? throw new ArgumentNullException(nameof(forgetWalletObservation));
+        this.partInventory = partInventory;
         this.getSubmarineTrackerState = getSubmarineTrackerState;
         this.openSubmarineTrackerInstaller = openSubmarineTrackerInstaller;
         this.draftSettings = CloneSettings(configuration.Settings);
@@ -199,6 +203,7 @@ public sealed partial class PlannerWindow : Window
         this.drawFleetCount = 0;
 #endif
         CompleteRefreshIfReady();
+        SyncPartWatchlist();
         RefreshWhenTrackerDataSettles();
 
         var available = ImGui.GetContentRegionAvail();
@@ -207,7 +212,7 @@ public sealed partial class PlannerWindow : Window
 
         ImGui.PushStyleColor(ImGuiCol.ChildBg, PlannerUi.SidebarBackground);
         ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, 8f * ImGuiHelpers.GlobalScale);
-        if (ImGui.BeginChild("planner-sidebar", new Vector2(sidebarWidth, -1), true, ImGuiWindowFlags.NoScrollbar))
+        if (ImGui.BeginChild("planner-sidebar", new Vector2(sidebarWidth, -1), true))
             DrawSidebar(compact);
         ImGui.EndChild();
         ImGui.PopStyleVar();
@@ -226,8 +231,10 @@ public sealed partial class PlannerWindow : Window
             && this.configuration.IncomeDisplayMode == IncomeDisplayMode.Balances;
         if (PlannerUi.DrawHeader(
                 this.typography,
-                GetPageTitle(), showingBalances ? "Locally observed balances · updates while logged in" : GetForecastStatus(),
-                !showingBalances && (this.currentPage is PlannerPage.Operations or PlannerPage.Leveling or PlannerPage.Unlocks or PlannerPage.Income),
+                GetPageTitle(), showingBalances ? "Locally observed balances · updates while logged in"
+                    : this.currentPage == PlannerPage.Inventory ? InventoryHeaderStatus() : GetForecastStatus(),
+                !showingBalances && (this.currentPage is PlannerPage.Operations or PlannerPage.Leveling or PlannerPage.Unlocks
+                    or PlannerPage.Income || this.currentPage == PlannerPage.Inventory && this.getSubmarineTrackerState().IsAvailable),
                 refreshing, headerBalances, out var balancesClicked))
         {
             if (refreshing)
@@ -276,6 +283,7 @@ public sealed partial class PlannerWindow : Window
                     case PlannerPage.Leveling: DrawLevelingPage(); break;
                     case PlannerPage.Unlocks: DrawUnlocksPage(); break;
                     case PlannerPage.Income: DrawIncomePage(); break;
+                    case PlannerPage.Inventory: DrawInventoryPage(); break;
                 }
             }
             ImGui.EndChild();
@@ -299,6 +307,7 @@ public sealed partial class PlannerWindow : Window
         DrawNavigationItem(PlannerPage.Leveling, FontAwesomeIcon.ChartLine, "Leveling", compact);
         DrawNavigationItem(PlannerPage.Unlocks, FontAwesomeIcon.Map, "Unlocks", compact);
         DrawNavigationItem(PlannerPage.Income, FontAwesomeIcon.Coins, "Income", compact);
+        DrawNavigationItem(PlannerPage.Inventory, FontAwesomeIcon.Boxes, "Inventory", compact);
         DrawNavigationItem(PlannerPage.FcSetup, FontAwesomeIcon.Building, "FC Setup", compact);
         ImGui.Spacing();
         DrawNavigationItem(PlannerPage.Settings, FontAwesomeIcon.Cogs, "Settings", compact);
@@ -355,6 +364,7 @@ public sealed partial class PlannerWindow : Window
         PlannerPage.Operations => "Fleet operations",
         PlannerPage.Leveling => "Leveling fleets",
         PlannerPage.Unlocks => "Sector unlocks",
+        PlannerPage.Inventory => "Submarine parts",
         PlannerPage.Income => this.configuration.IncomeDisplayMode switch
         {
             IncomeDisplayMode.Projection => "Projected income",
@@ -667,6 +677,7 @@ public sealed partial class PlannerWindow : Window
         Leveling,
         Unlocks,
         Income,
+        Inventory,
         FcSetup,
         Settings,
     }
