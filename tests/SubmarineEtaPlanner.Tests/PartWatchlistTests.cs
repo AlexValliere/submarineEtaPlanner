@@ -99,12 +99,57 @@ public sealed class PartWatchlistTests
         list.Sync([first, second, third]);
         var watched = list.Resolve([first, second, third]).ToArray();
         Assert.Equal(3, list.Companies.Count);
-        Assert.Equal(1, Assert.Single(watched, result => result.Fleet == second).TargetSize);
-        Assert.Equal(0, Assert.Single(watched, result => result.Fleet == third).TargetSize);
+        Assert.Equal(4, Assert.Single(watched, result => result.Fleet == second).TargetSize);
+        Assert.Equal(4, Assert.Single(watched, result => result.Fleet == third).TargetSize);
         Assert.DoesNotContain(watched, result => result.Fleet == first);
         list.AutoWatchNewFcs = false;
         Assert.False(list.Sync([first, second, third]));
         Assert.Equal(2, list.Resolve([first, second, third]).Count());
+    }
+
+    [Fact]
+    public void LinkingToAnUnwatchedCharacterDoesNotReplaceACustomPlanWithTheDefault()
+    {
+        var list = new PartWatchlist();
+        var plan = list.AddPlan("Manual", "World", 2)!;
+        var recorded = PartCompany.ForGameFc(42, "TAG", "World") with { Watching = false };
+        Assert.True(list.Link(plan, recorded));
+        Assert.Equal(2, Assert.Single(list.Resolve([])).TargetSize);
+    }
+
+    [Fact]
+    public void FreshManualAndCurrentCompaniesDefaultToFourSubmarines()
+    {
+        var list = new PartWatchlist();
+        Assert.Equal(4, Assert.IsType<PartCompany>(list.AddPlan("Manual", "World")).FleetSize);
+        Assert.Equal(4, PartCompany.ForGameFc(42, "TAG", "World").FleetSize);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void TrackerFillsOnlyUnbuiltSlotsAndPreservesExplicitSizesAcrossSync(int chosenSize)
+    {
+        var list = new PartWatchlist();
+        var planner = new PartInventoryPlanner(EtaSettings.CreateDefault().BuildProfile, 149, []);
+        var partial = Tracker(42, 2);
+        list.Sync([partial]);
+        var (fleet, target, _) = Assert.Single(list.Resolve([partial]));
+        Assert.Equal(4, target);
+        var refits = planner.Plan(fleet, new(), false, target).Refits;
+        Assert.Equal(4, refits.Length);
+        Assert.Equal(2, refits.Count(refit => refit.IsPlanned));
+
+        list.Watch(Assert.Single(list.Companies), chosenSize);
+        foreach (var tracked in new[] { Tracker(42), Tracker(42, 3) })
+        {
+            list.Sync([tracked]);
+            var item = Assert.Single(list.Resolve([tracked]));
+            Assert.Equal(chosenSize, item.TargetSize);
+            var plan = planner.Plan(item.Fleet, new(), false, item.TargetSize);
+            Assert.Equal(Math.Max(0, chosenSize - tracked.Submarines.Count), plan.Refits.Count(refit => refit.IsPlanned));
+        }
     }
 
     [Fact]
@@ -120,6 +165,7 @@ public sealed class PartWatchlistTests
         var list = new PartWatchlist();
         var candidate = Assert.Single(PartCompany.FromObservations(sources));
         Assert.False(candidate.Watching);
+        Assert.Equal(4, candidate.FleetSize);
         Assert.Equal("NEW - World", candidate.DisplayName);
         list.Watch(candidate, 2);
         var fleet = Assert.Single(list.Resolve([])).Fleet;

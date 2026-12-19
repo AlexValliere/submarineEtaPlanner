@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- New FCs in **Inventory → Watchlist** default to four submarines. Existing plans keep their saved fleet size.
+
 ## 1.2.19
 
 - **Inventory** counts submarine parts in character bags, FC chest tabs and retainer inventories. Each character’s bags update automatically on their home world and still count after logout. Use **Next change** or **Full profile** to see which parts are missing after accounting for fitted parts, reuse and recorded stock.

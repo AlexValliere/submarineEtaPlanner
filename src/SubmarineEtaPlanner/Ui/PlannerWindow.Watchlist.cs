@@ -155,12 +155,12 @@ public sealed partial class PlannerWindow
         ImGui.BeginDisabled(string.IsNullOrWhiteSpace(this.newCompanyName) || string.IsNullOrWhiteSpace(this.newCompanyWorld));
         if (PlannerUi.PrimaryButton("Create plan"))
         {
-            var plan = this.configuration.PartWatchlist.AddPlan(this.newCompanyName, this.newCompanyWorld, 1);
+            var plan = this.configuration.PartWatchlist.AddPlan(this.newCompanyName, this.newCompanyWorld);
             if (plan is null) this.watchlistNotice = "A plan with that name and world already exists.";
             else
             {
                 this.showManualPlan = false;
-                this.watchlistNotice = $"Added {plan.DisplayName}. Choose the total fleet size below.";
+                this.watchlistNotice = $"Added {plan.DisplayName} with {plan.FleetSize} planned submarines.";
                 this.newCompanyName = this.newCompanyWorld = this.watchlistSearch = string.Empty;
                 SaveWatchlist();
             }
@@ -205,7 +205,7 @@ public sealed partial class PlannerWindow
         }
         ImGui.AlignTextToFramePadding();
         ImGui.TextUnformatted("Fleet size");
-        var firstOption = row.LastTrackedCount > 0 ? 0 : 1;
+        var firstOption = row.LastTrackedCount > 0 || row.FleetSize == 0 ? 0 : 1;
         var target = row.FleetSize <= row.LastTrackedCount ? 0 : row.FleetSize;
         for (var size = firstOption; size <= 4; size++)
         {
@@ -253,7 +253,8 @@ public sealed partial class PlannerWindow
             {
                 var existing = this.configuration.GetFcPreferences(destination.FcIdKey).FarmingBuildOverride;
                 var mergeBuild = existing is null ? "" : $" Keep the FC’s {existing} farming build.";
-                PlannerUi.WrappedText($"Merge this plan into {destination.DisplayName}? The larger fleet size will be kept.{mergeBuild}", PlannerUi.Amber);
+                var size = Math.Max(destination.LastTrackedCount, list.LinkedFleetSize(row, destination));
+                PlannerUi.WrappedText($"Merge this plan into {destination.DisplayName}? Fleet size · {size}.{mergeBuild}", PlannerUi.Amber);
                 if (ImGui.SmallButton("Confirm link") && this.configuration.LinkPartPlan(row, destination))
                 {
                     this.watchlistNotice = $"Linked to {destination.DisplayName}.";
