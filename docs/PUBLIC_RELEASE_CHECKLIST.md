@@ -28,7 +28,7 @@
 - [ ] Verify an empty FC name does not block association when the character is on its home world with an FC tag and nonzero FC ID. Confirm a previously unassigned wallet moves into the FC total without resetting balances.
 - [ ] With the window open, collect or send a submarine and verify the affected FC updates automatically about 10 seconds after SubmarineTracker saves, without a full recalculation. Confirm a cancelled refresh pauses automatic updates until the next manual refresh.
 - [ ] Forget an offline wallet in Income → Balances (FC and unassigned tables): confirm the modal, verify it leaves the totals and `gil-balances.json`, and that the logged-in character shows **Logged in** instead of **Forget**.
-- [ ] Confirm the sidebar shows `v1.2.19` and that the compact sidebar's ship-icon tooltip includes it.
+- [ ] Confirm the sidebar shows `v1.2.20` and that the compact sidebar's ship-icon tooltip includes it.
 - [ ] Run the [Inventory checks](DEV_TESTING.md#inventory-checks-in-game) for bag and storage transfers, offline FC tags, starter fleets, farming builds and craft totals.
 - [ ] In **Unlocks**, hover and pin a sector, then switch between **Tree** and **Map**. Verify the selection stays pinned. Check **Remaining only** keeps departure sectors visible and the tree stays readable at narrow widths.
 - [ ] Compare staggered and simultaneous arrivals across two FCs. Check that **Returning within** matches upcoming returns in **Agenda**, including paused voyages, and that due arrivals move to **Ready now**.

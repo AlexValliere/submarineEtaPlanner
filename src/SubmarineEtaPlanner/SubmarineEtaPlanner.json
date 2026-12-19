@@ -7,7 +7,7 @@
   "ApplicableVersion": "any",
   "RepoUrl": "https://github.com/AlexValliere/submarineEtaPlanner",
   "IconUrl": "https://alexvalliere.github.io/submarineEtaPlanner/images/icon.png",
-  "Changelog": "Version 1.2.19 adds Inventory. Plan submarine builds before your FC has a house, count parts in character bags, FC chests and retainers, and copy a craft list with each FC’s share. Set a farming build per FC. Home-world logins save FC tags for offline selection.",
+  "Changelog": "Version 1.2.20 defaults new FCs in Inventory → Watchlist to four submarines. Tracked submarines count toward that total. Existing plans keep their saved fleet size.",
   "Tags": [
     "Submarine",
     "ETA",
