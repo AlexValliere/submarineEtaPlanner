@@ -46,7 +46,7 @@ If Submarine Tracker is unavailable, the planner keeps existing results visible,
 
 ## Quick start
 
-**Starting a new FC?** Open `/seta` and go to **Inventory → Watchlist → Add current FC** on your home world. Pick a total fleet size from 1 to 4, then choose **View parts**. You can also **Plan an FC by name** and link it to the real FC later. See [Planning a new fleet](docs/USER_GUIDE.md#planning-a-new-fleet).
+**Starting a new FC?** Open `/seta` and go to **Inventory → Watchlist → Add current FC** on your home world. New FCs default to four submarines. Adjust the fleet size if needed, then choose **View parts**. You can also **Plan an FC by name** and link it to the real FC later. See [Planning a new fleet](docs/USER_GUIDE.md#planning-a-new-fleet).
 
 1. Open `/seta` and review **Operations**. **Fleet rows** highlights returns, low fuel, stale stock and setup issues. **Agenda** shows ready submarines and the next 1, 2, 4, 8 or 24 hours of arrivals. Expand a row to check its routes.
 2. Open **FC Setup** and choose the FCs you want to see. Set each fleet's target and assign submarine roles. Visibility and favorites save automatically; target, strategy, and assignment edits use **Save changes**.

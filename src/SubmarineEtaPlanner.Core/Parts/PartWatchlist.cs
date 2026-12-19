@@ -13,7 +13,7 @@ public sealed record PartCompany(
 
     internal static PartCompany ForGameFc(ulong id, string label, string world)
         => id == 0 ? throw new ArgumentOutOfRangeException(nameof(id))
-            : new(Convert.ToHexString(MessagePackSerializer.Serialize(id)), id, label, world, 1);
+            : new(Convert.ToHexString(MessagePackSerializer.Serialize(id)), id, label, world, PartWatchlist.DefaultFleetSize);
 
     // Recorded characters are picker candidates only. The user decides which FCs to watch.
     internal static PartCompany[] FromObservations(IReadOnlyList<PartObservation> observations)
@@ -30,6 +30,8 @@ public sealed record PartCompany(
 [Serializable]
 public sealed class PartWatchlist
 {
+    internal const int DefaultFleetSize = 4;
+
     public bool AutoWatchNewFcs { get; set; } = true;
     public List<PartCompany> Companies { get; set; } = [];
 
@@ -65,9 +67,8 @@ public sealed class PartWatchlist
             var key = fc.FcIdKey;
             var index = Companies.FindIndex(item => item.FcIdKey == key || (id.HasValue && item.GameFreeCompanyId == id));
             var previous = index < 0 ? null : Companies[index];
-            var size = previous?.FleetSize ?? 0;
             var next = new PartCompany(key, id, fc.FreeCompanyTag, fc.World,
-                fc.Submarines.Count == 0 ? Math.Max(1, size) : size,
+                previous?.FleetSize ?? DefaultFleetSize,
                 previous?.Watching ?? AutoWatchNewFcs, true, fc.Submarines.Count);
             if (previous == next) continue;
             if (previous is not null && previous.FcIdKey != key)
@@ -89,7 +90,7 @@ public sealed class PartWatchlist
         return true;
     }
 
-    internal PartCompany? AddPlan(string name, string world, int size)
+    internal PartCompany? AddPlan(string name, string world, int size = DefaultFleetSize)
     {
         name = name.Trim();
         world = world.Trim();
@@ -125,10 +126,15 @@ public sealed class PartWatchlist
         else Companies[index] = company with { Watching = false };
     }
 
+    // A character seen only in the picker has no saved fleet size to merge into the plan.
+    internal int LinkedFleetSize(PartCompany plan, PartCompany destination)
+        => destination.Watching || Companies.Contains(destination)
+            ? Math.Max(plan.FleetSize, destination.FleetSize) : plan.FleetSize;
+
     internal bool Link(PartCompany plan, PartCompany destination)
     {
         if (!plan.Unlinked || destination.Unlinked || !Companies.Remove(plan)) return false;
-        Watch(destination, Math.Max(plan.FleetSize, destination.FleetSize));
+        Watch(destination, LinkedFleetSize(plan, destination));
         return true;
     }
 
