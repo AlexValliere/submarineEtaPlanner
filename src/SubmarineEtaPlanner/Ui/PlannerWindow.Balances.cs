@@ -149,7 +149,7 @@ public sealed partial class PlannerWindow
     {
         var fc = fleet.State;
         var balance = fleet.Balance;
-        var open = DrawIncomeFcHeader(fc.FcIdKey, $"balance-fc-{fc.FcIdKey}", fc.FreeCompanyTag, fc.World,
+        var open = DrawCompactFcHeader(fc.FcIdKey, $"balance-fc-{fc.FcIdKey}", fc.FreeCompanyTag, fc.World,
             layout, out var origin);
         DrawCompactFcHeaderCell(origin, layout, 2, fleet.WalletTotal,
             balance.WalletGil is null ? PlannerUi.Muted : PlannerTheme.Text, rightAligned: true);

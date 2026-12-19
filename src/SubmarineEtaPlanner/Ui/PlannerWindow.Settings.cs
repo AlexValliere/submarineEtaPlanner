@@ -281,9 +281,18 @@ public sealed partial class PlannerWindow
 
     private void DrawBuildProfileSettings()
     {
-        BeginSettingsCard("build-card", "Rank-based builds", "Each rank should resolve to one four-letter submarine build code.");
+        BeginSettingsCard("build-card", "Rank-based builds",
+            "Inventory uses these builds by default. Override a farming build in FC Setup or Inventory → Watchlist. Recommended leveling keeps its standard ETA progression.");
+        PlannerUi.WrappedText("Enter hull, stern, bow and bridge in order. S = Shark · U = Unkiu · W = Whale · C = Coelacanth · Y = Syldra", PlannerUi.Muted);
         if (DrawBuildProfile(this.draftSettings))
             this.draftDirty = true;
+        var ranges = this.draftSettings.BuildProfile.OrderBy(step => step.MinRank).ToArray();
+        if (ranges.Any(step => !SubmarineParts.IsProfileCode(step.BuildCode)))
+            PlannerUi.WrappedText("Check the build codes. Inventory needs four valid letters in each range.", PlannerUi.Amber);
+        if (ranges.Any(step => step.MinRank > step.MaxRank))
+            PlannerUi.WrappedText("A minimum rank exceeds its maximum. The planner skips that range.", PlannerUi.Amber);
+        if (ranges.Zip(ranges.Skip(1)).Any(pair => pair.First.MaxRank >= pair.Second.MinRank))
+            PlannerUi.WrappedText("Build ranges overlap. The earlier range wins. To switch at rank 90, end the preceding range at 89.", PlannerUi.Amber);
         EndSettingsCard();
     }
 

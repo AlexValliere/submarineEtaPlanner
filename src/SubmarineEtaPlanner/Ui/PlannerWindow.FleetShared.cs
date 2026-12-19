@@ -20,6 +20,7 @@ public sealed partial class PlannerWindow
                 "Install or enable Submarine Tracker to refresh fleet data. Existing results remain visible.", PlannerUi.Amber);
             if (ImGui.Button(dependency.IsInstalled ? "Open installed plugins" : "Find Submarine Tracker"))
                 this.openSubmarineTrackerInstaller(dependency.IsInstalled);
+            if (this.currentPage == PlannerPage.Operations && this.snapshot is null) DrawWatchlistShortcut();
             return this.snapshot;
         }
         if (this.snapshot is { Status: CalculationStatus.Failed } failed && this.refreshTask is null)
@@ -33,7 +34,11 @@ public sealed partial class PlannerWindow
             if (ImGui.Button("Retry refresh")) QueueRefresh();
             PlannerUi.SameLineIfFits("Open data source settings");
             DrawDataSourceShortcut();
-            if (!retained) return null;
+            if (!retained)
+            {
+                if (this.currentPage == PlannerPage.Operations) DrawWatchlistShortcut();
+                return null;
+            }
         }
         else if (this.refreshTask is null && !string.IsNullOrWhiteSpace(this.lastError))
             PlannerUi.Callout("fleet-error", FontAwesomeIcon.ExclamationTriangle, "Calculation notice", this.lastError, PlannerUi.Amber);
@@ -116,6 +121,7 @@ public sealed partial class PlannerWindow
             PlannerUi.Muted);
         foreach (var warning in currentSnapshot.Warnings.Distinct())
             PlannerUi.WrappedText(warning, PlannerUi.Amber);
+        if (this.currentPage is not (PlannerPage.FcSetup or PlannerPage.Inventory)) DrawWatchlistShortcut();
         PlannerUi.WrappedText("If SubmarineTracker already lists your submarines, check the database location in Settings.", PlannerUi.Muted);
         DrawDataSourceShortcut();
         return true;

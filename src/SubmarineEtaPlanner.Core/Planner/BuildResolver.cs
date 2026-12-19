@@ -2,17 +2,18 @@ namespace SubmarineEtaPlanner.Planner;
 
 public sealed class BuildResolver(ISubmarineCatalog catalog)
 {
+    private static readonly IReadOnlyList<BuildProfileStep> DefaultProfile = EtaSettings.CreateDefault().BuildProfile;
+
     public string GetBuildCodeForRank(int rank, EtaSettings settings)
+        => ProfileCode(rank, settings.EtaModel == EtaModel.PracticalLeveling ? DefaultProfile : settings.BuildProfile);
+
+    internal static string ProfileCode(int rank, IReadOnlyList<BuildProfileStep> profile)
     {
-        var profile = settings.EtaModel == EtaModel.PracticalLeveling
-            ? EtaSettings.CreateDefault().BuildProfile
-            : settings.BuildProfile;
-
         var step = profile
-            .OrderBy(s => s.MinRank)
-            .FirstOrDefault(s => s.Contains(rank));
+            .Where(s => s.Contains(rank))
+            .MinBy(s => s.MinRank);
 
-        return step?.BuildCode ?? EtaSettings.CreateDefault().BuildProfile.First(s => s.Contains(Math.Clamp(rank, 1, 999))).BuildCode;
+        return step?.BuildCode ?? DefaultProfile.First(s => s.Contains(Math.Clamp(rank, 1, 999))).BuildCode;
     }
 
     public SubmarineBuild ResolveBuildForRank(int rank, EtaSettings settings)

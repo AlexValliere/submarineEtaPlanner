@@ -212,7 +212,7 @@ public sealed class IncomeProjectionPreviousRankTests
     {
         var catalog = RankCatalog();
         _ = Calculate([Fc(1, Farmer(1, previous: 10), Farmer(2), Farmer(3), Farmer(4))], catalog: catalog);
-        Assert.Equal(1, catalog.BuildCalls[(Parts, 143)]);
+        Assert.Equal(1, catalog.BuildCalls[(FarmerParts, 143)]);
     }
 
     [Fact]
@@ -220,8 +220,8 @@ public sealed class IncomeProjectionPreviousRankTests
     {
         var catalog = RankCatalog();
         var resolve = catalog.Build!;
-        catalog.Build = (parts, rank) => resolve(parts, rank)! with { Surveillance = parts.Hull == Parts.Hull ? 203 : 250 };
-        var sub = Farmer(1, previous: 10) with { BuildParts = Parts with { Hull = 27 } };
+        catalog.Build = (parts, rank) => resolve(parts, rank)! with { Surveillance = parts.Hull == FarmerParts.Hull ? 203 : 250 };
+        var sub = Farmer(1, previous: 10) with { BuildParts = FarmerParts with { Hull = 27 } };
         var estimate = Calculate([Fc(1, sub)], catalog: catalog).FreeCompanies[0].Submarines[0];
         Assert.False(estimate.IsAvailable);
         Assert.Equal(0, estimate.PreviousRankMatchingReturnCount);
@@ -281,7 +281,7 @@ public sealed class IncomeProjectionPreviousRankTests
 
 internal static class PreviousRankProjectionTestData
 {
-    internal static readonly SubmarineBuildParts Parts = new(23, 36, 25, 22);
+    internal static readonly SubmarineBuildParts FarmerParts = new(23, 36, 25, 22);
     internal static readonly IncomeProjectionStats CurrentStats = new(203, 254, 223);
     internal static readonly IncomeProjectionStats PreviousStats = new(203, 252, 222);
 
@@ -307,7 +307,7 @@ internal static class PreviousRankProjectionTestData
         }
         return Sub(id, 0) with
         {
-            Rank = 144, BuildParts = Parts,
+            Rank = 144, BuildParts = FarmerParts,
             VoyageHistory = Enumerable.Range(1, exact).Select(i => Observation(i, false))
                 .Concat(Enumerable.Range(1, previous).Select(i => Observation(i, true))).ToArray(),
         };

@@ -1,14 +1,14 @@
 # Submarine ETA Planner
 
 [![Build](https://github.com/AlexValliere/submarineEtaPlanner/actions/workflows/build.yml/badge.svg)](https://github.com/AlexValliere/submarineEtaPlanner/actions/workflows/build.yml)
-[![Version: 1.2.18](https://img.shields.io/badge/version-1.2.18-teal.svg)](CHANGELOG.md)
+[![Version: 1.2.19](https://img.shields.io/badge/version-1.2.19-teal.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-teal.svg)](LICENSE)
 
 Plan your Free Company submarine fleets from one place. See what is ready to collect, what returns next, when leveling fleets should reach their target, how much your current farmers could earn, and how long your farming fuel will last.
 
 The **Balance** shortcut shows the last observed gil in selected character wallets and visible FC chests. Click it to open **Income → Balances**. If your main has no FC, log in once and check **Include** under **Unassigned wallets**. Operations filters do not change the total.
 
-**1.0.0 is the first stable release**, shaped by player use and in-game validation. Six connected views bring daily operations, progression, income, and fleet setup into a compact graphite-and-teal interface that adapts to your window size. Existing users keep their saved settings and fleet preferences when updating.
+**1.0.0 is the first stable release**, shaped by player use and in-game validation. The planner brings daily operations, progression, income, inventory, and fleet setup into a compact graphite-and-teal interface that adapts to your window size. Existing users keep their saved settings and fleet preferences when updating.
 
 The planner uses local [Submarine Tracker](https://github.com/Infiziert90/SubmarineTracker) data. It does not collect submarines, send voyages, buy fuel, or modify tracker data; you perform workshop actions in game. The plugin makes no runtime web requests, and your fleet data stays local.
 
@@ -20,14 +20,15 @@ The planner uses local [Submarine Tracker](https://github.com/Infiziert90/Submar
 | **Leveling** | Forecast progress toward each FC's target rank, with routes, EXP, expected completion dates, and likely ranges. |
 | **Unlocks** | Trace discovery paths in the unlock tree, check which sectors to visit next, or switch to the geographical map. |
 | **Income** | Compare recorded salvage value, project 30/90/365-day earnings, and inspect separately recorded character wallets and FC chest gil. |
-| **FC Setup** | Choose visible FCs and favorites; set targets, strategies, submarine roles, farming routes, collection delays, and fuel reserves. |
+| **Inventory** | Plan parts before buying an FC house. Get a combined craft list with each watched FC’s share after counting fitted parts, character bags, chest tabs and retainers. |
+| **FC Setup** | Choose visible FCs and favorites. Set targets, strategies, submarine roles, farming builds and routes, collection delays, and fuel reserves. |
 | **Settings** | Adjust global simulation, route, data-source, build-profile, calculation-limit, and display preferences. |
 
 Forecasts appear progressively as each FC finishes calculating. Unchanged fleets reuse their results, while missing data and uncertain unlocks remain clearly identified.
 
 ## Installation
 
-Requires **XIVLauncher with Dalamud** and **Submarine Tracker installed and enabled**.
+Requires **XIVLauncher with Dalamud**. Install and enable **Submarine Tracker** for fleet forecasts, ranks and fitted parts. Inventory plans work before Tracker has recorded any submarines.
 
 1. Type `/xlsettings` in the FFXIV chat box.
 2. Open **Experimental** and scroll to **Custom Plugin Repositories**.
@@ -41,15 +42,19 @@ Requires **XIVLauncher with Dalamud** and **Submarine Tracker installed and enab
 https://alexvalliere.github.io/submarineEtaPlanner/repo.json
 ```
 
-If Submarine Tracker is unavailable, the planner keeps existing results visible, blocks refreshes, and provides a shortcut to its installer page.
+If Submarine Tracker is unavailable, the planner keeps existing results visible, blocks fleet refreshes, and provides a shortcut to its installer page. The inventory watchlist and local part scans still work.
 
 ## Quick start
+
+**Starting a new FC?** Open `/seta` and go to **Inventory → Watchlist → Add current FC** on your home world. Pick a total fleet size from 1 to 4, then choose **View parts**. You can also **Plan an FC by name** and link it to the real FC later. See [Planning a new fleet](docs/USER_GUIDE.md#planning-a-new-fleet).
 
 1. Open `/seta` and review **Operations**. **Fleet rows** highlights returns, low fuel, stale stock and setup issues. **Agenda** shows ready submarines and the next 1, 2, 4, 8 or 24 hours of arrivals. Expand a row to check its routes.
 2. Open **FC Setup** and choose the FCs you want to see. Set each fleet's target and assign submarine roles. Visibility and favorites save automatically; target, strategy, and assignment edits use **Save changes**.
 3. For farming submarines, optionally pin a route, adjust each collection delay, choose a fuel source and set safety stock. Open **Operations → Shopping list** and choose 1, 3, 6 or 12 months to total purchases across matching FCs.
 4. Check **Leveling** for readiness forecasts, **Unlocks** for discovery paths, and **Income** for recorded salvage returns and current-farming income projections.
 5. Use **Settings** for global preferences. Select **Save changes** to apply staged edits or **Discard changes** to abandon them.
+6. Log in on each character on their home world to record their regular bags automatically. Open each FC chest tab and each retainer's inventory for a couple of seconds. Check **Inventory → Stored parts** for the counts. Choose **Next change → Missing only** to see which replacements you still need.
+7. Open **Inventory → Craft list** for combined quantities. Choose **Next change only** or **Full profile**, then **Copy list**. For an FC with a special farming build, choose **Farming build** in **FC Setup** or **Inventory → Watchlist** and select **Apply build**.
 
 New installations start with target rank **90**, **Recommended** leveling, FC-wide simulation, a **120-minute** collection delay, and a **20-second per-FC** calculation limit. Updates preserve existing settings. **Reset defaults** opens a confirmed, staged preview that you can review before saving.
 
@@ -120,6 +125,6 @@ For core-only validation with the .NET 10 SDK:
 dotnet test tests/SubmarineEtaPlanner.Tests/SubmarineEtaPlanner.Tests.csproj --configuration Release
 ```
 
-See the [Public Release Checklist](docs/PUBLIC_RELEASE_CHECKLIST.md) for release preparation and the [D17 Submission Template](docs/D17_SUBMISSION.md) for official Dalamud submissions. This release is named **1.2.18**, with **1.2.18.0** used in the plugin's four-part assembly and repository version fields.
+See the [Public Release Checklist](docs/PUBLIC_RELEASE_CHECKLIST.md) for release preparation and the [D17 Submission Template](docs/D17_SUBMISSION.md) for official Dalamud submissions. This release is named **1.2.19**, with **1.2.19.0** used in the plugin's four-part assembly and repository version fields.
 
 See the [Changelog](CHANGELOG.md) for release history.

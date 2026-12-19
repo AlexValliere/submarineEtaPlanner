@@ -5,6 +5,7 @@ using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using SubmarineEtaPlanner.Fuel;
 using SubmarineEtaPlanner.Balances;
+using SubmarineEtaPlanner.Parts;
 using SubmarineEtaPlanner.Planner;
 using SubmarineEtaPlanner.SubmarineTrackerRuntime;
 using SubmarineEtaPlanner.SubmarineTrackerCompat;
@@ -66,11 +67,14 @@ public sealed class Plugin : IDalamudPlugin
     private readonly PlannerTypography typography;
     private readonly FuelObservationCoordinator fuelObservationCoordinator;
     private readonly BalanceObservationCoordinator balanceObservationCoordinator;
+    private readonly PartObservationCoordinator partObservationCoordinator;
     private readonly List<string> fuelObservationWarnings = [];
     private readonly List<string> balanceObservationWarnings = [];
+    private readonly List<string> partObservationWarnings = [];
     private readonly Dalamud.Interface.Windowing.WindowSystem windowSystem = new(InternalName);
     private int loggedFuelObservationWarningCount;
     private int loggedBalanceObservationWarningCount;
+    private int loggedPartObservationWarningCount;
 
     public Plugin()
     {
@@ -96,6 +100,14 @@ public sealed class Plugin : IDalamudPlugin
                 PluginInterface.GetPluginConfigDirectory(), "gil-balances.json")),
             this.balanceObservationWarnings);
         LogBalanceObservationWarnings();
+
+        this.partObservationCoordinator = new PartObservationCoordinator(
+            new DalamudPartInventoryReader(ClientState, PlayerState, Framework, GameGui, Data),
+            new JsonPartObservationStore(Path.Combine(
+                PluginInterface.GetPluginConfigDirectory(), "submarine-parts.json")),
+            this.partObservationWarnings,
+            fcId => DalamudInventoryAccess.ReadCurrentFcLabel(PlayerState, fcId));
+        LogPartObservationWarnings();
 
         ISubmarineCatalog catalog = new DalamudSubmarineCatalog(Data, PluginInterface.AssemblyLocation.DirectoryName!, Log);
         var stateReader = new SubmarineTrackerStateReader(new DalamudSalvageValueCatalog(Data));
@@ -124,6 +136,7 @@ public sealed class Plugin : IDalamudPlugin
             () => this.balanceObservationCoordinator.StorageStatus,
             (characterId, included) => this.balanceObservationCoordinator.SetWalletIncluded(characterId, included),
             characterId => this.balanceObservationCoordinator.ForgetCharacter(characterId),
+            this.partObservationCoordinator,
             GetSubmarineTrackerState,
             OpenSubmarineTrackerInstaller);
         this.windowSystem.AddWindow(this.plannerWindow);
@@ -155,8 +168,10 @@ public sealed class Plugin : IDalamudPlugin
         this.typography.Dispose();
         this.fuelObservationCoordinator.Dispose();
         this.balanceObservationCoordinator.Dispose();
+        this.partObservationCoordinator.Dispose();
         LogFuelObservationWarnings();
         LogBalanceObservationWarnings();
+        LogPartObservationWarnings();
     }
 
     private void OnFrameworkUpdate(IFramework framework)
@@ -180,6 +195,22 @@ public sealed class Plugin : IDalamudPlugin
         {
             Log.Error(ex, "Failed to update locally observed gil balances.");
         }
+
+        try
+        {
+            this.partObservationCoordinator.Tick(DateTimeOffset.UtcNow);
+            LogPartObservationWarnings();
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "Failed to update locally observed submarine parts.");
+        }
+    }
+
+    private void LogPartObservationWarnings()
+    {
+        while (this.loggedPartObservationWarningCount < this.partObservationWarnings.Count)
+            Log.Warning("{Warning}", this.partObservationWarnings[this.loggedPartObservationWarningCount++]);
     }
 
     private void LogFuelObservationWarnings()

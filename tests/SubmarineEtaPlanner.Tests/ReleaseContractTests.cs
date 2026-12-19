@@ -18,7 +18,7 @@ public sealed class ReleaseContractTests
         var repoManifest = repoDocument.RootElement[0];
         var sourceManifest = sourceDocument.RootElement;
         const string expectedPunchline = "Plan and monitor your Free Company submarine fleets.";
-        const string expectedDescription = "Plan Free Company submarine operations from local SubmarineTracker data: choose which tracked FCs to show, prioritize returns and next actions, forecast leveling and sector unlocks, review recorded salvage income and project future farming earnings, track locally observed character wallets and FC chest gil, configure farming routes, and estimate ceruleum fuel runway. Requires Submarine Tracker to be installed and enabled. Open it with /seta. The installer icon was created with AI assistance.";
+        const string expectedDescription = "Plan submarine builds and see which parts to craft across your Free Companies, even before you have a workshop. Track parts and gil locally. Enable Submarine Tracker to monitor returns and fitted parts, forecast leveling and sector unlocks, review salvage income, project farming earnings, plan routes and estimate fuel needs. Open with /seta. The installer icon was created with AI assistance.";
 
         foreach (var propertyName in new[] { "Author", "Name", "Punchline", "Description", "InternalName", "ApplicableVersion", "RepoUrl", "IconUrl" })
             Assert.Equal(sourceManifest.GetProperty(propertyName).GetString(), repoManifest.GetProperty(propertyName).GetString());
