@@ -12,10 +12,9 @@ public sealed partial class PlannerWindow
     private sealed record CraftLine(string Part, string Total, string Breakdown, string Details);
     private sealed record CraftListDisplay(int Visible, string Heading, string[] Warnings, CraftLine[] Lines);
 
-    private CraftListDisplay BuildCraftList(PartPlan[] plans)
+    private static CraftListDisplay BuildCraftList(PartPlan[] visible)
     {
         // The per-FC search field must never silently narrow a watchlist total.
-        var visible = plans.Where(plan => this.configuration.IsFcVisible(plan.Fleet.FcIdKey)).ToArray();
         var summary = PartCraftSummary.Create(visible);
         var duplicateTags = visible.GroupBy(plan => plan.Fleet.FreeCompanyTag, StringComparer.OrdinalIgnoreCase)
             .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -57,19 +56,19 @@ public sealed partial class PlannerWindow
         ImGui.Checkbox("FC breakdown", ref this.showCraftBreakdown);
 
         var cache = GetPartPlans(current);
-        var list = cache.CraftList ??= BuildCraftList(cache.Plans);
+        var list = cache.CraftList ??= BuildCraftList(cache.CraftingPlans);
 #if PLANNER_DEV
         this.drawFleetCount = list.Visible;
 #endif
-        var hidden = cache.Plans.Length - list.Visible;
-        if (hidden > 0)
-            PlannerUi.WrappedText($"{SourceCount(hidden, "watched FC")} hidden in FC Setup and excluded.", PlannerUi.Muted);
+        if (cache.Hidden > 0)
+            PlannerUi.WrappedText($"{SourceCount(cache.Hidden, "watched FC")} hidden in FC Setup and excluded.", PlannerUi.Muted);
+        if (DrawIgnoredCompanies(cache)) return;
         if (list.Visible == 0)
         {
             DrawWatchlistShortcut();
             return;
         }
-        PlannerUi.WrappedText("All visible watched FCs. Each uses its own fitted parts and recorded stock.", PlannerUi.Muted);
+        PlannerUi.WrappedText("Each included FC uses its own fitted parts and recorded stock.", PlannerUi.Muted);
         foreach (var warning in list.Warnings) PlannerUi.WrappedText(warning, PlannerUi.Amber);
         if (list.Lines.Length == 0)
         {

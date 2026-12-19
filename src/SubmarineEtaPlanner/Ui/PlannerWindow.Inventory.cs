@@ -13,8 +13,9 @@ public sealed partial class PlannerWindow
     private PartObservation? confirmForgetParts;
 
     private sealed record InventoryCache(EtaPlannerSnapshot? Snapshot, EtaSettings Settings,
-        IReadOnlyList<PartObservation> Sources, bool FullProfile, PartPlan[] Plans)
+        IReadOnlyList<PartObservation> Sources, bool FullProfile, PartPlan[] Plans, int Hidden)
     {
+        public PartPlan[] CraftingPlans { get; } = Plans.Where(plan => !plan.IgnoreForCrafting).ToArray();
         public CraftListDisplay? CraftList { get; set; }
     }
     private InventoryCache? inventoryCache;
@@ -30,10 +31,11 @@ public sealed partial class PlannerWindow
             || !ReferenceEquals(cache.Sources, sources) || cache.FullProfile != full)
         {
             var planner = new PartInventoryPlanner(settings, this.catalog.MaximumRank, sources);
-            var plans = this.configuration.PartWatchlist.Resolve(current?.FreeCompanies ?? [])
+            var watched = this.configuration.PartWatchlist.Resolve(current?.FreeCompanies ?? []).ToArray();
+            var plans = watched.Where(item => this.configuration.IsFcVisible(item.Fleet.FcIdKey))
                 .Select(item => planner.Plan(item.Fleet, this.configuration.GetFcPreferences(item.Fleet.FcIdKey),
                     full, item.TargetSize) with { WaitingForTracker = item.Waiting }).ToArray();
-            this.inventoryCache = cache = new(current, settings, sources, full, plans);
+            this.inventoryCache = cache = new(current, settings, sources, full, plans, watched.Length - plans.Length);
         }
         return cache;
     }
@@ -95,11 +97,12 @@ public sealed partial class PlannerWindow
         }
         var missingOnly = !stored && this.inventoryMissingOnly;
         var search = this.inventorySearch.Trim();
-        var matches = GetPartPlans(current).Plans
-            .Where(plan => this.configuration.IsFcVisible(plan.Fleet.FcIdKey)
-                && (FleetPresentationFiltering.MatchesSearch(plan.Fleet, search)
+        var cache = GetPartPlans(current);
+        if (!stored && DrawIgnoredCompanies(cache)) return;
+        var matches = (stored ? cache.Plans : cache.CraftingPlans)
+            .Where(plan => FleetPresentationFiltering.MatchesSearch(plan.Fleet, search)
                     || plan.Sources.Any(source => source.CharacterName.Contains(search, StringComparison.OrdinalIgnoreCase)
-                        || source.RetainerName.Contains(search, StringComparison.OrdinalIgnoreCase)))).ToArray();
+                        || source.RetainerName.Contains(search, StringComparison.OrdinalIgnoreCase))).ToArray();
 #if PLANNER_DEV
         this.drawFleetCount = matches.Length;
 #endif
@@ -151,7 +154,9 @@ public sealed partial class PlannerWindow
             ImGui.PushID(fc.FcIdKey);
             if (!stored && this.configuration.GetFcPreferences(fc.FcIdKey).FarmingBuildOverride is { } build)
                 PlannerUi.WrappedText($"Farming build · {build} · Edit in Watchlist", PlannerUi.Teal);
-            if (plan.WaitingForTracker)
+            if (plan.IgnoreForCrafting)
+                PlannerUi.WrappedText("Ignored for crafting · Stock still updates. Change this in Watchlist.", PlannerUi.Muted);
+            else if (plan.WaitingForTracker)
                 PlannerUi.WrappedText("Previously tracked submarines are unavailable. Waiting for Tracker before estimating shortages.", PlannerUi.Amber);
             var planned = plan.Refits.Count(sub => sub.IsPlanned);
             if (planned > 0)
@@ -171,6 +176,21 @@ public sealed partial class PlannerWindow
             ImGui.Spacing();
             ImGui.PopID();
         }
+    }
+
+    private bool DrawIgnoredCompanies(InventoryCache cache)
+    {
+        var ignored = cache.Plans.Length - cache.CraftingPlans.Length;
+        if (ignored == 0) return false;
+        PlannerUi.WrappedText($"{SourceCount(ignored, "FC")} ignored for crafting. Stock is still available in Stored parts.", PlannerUi.Muted);
+        PlannerUi.SameLineIfFits("Edit watchlist");
+        if (ImGui.SmallButton("Edit watchlist"))
+        {
+            this.inventoryView = InventoryView.Watchlist;
+            this.watchlistSearch = string.Empty;
+        }
+        // Avoid reporting a clean bill of materials when every visible FC opted out.
+        return cache.CraftingPlans.Length == 0;
     }
 
     private static string SourceCount(int count, string label) => $"{count} {label}{(count == 1 ? "" : "s")}";

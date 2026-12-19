@@ -47,6 +47,9 @@ public sealed class FcPreferences
     /// <summary>Inventory target for farming submarines. Null follows the saved rank profile.</summary>
     public string? FarmingBuildOverride { get; set; }
 
+    /// <summary>Keep recorded stock and fleet settings while skipping part requirements for this FC.</summary>
+    public bool IgnoreForCrafting { get; set; }
+
     /// <summary>
     /// The sole authority for selecting the fuel-stock source. Automatic ignores both saved values, resolves
     /// dynamically, and never persists a selected character. Character uses only the saved holder without

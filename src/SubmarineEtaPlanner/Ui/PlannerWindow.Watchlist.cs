@@ -47,6 +47,18 @@ public sealed partial class PlannerWindow
         this.saveConfiguration();
     }
 
+    private void DrawIgnoreForCrafting(string fcIdKey)
+    {
+        var preferences = this.configuration.GetFcPreferences(fcIdKey);
+        var ignore = preferences.IgnoreForCrafting;
+        if (ImGui.Checkbox("Ignore for crafting", ref ignore))
+        {
+            preferences.IgnoreForCrafting = ignore;
+            SaveWatchlist();
+        }
+        PlannerUi.Tooltip("Skip this FC in Next change, Full profile and Craft list. Stored parts and fleet forecasts stay available. Saves immediately.");
+    }
+
     private string InventoryHeaderStatus()
     {
         var count = this.configuration.PartWatchlist.Companies.Count(item => item.Watching);
@@ -78,7 +90,7 @@ public sealed partial class PlannerWindow
             if (!known.Any(item => item.GameFreeCompanyId == recorded.GameFreeCompanyId)) known.Add(recorded);
         var candidates = known.OrderByDescending(item => currentId is > 0 && item.GameFreeCompanyId == currentId)
             .ThenBy(item => item.DisplayName, StringComparer.OrdinalIgnoreCase).ToArray();
-        PlannerUi.WrappedText("The watchlist controls Inventory only. Set the total fleet size to include submarines you still plan to build.", PlannerUi.Muted);
+        PlannerUi.WrappedText("Fleet size includes planned submarines. Ignore for crafting keeps stock visible without recommending part changes.", PlannerUi.Muted);
         var auto = list.AutoWatchNewFcs;
         if (ImGui.Checkbox("Automatically add new Tracker FCs", ref auto))
         {
@@ -192,10 +204,13 @@ public sealed partial class PlannerWindow
         var status = row.Unlinked ? "Unlinked plan"
             : row.FromTracker ? $"{row.LastTrackedCount} tracked" : "Awaiting first submarine";
         if (current) status += " · Current FC";
+        ImGui.AlignTextToFramePadding();
         PlannerUi.WrappedText(row.DisplayName, PlannerUi.Teal);
         if (row.GameFreeCompanyId is { } id) PlannerUi.Tooltip($"FC ID · {id}");
         PlannerUi.SameLineIfFits(status);
         PlannerUi.WrappedText(status, PlannerUi.Muted);
+        PlannerUi.SameLineIfFits("Ignore for crafting", ImGui.GetFrameHeight());
+        DrawIgnoreForCrafting(row.FcIdKey);
         if (!this.configuration.IsFcVisible(row.FcIdKey))
         {
             PlannerUi.WrappedText("Hidden in FC Setup", PlannerUi.Amber);
@@ -251,10 +266,13 @@ public sealed partial class PlannerWindow
             if (this.linkingCompany is { } link && link.Plan == row.FcIdKey &&
                 candidates.FirstOrDefault(fc => fc.FcIdKey == link.Destination) is { } destination)
             {
-                var existing = this.configuration.GetFcPreferences(destination.FcIdKey).FarmingBuildOverride;
+                var targetPreferences = this.configuration.GetFcPreferences(destination.FcIdKey);
+                var existing = targetPreferences.FarmingBuildOverride;
                 var mergeBuild = existing is null ? "" : $" Keep the FC’s {existing} farming build.";
                 var size = Math.Max(destination.LastTrackedCount, list.LinkedFleetSize(row, destination));
                 PlannerUi.WrappedText($"Merge this plan into {destination.DisplayName}? Fleet size · {size}.{mergeBuild}", PlannerUi.Amber);
+                if (targetPreferences.IgnoreForCrafting || this.configuration.GetFcPreferences(row.FcIdKey).IgnoreForCrafting)
+                    PlannerUi.WrappedText("The linked FC will be ignored for crafting.", PlannerUi.Muted);
                 if (ImGui.SmallButton("Confirm link") && this.configuration.LinkPartPlan(row, destination))
                 {
                     this.watchlistNotice = $"Linked to {destination.DisplayName}.";

@@ -78,9 +78,10 @@ public sealed partial class PlannerWindow
             }
         }
 
-        using (PlannerUi.SettingRow("Inventory", "Choose a farming build for this FC’s parts list. Forecasts still use fitted parts for farming."))
+        using (PlannerUi.SettingRow("Inventory", "Ignore this FC’s crafting needs while keeping stored parts and forecasts. This checkbox saves immediately."))
         {
             ImGui.PushID(selected.FcIdKey);
+            DrawIgnoreForCrafting(selected.FcIdKey);
             DrawFarmingBuildButton(selected.FcIdKey);
             DrawFarmingBuildEditor(selected.FcIdKey);
             ImGui.PopID();

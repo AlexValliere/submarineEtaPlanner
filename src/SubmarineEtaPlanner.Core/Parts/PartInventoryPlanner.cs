@@ -18,8 +18,9 @@ internal sealed record PartPlan(FcState Fleet, PartObservation[] Sources, PartBa
 
     public long? StoredTotal(PartSourceKind kind) => this.totals.TryGetValue(kind, out var value) ? value : null;
     public long Missing => Parts.Sum(part => part.Missing);
+    public bool IgnoreForCrafting { get; init; }
     public bool WaitingForTracker { get; init; }
-    public bool Incomplete => WaitingForTracker || Refits.Any(sub => sub.Warning is not null);
+    public bool Incomplete => !IgnoreForCrafting && (WaitingForTracker || Refits.Any(sub => sub.Warning is not null));
 }
 
 /// <summary>One saved profile and set of observed sources, independent of the ETA simulation preset.</summary>
@@ -62,6 +63,30 @@ internal sealed class PartInventoryPlanner
         var characters = stock.Where(source => source.IsCharacter).ToArray();
         var retainers = stock.Where(source => source.IsRetainer).ToArray();
 
+        // Stock remains available even when the FC keeps its current mix of fitted builds.
+        SubmarineRefits[] refits = preferences.IgnoreForCrafting
+            ? [] : PlanRefits(fleet, preferences, fullProfile, plannedFleetSize);
+        var needed = new Dictionary<int, int>();
+        foreach (var sub in refits)
+        {
+            if (sub.Changes.Count == 0) continue;
+            // Count each replacement once per submarine, even if the build switches back.
+            var replacements = sub.Changes.SelectMany(change => change.Added);
+            foreach (var id in replacements.Except(SubmarineParts.Slots(sub.Submarine.BuildParts)))
+                needed[id] = needed.GetValueOrDefault(id) + 1;
+        }
+
+        var peak = PeakAdditionalParts(refits);
+        var parts = needed.Keys.Union(stock.SelectMany(source => source.Counts.Keys))
+            .Select(id => new PartBalance(id, needed.GetValueOrDefault(id), needed.GetValueOrDefault(id) - peak.GetValueOrDefault(id),
+                Count(chest, id), Count(characters, id), Count(retainers, id)))
+            .OrderByDescending(part => part.Missing > 0)
+            .ThenBy(part => part.PartId).ToArray();
+        return new(fleet, stock, parts, refits) { IgnoreForCrafting = preferences.IgnoreForCrafting };
+    }
+
+    private SubmarineRefits[] PlanRefits(FcState fleet, FcPreferences preferences, bool fullProfile, int plannedFleetSize)
+    {
         // The global profile stays intact for other FCs and explicitly leveling submarines.
         // Split a profile range at the farming threshold even if it has no change there.
         var automatic = this.builds;
@@ -99,23 +124,7 @@ internal sealed class PartInventoryPlanner
             refits[index] = PlanSubmarine(starter, fullProfile, automatic, isPlanned: true);
         }
 
-        var needed = new Dictionary<int, int>();
-        foreach (var sub in refits)
-        {
-            if (sub.Changes.Count == 0) continue;
-            // Count each replacement once per submarine, even if the build switches back.
-            var replacements = sub.Changes.SelectMany(change => change.Added);
-            foreach (var id in replacements.Except(SubmarineParts.Slots(sub.Submarine.BuildParts)))
-                needed[id] = needed.GetValueOrDefault(id) + 1;
-        }
-
-        var peak = PeakAdditionalParts(refits);
-        var parts = needed.Keys.Union(stock.SelectMany(source => source.Counts.Keys))
-            .Select(id => new PartBalance(id, needed.GetValueOrDefault(id), needed.GetValueOrDefault(id) - peak.GetValueOrDefault(id),
-                Count(chest, id), Count(characters, id), Count(retainers, id)))
-            .OrderByDescending(part => part.Missing > 0)
-            .ThenBy(part => part.PartId).ToArray();
-        return new(fleet, stock, parts, refits);
+        return refits;
     }
 
     private static long? Count(PartObservation[] sources, int id)

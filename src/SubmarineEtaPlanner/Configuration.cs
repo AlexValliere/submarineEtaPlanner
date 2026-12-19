@@ -102,6 +102,7 @@ public sealed class Configuration : IPluginConfiguration
             !FreeCompanyPreferences.TryGetValue(oldKey, out var previous)) return;
         var destination = GetFcPreferences(newKey);
         destination.Favorite |= previous.Favorite;
+        destination.IgnoreForCrafting |= previous.IgnoreForCrafting;
         destination.FarmingBuildOverride ??= previous.FarmingBuildOverride;
     }
 

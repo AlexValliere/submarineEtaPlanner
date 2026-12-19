@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.21
+
+- In **Inventory → Watchlist**, select **Ignore for crafting** for any FC to exclude its shortages from **Next change**, **Full profile** and **Craft list**. Its stored parts stay visible and other pages are unchanged.
+
 ## 1.2.20
 
 - New FCs in **Inventory → Watchlist** default to four submarines. Existing plans keep their saved fleet size.
