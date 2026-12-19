@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.20
 
 - New FCs in **Inventory → Watchlist** default to four submarines. Existing plans keep their saved fleet size.
 
