@@ -10,7 +10,7 @@ repository = "https://github.com/AlexValliere/submarineEtaPlanner.git"
 commit = "<exact-public-release-commit>"
 owners = ["AlexValliere"]
 project_path = "src/SubmarineEtaPlanner"
-changelog = "Version 1.2.20 defaults new FCs in Inventory → Watchlist to four submarines. Tracked submarines count toward that total. Existing plans keep their saved fleet size."
+changelog = "Version 1.2.21 adds Ignore for crafting in Inventory → Watchlist. Select it for an FC to exclude its shortages from Next change, Full profile and Craft list. Its stored parts stay visible and other pages are unchanged."
 ```
 
 Copy `images/icon.png` to the D17 submission's `images/icon.png`. The current icon is 512×512 and AI-generated; either replace it with a genuinely human-created icon or keep the disclosure below.

@@ -176,6 +176,12 @@ As Tracker finds submarines, each takes one planned slot. With a target of four 
 
 Watchlist changes save immediately. Planned submarines affect Inventory only. FCs hidden in **FC Setup** stay hidden in part totals until you choose **Show FC**, which restores visibility on all fleet pages.
 
+### Keeping an FC’s current builds
+
+If an FC’s submarines use different builds and you want to keep them as they are, check **Ignore for crafting** beside the FC in **Inventory → Watchlist** or under **FC Setup → Inventory**. The choice saves immediately. The FC stays on the watchlist, and its bags, chest and retainers continue to update in **Stored parts**.
+
+The planner skips that FC in **Next change**, **Full profile**, **Missing only** and the **Craft list**, including copied totals. Its stock stays with that FC. Fleet visibility, roles, forecasts, fuel and income are unchanged. Clear the checkbox to resume planning with the saved fleet size and farming build. When linking a plan, the resulting FC stays ignored if either entry was ignored.
+
 ### Choosing an FC’s farming build
 
 Open **FC Setup** for a tracked FC or **Inventory → Watchlist** for any watched FC. Select **Farming build**, then **Use a fitted build…** to copy a tracked submarine's equipment, or enter a code in hull, stern, bow, bridge order. Check the part names and choose **Apply build**. **Use profile** clears the override. Both actions save immediately, independently of other FC Setup edits.
@@ -188,7 +194,7 @@ A name-only plan keeps its farming build when linked, unless the destination FC 
 
 ### Combining shortages across FCs
 
-Open **Inventory → Craft list**. **Next change only** includes each submarine’s next replacement or starter set. **Full profile** includes all remaining upgrades. The list always covers every visible watched FC, even when a search narrows another Inventory view.
+Open **Inventory → Craft list**. **Next change only** includes each submarine’s next replacement or starter set. **Full profile** includes all remaining upgrades. The list covers visible watched FCs unless you selected **Ignore for crafting**. A search in another Inventory view leaves these totals unchanged.
 
 Each FC uses its own fitted parts and recorded stock first. If one FC is short two Unkiu bows and another is short one, the list shows three. Spare bows in a third FC stay with that FC. Hover a part to see quantities by FC and world. **FC breakdown** toggles the individual shares on screen and in **Copy list**.
 

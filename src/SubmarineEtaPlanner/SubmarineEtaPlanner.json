@@ -7,7 +7,7 @@
   "ApplicableVersion": "any",
   "RepoUrl": "https://github.com/AlexValliere/submarineEtaPlanner",
   "IconUrl": "https://alexvalliere.github.io/submarineEtaPlanner/images/icon.png",
-  "Changelog": "Version 1.2.20 defaults new FCs in Inventory → Watchlist to four submarines. Tracked submarines count toward that total. Existing plans keep their saved fleet size.",
+  "Changelog": "Version 1.2.21 adds Ignore for crafting in Inventory → Watchlist. Select it for an FC to exclude its shortages from Next change, Full profile and Craft list. Its stored parts stay visible and other pages are unchanged.",
   "Tags": [
     "Submarine",
     "ETA",
