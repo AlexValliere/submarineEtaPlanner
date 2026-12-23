@@ -62,6 +62,12 @@ public sealed class FcPreferences
     /// </summary>
     public int? ManualCeruleumTanks { get; set; } = 0;
 
+    /// <summary>When that count was entered. Null for one saved by an earlier version, which has to be entered once more.</summary>
+    public DateTimeOffset? ManualCountedAtUtc { get; set; }
+
+    /// <summary>The return time of every submarine that was away at that moment, by submarine. Their tanks were gone already.</summary>
+    public Dictionary<long, DateTimeOffset> ManualCountVoyages { get; set; } = [];
+
     public int? CeruleumReserve { get; set; }
 
     public Dictionary<long, SubmarinePreferences> Submarines { get; set; } = [];
@@ -93,6 +99,12 @@ internal static class FcPreferencesMigration
         if (preferences.ManualCeruleumTanks is null or < 0)
         {
             preferences.ManualCeruleumTanks = 0;
+            changed = true;
+        }
+
+        if (preferences.ManualCountVoyages is null)
+        {
+            preferences.ManualCountVoyages = [];
             changed = true;
         }
 

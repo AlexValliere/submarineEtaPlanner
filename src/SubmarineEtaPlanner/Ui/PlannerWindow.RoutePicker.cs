@@ -21,7 +21,7 @@ public sealed partial class PlannerWindow
     private void OpenRoutePicker(SubmarineState submarine)
     {
         this.routePickerSubmarineId = submarine.SubmarineId;
-        SetStops(this.setupSubmarineDrafts.GetValueOrDefault(submarine.SubmarineId)?.PinnedFarmingRoute ?? submarine.CurrentRoute);
+        SetStops(this.setupSubmarineDrafts.GetValueOrDefault(submarine.SubmarineId)?.PinnedFarmingRoute ?? submarine.LastRoute);
         this.routePickerSearch = string.Empty;
         this.openRoutePicker = true;
     }
@@ -100,8 +100,8 @@ public sealed partial class PlannerWindow
                 Apply(null);
                 Close();
             }
-            PlannerUi.Tooltip(submarine.CurrentRoute.Count > 0
-                ? $"Go back to repeating the last route you sent: {FormatCompactRoute(submarine.CurrentRoute)}" : "Go back to repeating the last route you send");
+            PlannerUi.Tooltip(submarine.LastRoute.Count > 0
+                ? $"Go back to repeating the last route you sent: {FormatCompactRoute(FarmingRoutePlanResolver.OrderedLastRoute(submarine, this.routeSelectionCatalog))}" : "Go back to repeating the last route you send");
         }
         ImGui.SameLine();
         if (ImGui.Button("Cancel")) Close();

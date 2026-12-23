@@ -9,7 +9,11 @@ internal sealed record PartBalance(int PartId, int Needed, int Reused, long? Che
 internal sealed record PartChange(int Rank, string Build, int[] Added, int[] Removed);
 
 internal sealed record SubmarineRefits(SubmarineState Submarine, bool Paused, IReadOnlyList<PartChange> Changes,
-    string? Warning = null, bool IsPlanned = false);
+    string? Warning = null, bool IsPlanned = false)
+{
+    /// <summary>A farmer without a farming build to change to. What it has fitted is right.</summary>
+    public bool KeepsParts { get; init; }
+}
 
 internal sealed record PartPlan(FcState Fleet, PartObservation[] Sources, PartBalance[] Parts, SubmarineRefits[] Refits)
 {
@@ -57,12 +61,14 @@ internal sealed class PartInventoryPlanner
     private readonly ILookup<ulong, PartObservation> sources;
     private readonly int maximumRank;
     private readonly EtaSettings settings;
+    private readonly bool levelingOnly;
 
     public PartInventoryPlanner(EtaSettings settings, int maximumRank,
         IReadOnlyList<PartObservation> observations)
     {
         this.settings = settings;
         this.maximumRank = maximumRank;
+        this.levelingOnly = BuildSteps.IsDefault(settings.BuildProfile);
         this.sources = observations.ToLookup(source => source.FreeCompanyId);
         // Resolve gaps and overlaps exactly as the custom strategy does. Keep only change points.
         for (var rank = 1; rank <= maximumRank; rank++)
@@ -113,13 +119,14 @@ internal sealed class PartInventoryPlanner
 
     private SubmarineRefits[] PlanRefits(FcState fleet, FcPreferences preferences, bool fullProfile, int plannedFleetSize)
     {
+        var target = EffectiveEtaSettingsResolver.ResolveTargetRank(this.settings, preferences.TargetRankOverride, this.maximumRank);
+        var automatic = this.builds;
+        // The builds before the target rank are for leveling. Asking a farmer for them would undo the parts it farms with.
+        List<BuildStep> farming = this.levelingOnly ? [] : [.. this.builds.Where(build => build.Rank >= target)];
         // The global profile stays intact for other FCs and explicitly leveling submarines.
         // Split a profile range at the farming threshold even if it has no change there.
-        var automatic = this.builds;
-        var farming = this.builds;
         if (SubmarineParts.TryParseFarmingBuild(preferences.FarmingBuildOverride, out var partsOverride))
         {
-            var target = EffectiveEtaSettingsResolver.ResolveTargetRank(this.settings, preferences.TargetRankOverride, this.maximumRank);
             var step = new BuildStep(1, CurrentBuildCodeFormatter.Format(SubmarineParts.Format(partsOverride)),
                 SubmarineParts.Slots(partsOverride));
             farming = [step];
@@ -139,7 +146,7 @@ internal sealed class PartInventoryPlanner
                 SubmarineAssignment.Paused => new SubmarineRefits(sub, true, []),
                 SubmarineAssignment.Farming => PlanSubmarine(sub, fullProfile, farming),
                 SubmarineAssignment.Leveling => PlanSubmarine(sub, fullProfile, this.builds),
-                _ => PlanSubmarine(sub, fullProfile, automatic),
+                _ => PlanSubmarine(sub, fullProfile, sub.Rank >= target ? farming : automatic),
             };
         }
         for (var index = tracked; index < refits.Length; index++)
@@ -185,8 +192,9 @@ internal sealed class PartInventoryPlanner
 
         int[] current = isPlanned ? [] : SubmarineParts.Slots(sub.BuildParts);
         var changes = new List<PartChange>();
+        // -1 when no build of this profile has started yet.
         var first = profile.FindLastIndex(build => build.Rank <= sub.Rank);
-        for (var index = first; index < profile.Count; index++)
+        for (var index = Math.Max(0, first); index < profile.Count; index++)
         {
             var (rank, code, target) = profile[index];
             rank = Math.Max(rank, sub.Rank);
@@ -197,6 +205,6 @@ internal sealed class PartInventoryPlanner
             if (!fullProfile) break;
             current = target;
         }
-        return new(sub, false, changes, IsPlanned: isPlanned);
+        return new(sub, false, changes, IsPlanned: isPlanned) { KeepsParts = first < 0 && changes.Count == 0 };
     }
 }

@@ -51,7 +51,11 @@ public static class FuelStockPresentation
         }
 
         if (stock.Source == FuelStockSourceKind.Manual)
-            return new FuelStockSourcePresentation($"{FormatTanks(tanks)} tanks, entered by you", null);
+            return new FuelStockSourcePresentation(
+                stock.EnteredTanks is { } entered && entered != tanks
+                    ? $"{FormatTanks(tanks)} tanks left of the {FormatTanks(entered)} you entered" : $"{FormatTanks(tanks)} tanks, entered by you",
+                stock.ObservedAtUtc is not { } enteredAt ? null
+                    : $"Entered {FormatAge(enteredAt, now)}" + (stock.CountNote is { } note ? $". {note}" : ""));
 
         var held = $"{FormatTanks(tanks)} tanks on {CharacterLabel(stock.CharacterName, stock.World)}";
         return new FuelStockSourcePresentation(held,

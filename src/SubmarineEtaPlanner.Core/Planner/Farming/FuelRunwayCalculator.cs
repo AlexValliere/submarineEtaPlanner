@@ -39,12 +39,16 @@ public static class FuelRunwayCalculator
     public static readonly TimeSpan DefensiveSimulationHorizon = TimeSpan.FromDays(3650);
 
     private const int MaximumDepartureGroups = 100_000;
+
+    /// <param name="activeFarmingSubmarineCount">How many submarines have to be in <paramref name="farmingCycles"/> for it to be complete.</param>
+    /// <param name="departures">When the voyages under way left, for every submarine of the FC whatever its role.</param>
     public static FuelRunwayForecast Calculate(
         ResolvedFuelStock stock,
         IReadOnlyList<FarmingCyclePlan> farmingCycles,
         int activeFarmingSubmarineCount,
         int? fixedReserve,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        IEnumerable<DateTimeOffset?>? departures = null)
     {
         ArgumentNullException.ThrowIfNull(stock);
         ArgumentNullException.ThrowIfNull(farmingCycles);
@@ -75,9 +79,8 @@ public static class FuelRunwayCalculator
             .GroupBy(cycle => cycle.SubmarineId)
             .Select(group => group.First())
             .ToArray();
-        var tanksPerDay = usableCycles.Sum(cycle =>
-            cycle.TanksPerVoyage / cycle.FullCycleDuration.TotalDays);
-        var fullDispatchTanks = usableCycles.Sum(cycle => checked((long)cycle.TanksPerVoyage));
+        var tanksPerDay = usableCycles.Sum(cycle => TanksPerDay(cycle, nowUtc));
+        var fullDispatchTanks = usableCycles.Sum(cycle => checked((long)cycle.NextTanks));
         if (fullDispatchTanks > int.MaxValue)
         {
             warnings.Add("The fuel required for one fleet departure exceeds the supported tank count.");
@@ -91,7 +94,7 @@ public static class FuelRunwayCalculator
         if (activeFarmingSubmarineCount == 0)
             warnings.Add("No active farming submarines consume ceruleum tanks.");
 
-        var stockUsability = EvaluateStockUsability(stock, cycles, cyclesAreComplete, warnings);
+        var stockUsability = EvaluateStockUsability(stock, cycles, departures ?? [], cyclesAreComplete, warnings);
         var stockCanDriveForecast = stock.IsAvailable &&
                                     stock.CeruleumTanks is not null &&
                                     stockUsability is FuelStockUsability.Current or
@@ -137,6 +140,10 @@ public static class FuelRunwayCalculator
             warnings.Add(
                 $"The precise refill deadline is beyond the defensive {DefensiveSimulationHorizon.TotalDays:N0}-day simulation horizon.");
         }
+
+        // An average says little once the routes change, and the refill date already follows every planned send.
+        if (usableCycles.Any(cycle => cycle.SendsBefore.Count > 0))
+            approximateRunway = simulation.RefillBeforeUtc is { } refill ? refill - nowUtc : null;
 
         var status = DetermineStatus(simulation.RefillBeforeUtc, simulation.FirstDepartureAtUtc, nowUtc);
         return new FuelRunwayForecast(
@@ -188,12 +195,11 @@ public static class FuelRunwayCalculator
                 cycle.Route.Count == 0 || cycle.RouteSource == FarmingRouteSource.Missing)
                 return null;
 
-            fullResend += cycle.TanksPerVoyage;
-            var first = cycle.NextDepartureAtUtc > nowUtc ? cycle.NextDepartureAtUtc : nowUtc;
-            oneMonth += ScheduledTanks(cycle, first, oneMonthEnd);
-            threeMonths += ScheduledTanks(cycle, first, threeMonthsEnd);
-            sixMonths += ScheduledTanks(cycle, first, sixMonthsEnd);
-            twelveMonths += ScheduledTanks(cycle, first, twelveMonthsEnd);
+            fullResend += cycle.NextTanks;
+            oneMonth += ScheduledTanks(cycle, nowUtc, oneMonthEnd);
+            threeMonths += ScheduledTanks(cycle, nowUtc, threeMonthsEnd);
+            sixMonths += ScheduledTanks(cycle, nowUtc, sixMonthsEnd);
+            twelveMonths += ScheduledTanks(cycle, nowUtc, twelveMonthsEnd);
         }
 
         if (fullResend != forecast.TanksPerFullResend || twelveMonths > long.MaxValue)
@@ -206,18 +212,33 @@ public static class FuelRunwayCalculator
             Math.Max(0, (long)twelveMonths));
     }
 
-    private static Int128 ScheduledTanks(FarmingCyclePlan cycle, DateTimeOffset first, DateTimeOffset end)
+    private static Int128 ScheduledTanks(FarmingCyclePlan cycle, DateTimeOffset now, DateTimeOffset end)
     {
-        var remainingTicks = (end - first).Ticks;
-        if (remainingTicks <= 0) return 0;
+        Int128 tanks = 0;
+        foreach (var send in cycle.SendsBefore)
+            if (send.AtUtc < end) tanks += send.Tanks;
+        var remainingTicks = (end - RepeatsFrom(cycle, now)).Ticks;
+        if (remainingTicks <= 0) return tanks;
         // The last eligible instant is one tick before the end of the window.
         var departures = 1 + (remainingTicks - 1) / cycle.FullCycleDuration.Ticks;
-        return (Int128)departures * cycle.TanksPerVoyage;
+        return tanks + (Int128)departures * cycle.TanksPerVoyage;
     }
+
+    private static DateTimeOffset RepeatsFrom(FarmingCyclePlan cycle, DateTimeOffset now)
+    {
+        var from = cycle.RepeatsFromUtc ?? cycle.NextDepartureAtUtc;
+        return from > now ? from : now;
+    }
+
+    /// <summary>The routes of a leveling submarine change, so the month ahead says more than any one of them.</summary>
+    private static double TanksPerDay(FarmingCyclePlan cycle, DateTimeOffset now)
+        => cycle.SendsBefore.Count == 0 ? cycle.TanksPerVoyage / cycle.FullCycleDuration.TotalDays
+            : (double)ScheduledTanks(cycle, now, AddClamped(now, TimeSpan.FromDays(30))) / 30;
 
     private static FuelStockUsability EvaluateStockUsability(
         ResolvedFuelStock stock,
         IReadOnlyList<FarmingCyclePlan> cycles,
+        IEnumerable<DateTimeOffset?> departures,
         bool cyclesAreComplete,
         ICollection<string> warnings)
     {
@@ -225,6 +246,12 @@ public static class FuelRunwayCalculator
         {
             warnings.Add(stock.UnavailableReason ?? "Ceruleum stock is unavailable.");
             return FuelStockUsability.Unavailable;
+        }
+
+        if (stock.RecountReason is { } recount)
+        {
+            warnings.Add(recount);
+            return FuelStockUsability.StaleAfterKnownDeparture;
         }
 
         if (stock.Source is FuelStockSourceKind.LiveCharacter or FuelStockSourceKind.Manual)
@@ -236,7 +263,7 @@ public static class FuelRunwayCalculator
             return FuelStockUsability.Unavailable;
         }
 
-        if (!cyclesAreComplete || cycles.Any(cycle =>
+        if (!cyclesAreComplete || cycles.Any(cycle => !cycle.IsLeveling &&
                 cycle.CurrentVoyageAlreadyPaid && cycle.CurrentVoyageDepartureAtUtc is null))
         {
             warnings.Add(
@@ -245,9 +272,8 @@ public static class FuelRunwayCalculator
         }
 
         var observedAtUtc = stock.ObservedAtUtc.Value.ToUniversalTime();
-        if (cycles.Any(cycle =>
-                cycle.CurrentVoyageDepartureAtUtc is { } departure &&
-                departure.ToUniversalTime() > observedAtUtc))
+        if (cycles.Select(cycle => cycle.CurrentVoyageDepartureAtUtc).Concat(departures)
+            .Any(departure => departure?.ToUniversalTime() > observedAtUtc))
         {
             warnings.Add("A tracked submarine departed after this stock count was observed.");
             var character = string.IsNullOrWhiteSpace(stock.CharacterName) || string.IsNullOrWhiteSpace(stock.World)
@@ -311,14 +337,7 @@ public static class FuelRunwayCalculator
         if (cycles.Count == 0)
             return new SimulationResult(null, null, HorizonExceeded: false);
 
-        var events = cycles
-            .Select(cycle => new DepartureEvent(
-                cycle.NextDepartureAtUtc.ToUniversalTime() < nowUtc
-                    ? nowUtc
-                    : cycle.NextDepartureAtUtc.ToUniversalTime(),
-                cycle.TanksPerVoyage,
-                cycle.FullCycleDuration))
-            .ToArray();
+        var events = cycles.Select(cycle => Departure(cycle, 0)).ToArray();
         var firstDepartureAtUtc = events.Min(item => item.AtUtc);
         var horizonAtUtc = AddClamped(nowUtc, DefensiveSimulationHorizon);
         long remaining = stock;
@@ -344,14 +363,21 @@ public static class FuelRunwayCalculator
             for (var index = 0; index < events.Length; index++)
             {
                 if (events[index].AtUtc == eventAtUtc)
-                    events[index] = events[index] with
-                    {
-                        AtUtc = AddClamped(events[index].AtUtc, events[index].CycleDuration),
-                    };
+                    events[index] = events[index].Number < events[index].Cycle.SendsBefore.Count
+                        ? Departure(events[index].Cycle, events[index].Number + 1)
+                        : events[index] with { AtUtc = AddClamped(events[index].AtUtc, events[index].Cycle.FullCycleDuration) };
             }
         }
 
         return new SimulationResult(null, firstDepartureAtUtc, HorizonExceeded: true);
+
+        // The planned sends first, then the route that repeats.
+        DepartureEvent Departure(FarmingCyclePlan cycle, int number)
+        {
+            if (number >= cycle.SendsBefore.Count) return new(RepeatsFrom(cycle, nowUtc).ToUniversalTime(), cycle.TanksPerVoyage, number, cycle);
+            var send = cycle.SendsBefore[number];
+            return new(send.AtUtc > nowUtc ? send.AtUtc.ToUniversalTime() : nowUtc, send.Tanks, number, cycle);
+        }
     }
 
     private static FuelRunwayStatus DetermineStatus(
@@ -376,7 +402,7 @@ public static class FuelRunwayCalculator
             : utc + duration;
     }
 
-    private sealed record DepartureEvent(DateTimeOffset AtUtc, int Tanks, TimeSpan CycleDuration);
+    private sealed record DepartureEvent(DateTimeOffset AtUtc, int Tanks, int Number, FarmingCyclePlan Cycle);
 
     private sealed record SimulationResult(
         DateTimeOffset? RefillBeforeUtc,

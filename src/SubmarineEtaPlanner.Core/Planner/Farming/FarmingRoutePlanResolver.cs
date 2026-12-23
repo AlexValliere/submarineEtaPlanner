@@ -4,6 +4,10 @@ public enum FarmingRouteSource
 {
     Pinned,
     CurrentTrackerRoute,
+    /// <summary>The submarine waits in port, and this is the voyage it last came back from.</summary>
+    LastVoyage,
+    /// <summary>The submarine is still leveling, and the forecast says where it goes.</summary>
+    Forecast,
     Missing,
 }
 
@@ -63,7 +67,8 @@ public static class FarmingRoutePlanResolver
         ISubmarineCatalog submarineCatalog,
         IRouteOperationalCatalog operationalCatalog)
     {
-        var (source, route) = SelectRoute(submarine, pinnedRoute);
+        var selection = submarineCatalog as IRouteSelectionCatalog ?? operationalCatalog as IRouteSelectionCatalog;
+        var (source, route) = SelectRoute(submarine, pinnedRoute, selection);
         var build = submarineCatalog.ResolveBuild(submarine.BuildParts, submarine.Rank);
         var buildPresentation = CurrentBuildPresentation.Create(build);
 
@@ -83,10 +88,11 @@ public static class FarmingRoutePlanResolver
         {
             // A saved pin describes a future send. It can become impossible after a
             // build change, even though its duration and fuel cost still calculate.
-            if (source == FarmingRouteSource.Pinned)
+            // In port, the same goes for the last route. It was sailed, so every stop is unlocked and any order will do.
+            var validation = source == FarmingRouteSource.Pinned ? ValidatePin(freeCompany, route, build, selection)
+                : source == FarmingRouteSource.LastVoyage ? selection?.ValidateRoute(selection.OrderStops(route), build, route.ToHashSet()) : null;
+            if (validation is not null)
             {
-                var validation = ValidatePin(freeCompany, route, build,
-                    submarineCatalog as IRouteSelectionCatalog ?? operationalCatalog as IRouteSelectionCatalog);
                 if (!validation.IsRunnable)
                     return new FarmingRoutePlan(submarine.SubmarineId, submarine.Name, source, route,
                         buildPresentation, new RouteFuelProfile(null, false, []), null, validation.Errors);
@@ -127,7 +133,8 @@ public static class FarmingRoutePlanResolver
 
     private static (FarmingRouteSource Source, IReadOnlyList<uint> Route) SelectRoute(
         SubmarineState submarine,
-        IReadOnlyList<uint>? pinnedRoute)
+        IReadOnlyList<uint>? pinnedRoute,
+        IRouteSelectionCatalog? selection)
     {
         if (pinnedRoute is { Count: > 0 })
             return (FarmingRouteSource.Pinned, pinnedRoute.ToArray());
@@ -135,8 +142,16 @@ public static class FarmingRoutePlanResolver
         if (submarine.CurrentVoyageKnown && submarine.CurrentRoute.Count > 0)
             return (FarmingRouteSource.CurrentTrackerRoute, submarine.CurrentRoute.ToArray());
 
+        if (submarine.ReturnAtUtc == DateTimeOffset.MinValue && submarine.LastRoute.Count > 0)
+            return (FarmingRouteSource.LastVoyage, OrderedLastRoute(submarine, selection).ToArray());
+
         return (FarmingRouteSource.Missing, []);
     }
+
+    /// <summary>The voyage history knows the stops but not their order, so they get the one the route picker would use.</summary>
+    internal static IReadOnlyList<uint> OrderedLastRoute(SubmarineState submarine, IRouteSelectionCatalog? selection)
+        => submarine.ReturnAtUtc != DateTimeOffset.MinValue || submarine.RouteBeforePort.Count > 0 || selection is null
+            ? submarine.LastRoute : selection.OrderStops(submarine.LastRoute);
 
     private static RouteFuelProfile SnapshotFuel(RouteFuelProfile fuel)
         => new(

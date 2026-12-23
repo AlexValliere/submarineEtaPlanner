@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.1
+
+- Tanks you enter yourself now go down with every send that SubmarineTracker records. **FC setup** shows how many are left, and asks for a new count when it cannot follow them. A number entered in an earlier version has no date, so enter it once more.
+- Fuel now counts the submarines that level beside your farmers: the refill date, the sends left, the safety stock and **Fuel to buy** all include the voyages planned for them.
+- A farmer you collected but have not sent again keeps its last route, so its FC stays in **Fuel to buy** and in the income forecast without a pin.
+- **Parts** no longer asks farmers to go back to a leveling build. They keep what is fitted, unless you chose a farming build for the FC or your build profile changes at the target rank or later.
+- Leveling no longer avoids a good route because two submarines are already trying the unlock on it. Forecasts can come out several days earlier.
+- Closing the window during a calculation no longer pauses automatic updates. The calculation starts again when you open it.
+
 ## 1.3.0
 
 Every page is reworked around what to do next. Your settings, plans, favorites and recorded stock are kept.

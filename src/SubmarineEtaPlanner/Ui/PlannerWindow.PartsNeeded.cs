@@ -7,7 +7,8 @@ namespace SubmarineEtaPlanner.Ui;
 /// <summary>The parts that are missing, for the next change of each submarine or for all changes to come.</summary>
 public sealed partial class PlannerWindow
 {
-    private const string NeededHelp = "Each submarine is compared with your build profile. A part it keeps costs nothing. What the FC has in storage is used first, " +
+    private const string NeededHelp = "Leveling submarines are compared with your build profile. Farmers keep the parts they have, unless their FC has a farming build " +
+        "or the profile changes at the target rank or later. A part a submarine keeps costs nothing. What the FC has in storage is used first, " +
         "then what comes off its other submarines, if they all gain ranks at the same pace. Nothing is taken from another FC.";
     // The order of the columns. The FC name comes before all of them.
     private static readonly PartNeedSort[] NeedColumns = [PartNeedSort.ToCraft, PartNeedSort.Have, PartNeedSort.Needed, PartNeedSort.NextChange];
@@ -199,7 +200,7 @@ public sealed partial class PlannerWindow
                 continue;
             }
             if (!refit.IsPlanned) x = DrawBuildTiles(x, middle, SubmarineParts.Slots(sub.BuildParts)) + 8f * s;
-            if (refit.Changes.Count == 0) Kit.Text(x, line, refit.Paused ? "Paused, so it keeps its parts" : "Nothing changes", Kit.Faint);
+            if (refit.Changes.Count == 0) Kit.Text(x, line, refit.Paused ? "Paused, so it keeps its parts" : refit.KeepsParts ? "Farming, so it keeps its parts" : "Nothing changes", Kit.Faint);
             foreach (var change in refit.Changes)
             {
                 SubmarineParts.TryParseFarmingBuild(change.Build, out var target);

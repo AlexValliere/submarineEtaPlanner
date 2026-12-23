@@ -1,7 +1,7 @@
 # Submarine ETA Planner
 
 [![Build](https://github.com/AlexValliere/submarineEtaPlanner/actions/workflows/build.yml/badge.svg)](https://github.com/AlexValliere/submarineEtaPlanner/actions/workflows/build.yml)
-[![Version: 1.3.0](https://img.shields.io/badge/version-1.3.0-teal.svg)](CHANGELOG.md)
+[![Version: 1.3.1](https://img.shields.io/badge/version-1.3.1-teal.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-teal.svg)](LICENSE)
 
 Plan your Free Company submarine fleets from one place. See what is ready to collect, what returns next, when leveling fleets should reach their target, how much your current farmers could earn, and how long your farming fuel will last.
@@ -94,7 +94,7 @@ When two sectors share a source, the remaining path repeats that source. On Map 
 - **Forecasts are estimates.** Unlocks use a configurable 33% discovery chance per eligible visit by default. Expected dates and likely ranges describe modeled outcomes; locked sectors are never guaranteed.
 - **Income is recorded gross salvage value.** It uses Submarine Tracker's local loot history and NPC sale prices. It is not net profit or proof of a sale, and missing history cannot be reconstructed.
 - **The income forecast assumes your current farming pace continues.** It uses the last 90 days of matching history, requires 10 returns, and can borrow matching returns from your other visible FCs. **Use returns from one rank lower** keeps an estimate right after a rank up. Submarines without an estimate are named and not counted. Future leveling and expenses are excluded.
-- **Fuel runway is a projection.** It depends on your farming routes, collection delays, reserves, and last known stock. Fuel observations come from the character currently being played and remain available locally after switching characters.
+- **Fuel runway is a projection.** It depends on your farming routes, the voyages planned for submarines that level beside your farmers, collection delays, reserves, and last known stock. A number you enter yourself goes down with every recorded send. Fuel observations come from the character currently being played and remain available locally after switching characters.
 - **Balances are last observed snapshots.** Log in on each character and open each FC chest to record them. Use **Count** to choose which characters are part of the total. A character without an FC adds to the overall total only. After transferring gil, update both sides of the transfer for an accurate total. Retainers are excluded.
 
 See the [user guide](docs/USER_GUIDE.md) for detailed filters and save behavior, income history, calculation limits, unlock probabilities, fuel observations, and data handling.
@@ -148,6 +148,6 @@ For core-only validation with the .NET 10 SDK:
 dotnet test tests/SubmarineEtaPlanner.Tests/SubmarineEtaPlanner.Tests.csproj --configuration Release
 ```
 
-See the [Public Release Checklist](docs/PUBLIC_RELEASE_CHECKLIST.md) for release preparation and the [D17 Submission Template](docs/D17_SUBMISSION.md) for official Dalamud submissions. This release is named **1.3.0**, with **1.3.0.0** used in the plugin's four-part assembly and repository version fields.
+See the [Public Release Checklist](docs/PUBLIC_RELEASE_CHECKLIST.md) for release preparation and the [D17 Submission Template](docs/D17_SUBMISSION.md) for official Dalamud submissions. This release is named **1.3.1**, with **1.3.1.0** used in the plugin's four-part assembly and repository version fields.
 
 See the [Changelog](CHANGELOG.md) for release history.

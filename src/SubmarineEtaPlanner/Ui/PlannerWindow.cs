@@ -53,6 +53,7 @@ public sealed partial class PlannerWindow : Window
     private DateTimeOffset nextTrackerDataCheckAtUtc = DateTimeOffset.MinValue;
     private bool trackerDataChanged;
     private ForecastRefreshMode? pendingRefreshMode;
+    private ForecastRefreshMode runningRefreshMode;
     private string lastError = string.Empty;
     private string fcSearch = string.Empty;
     private PlannerPage currentPage = PlannerPage.Operations;
@@ -110,8 +111,20 @@ public sealed partial class PlannerWindow : Window
     public override void OnClose()
     {
         this.configuration.WindowOpen = false;
-        this.refreshCancellation?.Cancel();
+        SuspendRefresh();
         this.saveConfiguration();
+    }
+
+    /// <summary>
+    /// A closed window calculates nothing. Unlike the stop button, this only interrupts: the calculation starts again when
+    /// the window opens. Closing can call it twice.
+    /// </summary>
+    private void SuspendRefresh()
+    {
+        // Nothing to interrupt, or it was stopped or replaced already and that decision stands.
+        if (this.refreshTask is not { IsCompleted: false } || this.refreshCancellation is not { IsCancellationRequested: false } cancellation) return;
+        this.pendingRefreshMode = StrongerRefreshMode(this.pendingRefreshMode, this.runningRefreshMode);
+        cancellation.Cancel();
     }
 
     public void OpenResults()
@@ -126,7 +139,7 @@ public sealed partial class PlannerWindow : Window
         if (IsOpen)
         {
             SetOpen(false);
-            this.refreshCancellation?.Cancel();
+            SuspendRefresh();
             return;
         }
 
@@ -297,6 +310,7 @@ public sealed partial class PlannerWindow : Window
         }
 
         this.pendingRefreshMode = null;
+        this.runningRefreshMode = mode;
         this.refreshCancellation?.Dispose();
         this.refreshCancellation = new CancellationTokenSource();
         var cancellationToken = this.refreshCancellation.Token;
@@ -335,7 +349,14 @@ public sealed partial class PlannerWindow : Window
     {
         ApplyRefreshProgressUpdates();
         var task = this.refreshTask;
-        if (task is null || !task.IsCompleted)
+        if (task is null)
+        {
+            // Still waiting for its turn, because SubmarineTracker was not available when it came.
+            if (this.pendingRefreshMode is { } waiting && this.getSubmarineTrackerState().IsAvailable)
+                StartRefresh(waiting);
+            return;
+        }
+        if (!task.IsCompleted)
             return;
 
         this.refreshTask = null;

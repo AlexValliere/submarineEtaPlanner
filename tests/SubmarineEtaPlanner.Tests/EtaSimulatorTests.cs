@@ -972,6 +972,25 @@ public sealed class EtaSimulatorTests
         Assert.DoesNotContain(3u, route.UnlockTargets);
     }
 
+    [Theory]
+    [InlineData(0.33, true)]
+    [InlineData(1.0, false)]
+    public void TheBestRouteMayPassASectorOthersAreTryingUnlessTheUnlockIsCertain(double chance, bool open)
+    {
+        // Sector 99 is on the best route and is also where two submarines are already trying an unlock.
+        var catalog = new ScriptedCatalog([new UnlockRule(99, 2, 1, 1, IsMainProgression: true)]);
+        var selector = new RouteSelector(catalog, new RouteUnlockGraph(catalog));
+        var settings = EtaSettings.CreateDefault() with { UnlockSuccessProbability = chance };
+        var state = new UnlockState([99], [99], [2], []) { KnownSubmarineSlots = 4 };
+        state.PendingUnlockAttempts[2] = 2;
+
+        var route = selector.SelectNextRoute(CreateSub(rank: 1), state, catalog.ResolveBuild("TEST", 1), settings, fleetMode: true);
+
+        Assert.Null(route.UnlockObjective);
+        Assert.Equal(open ? [99u] : [], route.Route);
+        Assert.Equal(open ? 3 : 2, state.PendingUnlockAttempts[2]);
+    }
+
     [Fact]
     public void MainProgressionHandlesKnownLaterMapSiblingChains()
     {

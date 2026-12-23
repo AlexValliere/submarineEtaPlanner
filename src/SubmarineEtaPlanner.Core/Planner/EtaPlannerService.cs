@@ -12,6 +12,9 @@ public sealed class EtaPlannerService(
     public SubmarineTrackerDataFingerprint GetDataFingerprint(EtaSettings settings)
         => stateReader.GetDataFingerprint(settings);
 
+    public IReadOnlyList<SubmarineState> ReadSubmarines(EtaSettings settings, string fcIdKey)
+        => stateReader.ReadSubmarines(settings, fcIdKey);
+
     public EtaPlannerSnapshot Calculate(EtaSettings settings, DateTimeOffset now)
         => Calculate(settings, now, CancellationToken.None);
 

@@ -344,6 +344,11 @@ public sealed class SubmarineTrackerStateReaderIntegrationTests
             Assert.Empty(transition.CurrentRoute);
             Assert.False(transition.CurrentVoyageKnown);
             Assert.Equal([7u, 9u], transition.ManualCurrentRouteOverride);
+            Assert.Equal([1u, 3u], transition.LastRoute);
+
+            var now = Assert.Single(new SubmarineTrackerStateReader().ReadSubmarines(settings, fc.FcIdKey));
+            Assert.Equal((42, 74, DateTimeOffset.MinValue), (now.SubmarineId, now.Rank, now.ReturnAtUtc));
+            Assert.Empty(new SubmarineTrackerStateReader().ReadSubmarines(settings, "00"));
             Assert.Empty(warnings);
         }
         finally

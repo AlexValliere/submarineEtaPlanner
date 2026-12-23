@@ -74,9 +74,19 @@ public sealed class RouteSelector(ISubmarineCatalog catalog, RouteUnlockGraph un
             SectorMask.From(unlockState.UnlockedPoints),
             mustInclude,
             settings,
-            SectorMask.From(unlockGraph.GetSaturatedUnlockSourcePoints(unlockState, settings)),
+            ExcludedSectors(unlockState, settings),
             deadlineUtc,
             cancellationToken)).Route;
+
+    /// <summary>
+    /// Enough submarines trying an unlock only means that nobody else has to go for it. Its sector stays open:
+    /// it is often part of the best route, and passing through is one more chance at the unlock.
+    /// Only a certain unlock makes another visit pointless.
+    /// </summary>
+    private SectorMask ExcludedSectors(UnlockState unlockState, EtaSettings settings)
+        => settings.UnlockSuccessProbability >= 1.0
+            ? SectorMask.From(unlockGraph.GetSaturatedUnlockSourcePoints(unlockState, settings))
+            : default;
 
     private RouteCandidate ReservePendingUnlocks(RouteCandidate route, UnlockState unlockState, bool fleetMode)
     {

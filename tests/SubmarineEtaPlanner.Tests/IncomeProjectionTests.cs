@@ -311,8 +311,12 @@ internal static class IncomeProjectionTestData
     {
         private static readonly CompatSubmarineCatalog Selection = new();
         public IReadOnlyList<RouteDestination> RouteDestinations => Selection.RouteDestinations;
+        /// <summary>The game's data has one order for each set of stops. Here that is the ascending one.</summary>
+        public bool OneOrderOnly { get; set; }
         public RouteSelectionValidation ValidateRoute(IReadOnlyList<uint> route, SubmarineBuild build, IReadOnlySet<uint> unlockedPoints)
-            => Selection.ValidateRoute(route, build, unlockedPoints);
+            => OneOrderOnly && !route.SequenceEqual(route.Order()) ? new(route, ["Only the shortest order can be planned."], null, null)
+                : Selection.ValidateRoute(route, build, unlockedPoints);
+        public IReadOnlyList<uint> OrderStops(IReadOnlyList<uint> stops) => OneOrderOnly ? [.. stops.Order()] : stops;
 
         public Func<IReadOnlyList<uint>, TimeSpan> Duration { get; set; } = _ => TimeSpan.FromHours(46);
         public Func<SubmarineBuildParts, int, SubmarineBuild?>? Build { get; set; }

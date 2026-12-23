@@ -40,6 +40,55 @@ public sealed class FarmingBuildOverrideTests
         Assert.Equal([a, c], summary.Rows.Single(row => row.PartId == 14).FreeCompanies.Select(need => need.Fleet));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FarmersKeepTheirPartsWhenTheProfileOnlySaysHowToLevel(bool full)
+    {
+        var settings = EtaSettings.CreateDefault();
+        var prefs = new FcPreferences { Submarines = { [4] = new() { Assignment = SubmarineAssignment.Farming }, [5] = new() { Assignment = SubmarineAssignment.Leveling } } };
+        var fleet = Fleet(1, Sub(1, 131, "SSUC"), Sub(2, settings.TargetRank, "SSUC"), Sub(3, settings.TargetRank - 1, "SSUC"), Sub(4, 60, "SSUC"), Sub(5, 131, "SSUC"));
+        var plan = new PartInventoryPlanner(settings, 149, []).Plan(fleet, prefs, full);
+        Assert.Equal([true, true, false, true, false], plan.Refits.Select(refit => refit.KeepsParts));
+        Assert.Equal([0, 0, 1, 0, 1], plan.Refits.Select(refit => refit.Changes.Count));
+        Assert.Equal(2, plan.Missing);
+        // A low target does not turn the default leveling builds into farming builds.
+        Assert.Empty(BuildSteps.ForFarmers(settings.BuildProfile, 149));
+        Assert.Equal(0, new PartInventoryPlanner(settings, 149, []).Plan(Fleet(1, Sub(1, 26, "SSUC")), new() { TargetRankOverride = 20 }, full).Missing);
+    }
+
+    [Theory]
+    [InlineData(90, 90, "WSCC")]
+    [InlineData(91, 91, "WSCC")]
+    [InlineData(89, null, null)]
+    public void AProfileChangeCountsForFarmersFromTheTargetRankOn(int from, int? asked, string? build)
+    {
+        var settings = Settings();
+        settings.BuildProfile = [new(1, 14, "SSSS"), new(15, from - 1, "SSUS"), new(from, 999, "WSCC")];
+        var change = new PartInventoryPlanner(settings, 149, []).Plan(Fleet(1, Sub(1, 90, "SSUC")), new(), true).Refits[0].Changes.SingleOrDefault();
+        Assert.Equal((asked, build), (change?.Rank, change?.Build));
+        // FC setup names the same build.
+        var step = BuildSteps.ForFarmers(settings.BuildProfile, 149).FirstOrDefault(step => step.From >= 90);
+        Assert.Equal((asked, build), (step?.From, step?.Code));
+        Assert.Equal(from switch { 90 => "WSCC", 91 => "As fitted, WSCC from 91", _ => "As fitted" },
+            BuildSteps.FarmingLabel(BuildSteps.From(BuildSteps.ForFarmers(settings.BuildProfile, 149), 90), 90));
+        // A rank nobody can reach changes nothing.
+        Assert.Equal(2, BuildSteps.ForFarmers(settings.BuildProfile, from - 1).Count);
+    }
+
+    [Theory]
+    [InlineData(80, "SSUC, WSCC from 105")]
+    [InlineData(79, "As fitted, SSUC from 80, WSCC from 105")]
+    [InlineData(81, "As fitted, WSCC from 105")]
+    [InlineData(20, "As fitted, 3 changes from 25")]
+    [InlineData(25, "SSUW, 2 changes from 80")]
+    [InlineData(106, "As fitted")]
+    public void TheLabelNamesEveryChangeAFarmerWillGet(int target, string label)
+    {
+        BuildProfileStep[] profile = [new(1, 14, "SSSS"), new(15, 24, "SSUS"), new(25, 79, "SSUW"), new(80, 104, "SSUC"), new(105, 999, "WSCC")];
+        Assert.Equal(label, BuildSteps.FarmingLabel(BuildSteps.From(BuildSteps.ForFarmers(profile, 149), target), target));
+    }
+
     [Fact]
     public void RoleAndFcTargetControlWhenTheOverrideApplies()
     {

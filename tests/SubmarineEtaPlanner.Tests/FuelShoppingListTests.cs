@@ -20,7 +20,9 @@ public sealed class FuelShoppingListTests
         DateTimeOffset? returnAt = null)
     {
         var state = Fc(id, Sub(1, 0) with { ReturnAtUtc = returnAt ?? Now.AddHours(12) });
-        fuel[state.FcIdKey] = cache.Get(state, 90, preferences ?? new(), stock, settings, Now);
+        preferences ??= new();
+        ManualFuelCount.Now(state, Now).SaveTo(preferences);
+        fuel[state.FcIdKey] = cache.Get(state, 90, preferences, stock, settings, Now);
         return new(state, null, 90, FleetMode.Farming, [], null, null, null);
     }
 
@@ -93,6 +95,7 @@ public sealed class FuelShoppingListTests
     {
         var fc = Fc(1, Sub(1, 0) with { ReturnAtUtc = Now.AddSeconds(15) });
         var prefs = Prefs((1, SubmarineAssignment.Farming));
+        ManualFuelCount.Now(fc, Now).SaveTo(prefs);
         FleetFuelPresentation Get(bool draft, DateTimeOffset now, int stock = 100) =>
             cache.Get(fc, 90, prefs, Manual(stock), settings, now, draft);
         var saved = Get(false, Now);
@@ -122,7 +125,9 @@ public sealed class FuelShoppingListTests
     {
         catalog.Duration = _ => TimeSpan.FromHours(23);
         var fc = Fc(1, Sub(1, 0) with { ReturnAtUtc = Now.AddHours(7).AddSeconds(20) });
-        FleetFuelPresentation Get(DateTimeOffset now) => cache.Get(fc, 90, new(), Manual(80), settings, now);
+        var prefs = new FcPreferences();
+        ManualFuelCount.Now(fc, Now).SaveTo(prefs);
+        FleetFuelPresentation Get(DateTimeOffset now) => cache.Get(fc, 90, prefs, Manual(80), settings, now);
         var starting = Get(Now);
         Assert.Equal(FuelRunwayStatus.Healthy, starting.Forecast.Status);
         Assert.Same(starting, Get(Now.AddSeconds(19)));

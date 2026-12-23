@@ -34,7 +34,10 @@ public sealed partial class PlannerWindow
         var cutoff = now.ToUniversalTime().AddMonths(this.shoppingMonths);
         PlannerUi.WrappedText($"For {(list.Omitted.Count > 0 ? $"{list.Rows.Count} of {Kit.Count(count, "farming FC")}" : Kit.Count(count, "farming FC"))}, every departure until {PlannerTime.Day(cutoff, now)}.",
             list.Omitted.Count > 0 ? PlannerUi.Amber : PlannerUi.Muted);
-        PlannerUi.WrappedText("Each FC keeps its own safety stock. Extra tanks stay with that FC.", PlannerUi.Muted);
+        PlannerUi.WrappedText("Each FC keeps its own safety stock. Extra tanks stay with that FC." +
+            (list.Rows.Sum(row => row.Fuel.LevelingCount) is > 0 and var leveling ? $" {Kit.Count(leveling, "leveling submarine")} in these FCs {(leveling == 1 ? "is" : "are")} included." : ""), PlannerUi.Muted);
+        foreach (var row in list.Rows)
+            if (row.Fuel.UncountedNote is { } uncounted) PlannerUi.WrappedText($"{row.Fleet.DisplayName}: {uncounted}", PlannerUi.Amber);
         if (list.Rows.Count > 0)
         {
             ImGui.Spacing();

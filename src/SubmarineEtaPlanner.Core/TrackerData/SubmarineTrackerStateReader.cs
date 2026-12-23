@@ -15,6 +15,11 @@ public interface ISubmarineTrackerStateReader
         ICollection<string> warnings,
         IReadOnlySet<string>? hiddenFreeCompanyIds = null,
         CancellationToken cancellationToken = default);
+
+    /// <summary>The submarines of one FC as they are recorded now, without their history. Quick enough for a click.</summary>
+    /// <exception cref="IOException">The tracker database could not be read.</exception>
+    IReadOnlyList<SubmarineState> ReadSubmarines(EtaSettings settings, string fcIdKey)
+        => Read(settings, []).FirstOrDefault(fc => fc.FcIdKey == fcIdKey)?.Submarines ?? [];
 }
 
 public sealed class SubmarineTrackerStateReader(ISalvageValueCatalog? salvageValueCatalog = null) : ISubmarineTrackerStateReader
@@ -74,6 +79,26 @@ public sealed class SubmarineTrackerStateReader(ISalvageValueCatalog? salvageVal
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            throw new IOException($"Could not read the SubmarineTracker database. {ex.Message}", ex);
+        }
+    }
+
+    public IReadOnlyList<SubmarineState> ReadSubmarines(EtaSettings settings, string fcIdKey)
+    {
+        var dbPath = ResolveDatabasePath(settings);
+        if (!File.Exists(dbPath))
+            throw new FileNotFoundException($"SubmarineTracker database was not found at {dbPath}.", dbPath);
+        try
+        {
+            using var connection = OpenReadOnly(dbPath);
+            // The tracker writes for a moment only. The click that asks must not wait longer.
+            connection.DefaultTimeout = 1;
+            using var transaction = connection.BeginTransaction();
+            return ReadSubmarines(connection, transaction, settings, [], new Dictionary<TrackedSubmarineKey, List<VoyageObservation>>(), null, default)
+                .Where(sub => Convert.ToHexString(sub.FcId) == fcIdKey).ToArray();
+        }
+        catch (Exception ex)
+        {
             throw new IOException($"Could not read the SubmarineTracker database. {ex.Message}", ex);
         }
     }
@@ -161,6 +186,7 @@ public sealed class SubmarineTrackerStateReader(ISalvageValueCatalog? salvageVal
             var name = reader.GetString(3);
             var submarineId = Convert.ToInt64(reader["SubmarineId"]);
             var manualOverride = GetManualOverride(settings, fcId, submarineId);
+            IReadOnlyList<uint> beforePort = hasValidReturn ? [] : route;
             if (!hasValidReturn)
                 route = [];
             else if (manualOverride.Count > 0)
@@ -192,6 +218,7 @@ public sealed class SubmarineTrackerStateReader(ISalvageValueCatalog? salvageVal
             {
                 Salvage = DeriveSalvageSummary(history, cancellationToken),
                 VoyageHistory = history,
+                RouteBeforePort = beforePort,
             };
             subs.Add(state);
         }

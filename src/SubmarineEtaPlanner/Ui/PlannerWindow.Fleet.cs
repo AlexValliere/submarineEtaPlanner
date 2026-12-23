@@ -31,6 +31,7 @@ public sealed partial class PlannerWindow
         }
         else if (!ReferenceEquals(this.fleetVisitSource, current) || now < this.fleetNow || now - this.fleetNow >= FleetVisitLifetime)
         {
+            if (!ReferenceEquals(this.fleetVisitSource, current)) CatchUpTankCounts(current, now);
             var tanks = this.getFuelObservations();
             var wallets = this.getGilBalances().Characters;
             this.fleetNow = now;
@@ -157,7 +158,7 @@ public sealed partial class PlannerWindow
             (OperationsAttentionFilter.Collect, "Ready", PlannerTheme.Teal, "FCs with a submarine to collect, send or check now"),
             (OperationsAttentionFilter.ReturningSoon, $"Within {hours}h", PlannerTheme.Text, $"FCs with a submarine back in the next {Kit.Count(hours, "hour")}. Change this in view options."),
             (OperationsAttentionFilter.LowFuel, "Low fuel", PlannerTheme.Red, "FCs that need more ceruleum tanks within a week"),
-            (OperationsAttentionFilter.CheckStock, "Recount fuel", PlannerTheme.Amber, "FCs where a submarine left after the last tank count"),
+            (OperationsAttentionFilter.CheckStock, "Recount fuel", PlannerTheme.Amber, "FCs whose tanks have to be counted again, usually because a submarine left after the last count"),
             (OperationsAttentionFilter.NeedsSetup, "Finish setup", PlannerTheme.Amber, "Farming FCs without a tank count or a usable route"),
         ];
         var gap = 5f * Kit.S;

@@ -155,6 +155,44 @@ public sealed partial class PlannerWindow
 
     internal void PreviewSetupFuel(FuelStockMode mode) => SetFuelMode(mode, FuelStockPresentation.CandidatesForFreeCompany(
         this.snapshot!.FreeCompanies.First(fc => fc.FcIdKey == this.selectedSetupFcId).GameFreeCompanyId, this.getFuelObservations()));
+    /// <summary>A build profile as if saved in Settings, without a new forecast.</summary>
+    internal void PreviewProfile(params BuildProfileStep[] profile)
+    {
+        var before = this.configuration.Settings;
+        this.previewUndo.Add(() =>
+        {
+            this.configuration.Settings = before;
+            this.partPlans = null;
+        });
+        this.configuration.Settings = before with { BuildProfile = [.. profile] };
+        this.partPlans = null;
+    }
+
+    /// <summary>A count that was entered and saved some days ago. The submarines were sent since.</summary>
+    internal void PreviewSavedCount(int tanks, double days)
+    {
+        var fc = this.snapshot!.FreeCompanies.First(item => item.FcIdKey == this.selectedSetupFcId);
+        var preferences = this.configuration.GetFcPreferences(fc.FcIdKey);
+        var (mode, before, count) = (preferences.FuelStockMode, preferences.ManualCeruleumTanks, ManualFuelCount.Saved(preferences));
+        this.previewUndo.Add(() =>
+        {
+            (preferences.FuelStockMode, preferences.ManualCeruleumTanks) = (mode, before);
+            count.SaveTo(preferences);
+        });
+        var at = DateTimeOffset.UtcNow.AddDays(-days);
+        (preferences.FuelStockMode, preferences.ManualCeruleumTanks) = (FuelStockMode.Manual, tanks);
+        new ManualFuelCount(at, fc.Submarines.ToDictionary(sub => sub.SubmarineId, sub => sub.VoyageHistory
+            .Select(voyage => voyage.ReturnAtUtc).FirstOrDefault(collected => collected > at, sub.ReturnAtUtc))).SaveTo(preferences);
+        SelectSetupFc(fc.FcIdKey);
+    }
+
+    /// <summary>The same number counted again and saved, which reads the tracker's record once more.</summary>
+    internal void PreviewCountAgain()
+    {
+        CountTanksNow(this.snapshot!.FreeCompanies.First(fc => fc.FcIdKey == this.selectedSetupFcId), null);
+        SaveSetupDraft();
+    }
+
     internal void PreviewSetupList(string search, bool unfinished) => (this.setupListSearch, this.setupListUnfinished) = (search, unfinished);
     internal void PreviewSetupBuild(string tag) => this.farmingBuildFcId = PreviewFc(tag);
     internal void PreviewSetupFuelFocus() => this.focusSetupFuel = true;

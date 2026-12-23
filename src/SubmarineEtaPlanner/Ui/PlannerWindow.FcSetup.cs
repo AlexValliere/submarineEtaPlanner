@@ -15,6 +15,7 @@ public sealed partial class PlannerWindow
     private FuelStockMode setupFuelStockMode;
     private ulong? setupFuelHolderCharacterId;
     private int setupManualCeruleumTanks;
+    private ManualFuelCount setupManualCount = ManualFuelCount.Unknown;
     private bool setupAutomaticReserve = true;
     private int setupFixedReserve;
     private readonly Dictionary<long, SubmarineSetupDraft> setupSubmarineDrafts = [];
@@ -235,6 +236,7 @@ public sealed partial class PlannerWindow
         this.setupFuelStockMode = preferences.FuelStockMode;
         this.setupFuelHolderCharacterId = preferences.FuelHolderCharacterId;
         this.setupManualCeruleumTanks = Math.Max(0, preferences.ManualCeruleumTanks.GetValueOrDefault());
+        this.setupManualCount = ManualFuelCount.Saved(preferences);
         this.setupAutomaticReserve = preferences.CeruleumReserve is null;
         this.setupFixedReserve = Math.Max(0, preferences.CeruleumReserve.GetValueOrDefault());
         this.setupSubmarineDrafts.Clear();
@@ -246,6 +248,44 @@ public sealed partial class PlannerWindow
             this.setupSubmarineDrafts[submarineId] = submarineDraft;
         CloseRoutePicker();
         this.setupDraftDirty = false;
+    }
+
+    /// <summary>
+    /// Tanks are often counted right after sending, before the page has caught up. If the window closes now, the next forecast
+    /// can be a day away, so the voyages under way are read once more with the count.
+    /// </summary>
+    private void CatchUpNewTankCount(string fcIdKey)
+    {
+        try
+        {
+            this.setupManualCount = this.setupManualCount.CatchUp(
+                this.plannerService.ReadSubmarines(this.configuration.Settings, fcIdKey), this.catalog, DateTimeOffset.UtcNow);
+        }
+        catch (IOException)
+        {
+            // What the page shows still counts, and the next update catches up.
+        }
+    }
+
+    private void CatchUpTankCounts(EtaPlannerSnapshot current, DateTimeOffset now)
+    {
+        var changed = false;
+        foreach (var fc in current.FreeCompanies)
+        {
+            var preferences = this.configuration.GetFcPreferences(fc.FcIdKey);
+            if (preferences.FuelStockMode == FuelStockMode.Manual)
+            {
+                var saved = ManualFuelCount.Saved(preferences);
+                var updated = saved.CatchUp(fc.Submarines, this.catalog, now);
+                if (!ReferenceEquals(saved, updated))
+                {
+                    updated.SaveTo(preferences);
+                    changed = true;
+                }
+            }
+            if (fc.FcIdKey == this.selectedSetupFcId) this.setupManualCount = this.setupManualCount.CatchUp(fc.Submarines, this.catalog, now);
+        }
+        if (changed) this.saveConfiguration();
     }
 
     private FcSetupDraft CreateSetupDraft(FcPreferences preferences)
@@ -262,6 +302,7 @@ public sealed partial class PlannerWindow
                 ? this.setupFuelHolderCharacterId : preferences.FuelHolderCharacterId,
             ManualCeruleumTanks = Math.Max(0, this.setupFuelStockMode == FuelStockMode.Manual
                 ? this.setupManualCeruleumTanks : preferences.ManualCeruleumTanks.GetValueOrDefault()),
+            ManualCount = this.setupFuelStockMode == FuelStockMode.Manual ? this.setupManualCount : ManualFuelCount.Saved(preferences),
             CeruleumReserve = this.setupAutomaticReserve ? null : Math.Max(0, this.setupFixedReserve),
         };
         foreach (var (submarineId, submarineDraft) in this.setupSubmarineDrafts)
@@ -282,6 +323,8 @@ public sealed partial class PlannerWindow
         if (this.selectedSetupFcId is null)
             return;
         var preferences = this.configuration.GetFcPreferences(this.selectedSetupFcId);
+        if (this.setupFuelStockMode == FuelStockMode.Manual && this.setupManualCount.AtUtc != preferences.ManualCountedAtUtc)
+            CatchUpNewTankCount(this.selectedSetupFcId);
         var applyResult = CreateSetupDraft(preferences).ApplyTo(preferences);
         this.partPlans = null;
         this.setupDraftDirty = false;

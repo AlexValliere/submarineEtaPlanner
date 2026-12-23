@@ -40,7 +40,7 @@ A row shows its submarines with work first, then in return order. **All back** i
 | A time | How long until it is back. A tinted background marks a return within your window. |
 | **Syncing**, **Idle**, **Paused** | Nothing to do now. |
 
-**Fuel** counts how many times you can send every farming submarine before using the safety stock. **Recount** means a submarine left after the last tank count. **Not set up** means a missing stock source or an unusable farming route. A dash means the FC has no farming submarines.
+**Fuel** counts how many times you can send every farming and leveling submarine on their next routes before using the safety stock. **Recount** means the tanks have to be counted again, usually because a submarine left after the last count. **Not set up** means a missing stock source or an unusable farming route. A dash means the FC has no farming submarines.
 
 Colors have one meaning each: teal can be done now, amber needs attention and red is urgent.
 
@@ -78,13 +78,17 @@ Fleet, Leveling, Income and FC setup keep independent searches. The FC list in U
 
 Open a row for **Unlocks**, **Income** and **Setup** links to the same FC. Use **Back to Fleet** or **Back to Leveling**, beside the page title, to return to the list. An **Income** link opens that FC in the list and scrolls to it. Ordinary navigation retains unsaved edits. Opening a different FC’s setup while you have some offers **Save**, **Discard** or **Keep editing**.
 
-After **Recount**, log in as the character carrying the tanks, or open the row and choose **Enter count**. In **FC setup**, **Enter the new count** takes you to the number. **Save** when it is right.
+After **Recount**, log in as the character carrying the tanks, or open the row and choose **Enter count**. In **FC setup**, **Enter the new count** takes you to the number. **Save** when it is right. If you entered the number yourself, logging in does not change it, so correct it there.
+
+A number you enter yourself goes down with every send that SubmarineTracker records after it, whichever submarine left. The line below the number says how many are left. After buying tanks, enter the new number, or choose **I have … now** if it is the same as before. The planner asks for a new count when it cannot follow every send, such as after a voyage with an unknown route. Numbers entered in an earlier version have no date, so they need to be entered once more. While an FC is hidden, its sends are not taken off.
 
 **Fleet → Fuel to buy** totals purchases for matching farming FCs over **1, 3, 6 or 12 calendar months**. Rows show who carries the fuel, the safety stock and the tanks to buy, ordered by refill date. Each FC keeps its own safety stock and surplus. Check how many FCs are included and the **Not in this total** list for missing estimates, reasons and setup shortcuts. If no FC qualifies, the estimate is unavailable.
 
 **Tanks to buy** in **FC setup → Fuel** shows how many additional tanks would cover **1, 3, 6 or 12 calendar months** for that FC. Pick one amount. Each includes the safety stock and deducts the available stock once. A zero means the current stock covers the period. If the stock cannot be verified against known departures or a farming route is incomplete, the planner withholds the amounts.
 
-Each estimate counts scheduled sends from now up to the corresponding UTC calendar date, excluding a send exactly at the end. Voyages at sea have already been paid for. Each submarine resumes on its own schedule, with its own collection delay. Longer estimates assume the same farming assignments, routes and delays throughout. The seven-day low-fuel warning is independent of these purchase estimates.
+Each estimate counts scheduled sends from now up to the corresponding UTC calendar date, excluding a send exactly at the end. Voyages at sea have already been paid for. Each submarine resumes on its own schedule, with its own collection delay. Longer estimates assume the same assignments, farming routes and delays throughout. The seven-day low-fuel warning is independent of these purchase estimates.
+
+Leveling submarines take their tanks from the same stock, so they count in every fuel number of an FC that has a farmer. They sail what their forecast plans, with longer routes as they gain ranks. At the target rank, an **Automatic** one goes on farming with its pinned route or the last of those routes, and one set to **Leveling** stops. If a leveling submarine's next route is not known, it is named and its tanks are left out. An FC without farmers has no fuel forecast yet, but its submarines use tanks too.
 
 ### Other fleet pages
 
@@ -135,7 +139,7 @@ The star keeps an FC at the top of this list and of its group in **Fleet**. The 
 
 A bar with **Save** and **Discard** appears once something differs from what is saved, and goes away if you change it back. The results on the page already include your edits, so you can compare before saving.
 
-To change a farmer’s route, click it. Pick up to five stops from one map. The planner puts them in the shortest order. Stops the submarine cannot reach are dimmed, and hovering one says why. **Pin this route** keeps it for every future departure. **Unpin** goes back to repeating the last route you sent.
+To change a farmer’s route, click it. Pick up to five stops from one map. The planner puts them in the shortest order. Stops the submarine cannot reach are dimmed, and hovering one says why. **Pin this route** keeps it for every future departure. **Unpin** goes back to repeating the last route you sent, also after you collected the submarine.
 
 The question marks explain each setting.
 
@@ -166,6 +170,8 @@ The line shows which build applies at each rank, with your submarines above it. 
 - **Add a change** starts one at your target rank, or in the middle of the widest range if there is one already. The × removes a change, and the build before it stays on.
 
 A profile from an earlier version may have had gaps or overlapping ranges. It is shown as it was used, so nothing changes until you edit it. A build with a letter that names no part is marked in amber until you pick its parts.
+
+The changes below your target rank are about leveling, so farmers keep the parts they have. A change that starts at the target rank or later counts for farmers too.
 
 ## Leveling
 
@@ -232,7 +238,7 @@ Prices are read from the installed game's item data, with the table above used a
 
 **Income → Forecast** estimates what your farmers bring in at their current pace, for a day, 30 days and a year. The sentence below compares it with what the same submarines really earned a day over the last 90 days. If the two are far apart, look at the time under **Resend after** in **FC setup**: it decides how often a submarine sails.
 
-Only submarines whose effective role is **Farming** contribute. Mixed FCs include their farmers; leveling and paused submarines are excluded. The planner uses each farmer's pinned route, or its current ordered SubmarineTracker route, with its current build. The full cycle includes voyage duration plus the saved submarine collection delay, falling back to the global delay.
+Only submarines whose effective role is **Farming** contribute. Mixed FCs include their farmers; leveling and paused submarines are excluded. The planner uses each farmer's pinned route, or the last route you sent it on, with its current build. The full cycle includes voyage duration plus the saved submarine collection delay, falling back to the global delay.
 
 The estimate uses valid recorded returns from the **last 90 days**, including returns worth **0 gil**. The route's unordered sector set must match; the ordered current/pinned route determines duration. At least **10 matching returns** are required in the chosen sample. The planner chooses the first sufficient sample in this order:
 
@@ -291,7 +297,7 @@ FC matching does not require the game's FC name to be loaded. If a wallet was pr
 
 ### Parts to craft
 
-Choose **Next change** for the next refit of every submarine, or **Every change** for all of them up to the game's rank cap, including the farming build. Each submarine's fitted parts are compared with **Settings → Builds**, also when the leveling strategy is Recommended. If its build already matches, the planner looks ahead to the next one that does not. Paused submarines keep their parts.
+Choose **Next change** for the next refit of every submarine, or **Every change** for all of them up to the game's rank cap, including the farming build. The fitted parts of a leveling submarine are compared with **Settings → Builds**, also when the leveling strategy is Recommended. If its build already matches, the planner looks ahead to the next one that does not. Farmers keep their parts, unless the FC has a [farming build](#choosing-an-fcs-farming-build) or the profile changes at the target rank or later. Paused submarines always keep theirs.
 
 | Column | What it says |
 | --- | --- |
@@ -356,7 +362,7 @@ The planner then leaves the FC out of **To craft** and of copied lists. Its stor
 
 Open the FC's row in **Parts → Planned FCs**, or choose **Change** beside **Farming build** in **FC setup**. Pick a hull, stern, bow and bridge: S for Shark, U for Unkiu, W for Whale, C for Coelacanth and Y for Syldra. The **+** beside them switches between the plain and the modified part. The names of the four parts are written underneath.
 
-You can also copy what a submarine has fitted with **Use … like Submersible-1**, or go back with **Use … from the build profile**. Every choice saves immediately, apart from other FC setup edits.
+You can also copy what a submarine has fitted with **Use … like Submersible-1**, or go back with **Use … from the build profile**. If the profile has no build for farmers, that link reads **Keep what is fitted**. If the profile has a change after the target rank, it reads **Follow the build profile**. Farmers then change at that rank, and until the first change they keep their parts. Every choice saves immediately, apart from other FC setup edits.
 
 Submarines you set to **Farming** change to this build now. Automatic and planned ones change at the FC's saved target rank, while those set to **Leveling** follow the build profile and paused ones keep their parts. If your profile switches to WSCC at rank 90, use a target of 90 to replace that step for an automatic submarine. The choice affects parts planning only. Income, route checks and fuel estimates continue to use what is really fitted.
 
@@ -364,11 +370,11 @@ A plan by name keeps its farming build when linked, unless the FC already has it
 
 ## Farming cycles and fuel runway
 
-Farmers use their pinned farming route or, without a pin, the ordered route recorded by SubmarineTracker. A pin applies to future departures. The planner checks it against the current build, rank, range and FC unlocks. **Review pin** means the route is invalid or cannot be verified. The current paid voyage stays visible. Until you fix the problem, the planner withholds the resend recommendation, the FC's purchase estimate and that submarine's income projection. Click the route in **FC setup** to change or unpin it, or refresh missing unlock data.
+Farmers use their pinned farming route or, without a pin, the last route you sent. Collecting a farmer does not change that: it shows **Next, same as last time** until you send it again. A pin applies to future departures. The planner checks it against the current build, rank, range and FC unlocks. **Review pin** means the route is invalid or cannot be verified. The current paid voyage stays visible. Until you fix the problem, the planner withholds the resend recommendation, the FC's purchase estimate and that submarine's income projection. Click the route in **FC setup** to change or unpin it, or refresh missing unlock data.
 
 To change the wait after a future farming return, open **FC setup → Submarines** and click the time under **Resend after**. Choose **Own delay**, enter the minutes (zero means at once), then **Save**. Choose **Global** to follow the global delay again. The override affects fuel schedules and projected income only. Leveling always uses the global delay.
 
-**Tank count** has three choices. **Automatic** uses the character you are playing in that FC, or the only one seen there before. If several have been seen, pick **One character**, or **Enter it** yourself. **Safety stock** is what the forecast never uses: **One full send** keeps enough to send every active farmer once more, and **Fixed amount** keeps the number you set. Fleet estimates remaining full-fleet trips, time above safety stock and the refill deadline.
+**Tank count** has three choices. **Automatic** uses the character you are playing in that FC, or the only one seen there before. If several have been seen, pick **One character**, or **Enter it** yourself. **Safety stock** is what the forecast never uses: **One full send** keeps enough to send every farming and leveling submarine once more, and **Fixed amount** keeps the number you set. Fleet estimates remaining full-fleet trips, time above safety stock and the refill deadline.
 
 For fuel, the planner reads only the inventory of the character currently being played. It keeps a local `workshop-fuel-observations.json` file in its plugin configuration directory so that character's last observed ceruleum tank count remains available after switching characters. The file stores the character content ID, character name and world, FC ID, observed tank count, and observation timestamp. To remove an offline character's count, select **Forget this count** in **FC setup → Fuel** and confirm **Forget**. **Cancel** keeps the record. No observations are uploaded.
 
