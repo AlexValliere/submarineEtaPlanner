@@ -10,7 +10,7 @@ repository = "https://github.com/AlexValliere/submarineEtaPlanner.git"
 commit = "<exact-public-release-commit>"
 owners = ["AlexValliere"]
 project_path = "src/SubmarineEtaPlanner"
-changelog = "Version 1.3.0 reworks every page. Fleet replaces Operations: it starts with the next visit and shows returns on a Timeline. Parts replaces Inventory. Unlocks says which sector to visit next, Income has Earned, Forecast and Balances, and Settings changes nothing until you choose Save. Your settings, plans and records are kept."
+changelog = "Version 1.3.1 makes fuel and parts match your fleet. Tanks you enter yourself go down with every send, so enter older counts once more. Fuel includes submarines that level beside farmers. Farmers keep their last route after you collect them, and Parts no longer asks them for leveling builds. Leveling picks better routes, and closing the window no longer pauses automatic updates."
 ```
 
 Copy `images/icon.png` to the D17 submission's `images/icon.png`. The current icon is 512×512 and AI-generated; either replace it with a genuinely human-created icon or keep the disclosure below.

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.1
 
 - Tanks you enter yourself now go down with every send that SubmarineTracker records. **FC setup** shows how many are left, and asks for a new count when it cannot follow them. A number entered in an earlier version has no date, so enter it once more.
 - Fuel now counts the submarines that level beside your farmers: the refill date, the sends left, the safety stock and **Fuel to buy** all include the voyages planned for them.
