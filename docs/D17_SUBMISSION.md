@@ -10,7 +10,7 @@ repository = "https://github.com/AlexValliere/submarineEtaPlanner.git"
 commit = "<exact-public-release-commit>"
 owners = ["AlexValliere"]
 project_path = "src/SubmarineEtaPlanner"
-changelog = "Version 1.2.21 adds Ignore for crafting in Inventory → Watchlist. Select it for an FC to exclude its shortages from Next change, Full profile and Craft list. Its stored parts stay visible and other pages are unchanged."
+changelog = "Version 1.3.0 reworks every page. Fleet replaces Operations: it starts with the next visit and shows returns on a Timeline. Parts replaces Inventory. Unlocks says which sector to visit next, Income has Earned, Forecast and Balances, and Settings changes nothing until you choose Save. Your settings, plans and records are kept."
 ```
 
 Copy `images/icon.png` to the D17 submission's `images/icon.png`. The current icon is 512×512 and AI-generated; either replace it with a genuinely human-created icon or keep the disclosure below.

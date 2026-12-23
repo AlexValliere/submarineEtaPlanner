@@ -1,7 +1,6 @@
 namespace SubmarineEtaPlanner.Planner;
 
 public enum IncomeDisplayMode { History = 0, Projection = 1, Balances = 2 }
-public enum IncomeProjectionHorizon { Days30 = 30, Days90 = 90, Days365 = 365 }
 public enum IncomeProjectionSampleSource { Own, Pooled }
 public enum IncomeProjectionMatchKind { ExactStats, PreviousRank }
 
@@ -15,9 +14,6 @@ public static class IncomeProjectionPreferences
 {
     public static IncomeDisplayMode Normalize(IncomeDisplayMode value)
         => Enum.IsDefined(value) ? value : IncomeDisplayMode.History;
-
-    public static IncomeProjectionHorizon Normalize(IncomeProjectionHorizon value)
-        => Enum.IsDefined(value) ? value : IncomeProjectionHorizon.Days365;
 }
 
 public sealed record IncomeProjectionSample(
@@ -51,20 +47,13 @@ public sealed record IncomeSubmarineProjection(
     public int? PreviousRankMatchingReturnCount { get; init; }
     public bool IsAvailable => GilPerDay.HasValue;
     public bool IsApproximate => IsAvailable && Sample.MatchKind == IncomeProjectionMatchKind.PreviousRank;
-    public decimal? ProjectedGil(IncomeProjectionHorizon horizon)
-        => GilPerDay * (int)IncomeProjectionPreferences.Normalize(horizon);
 }
 
 public sealed record IncomeProjectionTotals(decimal? GilPerDay, int EstimatedSubmarines, int FarmingSubmarines,
     int ApproximateSubmarines = 0)
 {
-    public int ExactSubmarines => EstimatedSubmarines - ApproximateSubmarines;
-    public bool IncludesApproximations => ApproximateSubmarines > 0;
     public bool IsPartial => EstimatedSubmarines > 0 && EstimatedSubmarines < FarmingSubmarines;
-    public decimal? ProjectedGil(IncomeProjectionHorizon horizon)
-        => GilPerDay * (int)IncomeProjectionPreferences.Normalize(horizon);
-    public string Coverage => $"{EstimatedSubmarines} of {FarmingSubmarines} farming submarines estimated";
-    public string MatchCoverage => $"{ExactSubmarines} exact · {ApproximateSubmarines} approximate";
+    public decimal? ProjectedGil(int days) => GilPerDay * days;
 
     public static IncomeProjectionTotals From(IEnumerable<IncomeSubmarineProjection> submarines)
     {
@@ -94,10 +83,9 @@ public sealed record IncomeProjectionResult(
 public static class IncomeProjectionPresentation
 {
     public static IReadOnlyList<IncomeFcProjection> Select(
-        IncomeProjectionResult result, string? fcScope, Func<string, bool> isFavorite)
+        IncomeProjectionResult result, Func<string, bool> isIncluded, Func<string, bool> isFavorite)
         => Array.AsReadOnly(result.FreeCompanies
-            .Where(fc => fcScope is null ? fc.Totals.FarmingSubmarines > 0
-                : string.Equals(fc.FcIdKey, fcScope, StringComparison.OrdinalIgnoreCase))
+            .Where(fc => fc.Totals.FarmingSubmarines > 0 && isIncluded(fc.FcIdKey))
             .OrderByDescending(fc => isFavorite(fc.FcIdKey))
             .ThenByDescending(fc => fc.Totals.GilPerDay.HasValue)
             .ThenByDescending(fc => fc.Totals.GilPerDay)

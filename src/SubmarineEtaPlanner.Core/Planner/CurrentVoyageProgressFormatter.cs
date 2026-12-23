@@ -18,27 +18,7 @@ internal sealed record CurrentVoyageProgressPresentation(
     TimeSpan? Duration,
     float? Fraction,
     string Countdown,
-    string? ProgressUnavailableReason)
-{
-    public bool IsActive => State != CurrentVoyageProgressState.Idle;
-}
-
-internal sealed record FcCurrentVoyageProgressPresentation(
-    CurrentVoyageProgressPresentation? Primary,
-    IReadOnlyList<CurrentVoyageProgressPresentation> Voyages,
-    int ReadyCount)
-{
-    public int CheckWorkshopCount => Voyages.Count(voyage => voyage.State == CurrentVoyageProgressState.ReturnDue);
-
-    public string HeaderLabel => CheckWorkshopCount switch
-    {
-        > 0 and var checks when checks == ReadyCount => $"{checks} due · check workshop",
-        > 0 and var checks => $"{ReadyCount - checks} ready to collect · {checks} to check",
-        _ when ReadyCount > 0 => $"{ReadyCount} ready to collect",
-        _ when Primary is not null => $"Next return in {Primary.Countdown}",
-        _ => string.Empty,
-    };
-}
+    string? ProgressUnavailableReason);
 
 internal static class CurrentVoyageProgressFormatter
 {
@@ -161,30 +141,6 @@ internal static class CurrentVoyageProgressFormatter
             Fraction = FractionAt(now, departed, duration),
             ProgressUnavailableReason = DepartureWarning(now, departed),
         };
-    }
-
-    internal static FcCurrentVoyageProgressPresentation CreateForFc(IReadOnlyList<SubmarineOperationalProjection> submarines)
-        => Summarize(submarines.Select(sub => sub.CurrentVoyage).OfType<CurrentVoyageProgressPresentation>());
-
-    public static FcCurrentVoyageProgressPresentation CreateForFc(
-        IEnumerable<SubmarineState> submarines,
-        ISubmarineCatalog catalog,
-        DateTimeOffset now)
-        => Summarize(submarines.Select(submarine => Create(submarine, catalog, now)));
-
-    private static FcCurrentVoyageProgressPresentation Summarize(IEnumerable<CurrentVoyageProgressPresentation> voyages)
-    {
-        var active = voyages
-            .Where(progress => progress.IsActive)
-            .OrderBy(progress => progress.ReturnAtUtc)
-            .ThenBy(progress => progress.SubmarineName, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(progress => progress.SubmarineId)
-            .ToArray();
-        var ready = active
-            .Where(progress => progress.State is CurrentVoyageProgressState.ReadyToCollect or CurrentVoyageProgressState.ReturnDue)
-            .ToArray();
-        var primary = ready.FirstOrDefault() ?? active.FirstOrDefault();
-        return new FcCurrentVoyageProgressPresentation(primary, active, ready.Length);
     }
 
     public static string FormatCountdown(TimeSpan remaining)

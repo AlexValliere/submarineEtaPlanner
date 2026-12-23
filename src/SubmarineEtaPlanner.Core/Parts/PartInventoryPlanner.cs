@@ -21,6 +21,32 @@ internal sealed record PartPlan(FcState Fleet, PartObservation[] Sources, PartBa
     public bool IgnoreForCrafting { get; init; }
     public bool WaitingForTracker { get; init; }
     public bool Incomplete => !IgnoreForCrafting && (WaitingForTracker || Refits.Any(sub => sub.Warning is not null));
+
+    /// <summary>How many submarines could change today: the change is due, and its parts are stored or come off one that changes with it.</summary>
+    public int CountReady()
+    {
+        var spare = new Dictionary<int, long>();
+        foreach (var (id, count) in Sources.SelectMany(source => source.Counts)) spare[id] = spare.GetValueOrDefault(id) + count;
+        var due = Refits.Where(sub => sub.Changes.Count > 0 && sub.Changes[0].Rank <= sub.Submarine.Rank).Select(sub => sub.Changes[0])
+            .OrderBy(change => change.Added.Length).ToList();
+        var total = due.Count;
+        // Refitting one submarine can free a part for another, so look again until nothing more fits.
+        while (due.FirstOrDefault(change => change.Added.All(id => spare.GetValueOrDefault(id) > 0)) is { } ready)
+        {
+            foreach (var id in ready.Added) spare[id]--;
+            foreach (var id in ready.Removed) spare[id] = spare.GetValueOrDefault(id) + 1;
+            due.Remove(ready);
+        }
+        return total - due.Count;
+    }
+
+    /// <summary>Ranks until the first change that still needs a part, or until the first change if nothing is missing.</summary>
+    public int? RanksAway()
+    {
+        var missing = Parts.Where(part => part.Missing > 0).Select(part => part.PartId).ToHashSet();
+        return Refits.SelectMany(sub => sub.Changes.Where(change => missing.Count == 0 || change.Added.Any(missing.Contains))
+            .Select(change => (int?)Math.Max(0, change.Rank - sub.Submarine.Rank))).Min();
+    }
 }
 
 /// <summary>One saved profile and set of observed sources, independent of the ETA simulation preset.</summary>

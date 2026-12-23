@@ -16,6 +16,29 @@ internal sealed class OrderedRouteDistances
     public uint? Find(IReadOnlyList<uint> route)
         => this.distances.TryGetValue(Key(route), out var distance) ? distance : null;
 
+    /// <summary>
+    /// The data holds one order for each set of stops, the shortest. Returns it, or null when there is none.
+    /// Trying every order of five stops is 120 lookups, which costs less than a second index of every route.
+    /// </summary>
+    public IReadOnlyList<uint>? FindOrder(IReadOnlyList<uint> stops)
+    {
+        if (stops.Count is 0 or > 5) return null;
+        var order = stops.ToArray();
+        return Search(0) ? order : null;
+
+        bool Search(int at)
+        {
+            if (at == order.Length) return Find(order) is not null;
+            for (var next = at; next < order.Length; next++)
+            {
+                (order[at], order[next]) = (order[next], order[at]);
+                if (Search(at + 1)) return true;
+                (order[at], order[next]) = (order[next], order[at]);
+            }
+            return false;
+        }
+    }
+
     private static string Key(IEnumerable<uint> route) => string.Join(',', route);
 }
 
@@ -35,7 +58,9 @@ internal sealed class RouteSelectionValidator(ISubmarineCatalog catalog, Func<ui
         if (distances.Find(route) is { } distance)
             CheckRange(errors, distance, build.Range);
         else
-            errors.Add("This ordered route is not available in the current voyage data.");
+            errors.Add(distances.FindOrder(route) is null
+                ? "This route is not in the voyage data."
+                : "Only the shortest order of these stops can be planned. Pin the route again in FC setup.");
 
         // The picker can still preview fuel and duration for a route the current build cannot run.
         var (ordered, fuel, duration) = operations.AnalyzeOrderedRoute(route, build);

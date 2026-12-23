@@ -77,7 +77,20 @@ public sealed class UnlockMapPresentationTests
 
         var attempt = Assert.Single(Find(result, 3).ActiveAttempts);
         Assert.Equal("Active", attempt.SubmarineName);
-        Assert.False(Find(result, 4).HasActiveAttempt);
+        Assert.Empty(Find(result, 4).ActiveAttempts);
+    }
+
+    [Fact]
+    public void ReturnedVoyagesStillCountUntilTheyAreCollected()
+    {
+        var fc = CreateFc([1, 2], [1],
+            CreateSub(1, "Back", 10, Now.AddMinutes(-5), [2], currentVoyageKnown: true),
+            CreateSub(2, "Collected", 10, Now.AddMinutes(-9), [2], currentVoyageKnown: true),
+            CreateSub(3, "Underway", 10, Now.AddHours(2), [2], currentVoyageKnown: true));
+
+        var result = UnlockMapPresentationBuilder.Build(fc, Destinations(), [new(1, 2, 1, 1), new(2, 3, 1, 1)], Now, new HashSet<long> { 1 });
+
+        Assert.Equal([("Back", true), ("Underway", false)], Find(result, 3).ActiveAttempts.Select(attempt => (attempt.SubmarineName, attempt.IsBack)));
     }
 
     [Fact]

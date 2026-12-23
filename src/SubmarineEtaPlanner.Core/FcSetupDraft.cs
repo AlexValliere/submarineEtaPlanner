@@ -141,39 +141,43 @@ public sealed record FcSetupDraft(
         };
     }
 
-    public FcSetupDraftApplyResult ApplyTo(FcPreferences preferences)
+    /// <summary>What saving this draft would change. Undoing an edit by hand brings it back to nothing.</summary>
+    public FcSetupDraftApplyResult CompareTo(FcPreferences preferences)
     {
         ArgumentNullException.ThrowIfNull(preferences);
-        preferences.Submarines ??= [];
-
         var fcSettingsChanged = preferences.TargetRankOverride != TargetRankOverride ||
                                 preferences.StrategyOverride != StrategyOverride;
-        var normalizedManualTanks = Math.Max(0, ManualCeruleumTanks);
-        int? normalizedReserve = CeruleumReserve is null ? null : Math.Max(0, CeruleumReserve.Value);
         var fuelSettingsChanged = preferences.FuelStockMode != FuelStockMode ||
                                   preferences.FuelHolderCharacterId != FuelHolderCharacterId ||
-                                  preferences.ManualCeruleumTanks.GetValueOrDefault() != normalizedManualTanks ||
-                                  preferences.CeruleumReserve != normalizedReserve;
-        preferences.TargetRankOverride = TargetRankOverride;
-        preferences.StrategyOverride = StrategyOverride;
-        preferences.FuelStockMode = Enum.IsDefined(FuelStockMode) ? FuelStockMode : FuelStockMode.Automatic;
-        preferences.FuelHolderCharacterId = FuelHolderCharacterId is null or 0 ? null : FuelHolderCharacterId;
-        preferences.ManualCeruleumTanks = normalizedManualTanks;
-        preferences.CeruleumReserve = normalizedReserve;
-
+                                  preferences.ManualCeruleumTanks.GetValueOrDefault() != NormalizedManualTanks ||
+                                  preferences.CeruleumReserve != NormalizedReserve;
         var assignmentChanged = false;
         var pinnedRouteChanged = false;
         foreach (var (submarineId, draft) in Submarines)
         {
-            preferences.Submarines.TryGetValue(submarineId, out var saved);
-            var savedAssignment = saved?.Assignment ?? SubmarineAssignment.Auto;
-            var savedRoute = SubmarineSetupDraft.CopyRoute(saved?.PinnedFarmingRoute);
+            var saved = preferences.Submarines?.GetValueOrDefault(submarineId);
             var updated = draft.ToPreferences();
-
-            assignmentChanged |= savedAssignment != draft.Assignment;
-            pinnedRouteChanged |= !RoutesEqual(savedRoute, updated.PinnedFarmingRoute);
+            assignmentChanged |= (saved?.Assignment ?? SubmarineAssignment.Auto) != draft.Assignment;
+            pinnedRouteChanged |= !RoutesEqual(SubmarineSetupDraft.CopyRoute(saved?.PinnedFarmingRoute), updated.PinnedFarmingRoute);
             fuelSettingsChanged |= saved?.CollectionDelayMinutes != updated.CollectionDelayMinutes;
+        }
+        return new(fcSettingsChanged, fuelSettingsChanged, assignmentChanged, pinnedRouteChanged);
+    }
 
+    public FcSetupDraftApplyResult ApplyTo(FcPreferences preferences)
+    {
+        var changes = CompareTo(preferences);
+        preferences.Submarines ??= [];
+        preferences.TargetRankOverride = TargetRankOverride;
+        preferences.StrategyOverride = StrategyOverride;
+        preferences.FuelStockMode = Enum.IsDefined(FuelStockMode) ? FuelStockMode : FuelStockMode.Automatic;
+        preferences.FuelHolderCharacterId = FuelHolderCharacterId is null or 0 ? null : FuelHolderCharacterId;
+        preferences.ManualCeruleumTanks = NormalizedManualTanks;
+        preferences.CeruleumReserve = NormalizedReserve;
+
+        foreach (var (submarineId, draft) in Submarines)
+        {
+            var updated = draft.ToPreferences();
             if (updated.Assignment == SubmarineAssignment.Auto &&
                 updated.PinnedFarmingRoute is null && updated.CollectionDelayMinutes is null)
                 preferences.Submarines.Remove(submarineId);
@@ -181,12 +185,11 @@ public sealed record FcSetupDraft(
                 preferences.Submarines[submarineId] = updated;
         }
 
-        return new FcSetupDraftApplyResult(
-            fcSettingsChanged,
-            fuelSettingsChanged,
-            assignmentChanged,
-            pinnedRouteChanged);
+        return changes;
     }
+
+    private int NormalizedManualTanks => Math.Max(0, ManualCeruleumTanks);
+    private int? NormalizedReserve => CeruleumReserve is { } reserve ? Math.Max(0, reserve) : null;
 
     private static bool RoutesEqual(IReadOnlyList<uint>? left, IReadOnlyList<uint>? right)
         => left is null ? right is null : right is not null && left.SequenceEqual(right);
@@ -198,5 +201,6 @@ public sealed record FcSetupDraftApplyResult(
     bool AssignmentChanged,
     bool PinnedRouteChanged)
 {
+    public bool Any => FcSettingsChanged || FuelSettingsChanged || AssignmentChanged || PinnedRouteChanged;
     public bool EtaRefreshRequired => FcSettingsChanged || AssignmentChanged;
 }

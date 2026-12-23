@@ -44,7 +44,7 @@ public static class FuelStockResolver
         "Multiple characters have been observed in this FC. Choose the character that carries the workshop fuel.";
 
     private const string MissingFreeCompanyIdUnavailableReason =
-        "The tracker’s numeric FC ID could not be decoded, so character inventory cannot be matched automatically. Manual count remains available.";
+        "The tracker’s numeric FC ID could not be decoded, so character inventory cannot be matched automatically. You can still enter the count yourself.";
 
     public static ResolvedFuelStock Resolve(
         ulong? freeCompanyId,

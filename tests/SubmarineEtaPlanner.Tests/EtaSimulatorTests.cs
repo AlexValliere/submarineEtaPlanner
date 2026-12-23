@@ -575,7 +575,7 @@ public sealed class EtaSimulatorTests
         Assert.Null(projection.CompletionP50AtUtc);
         Assert.Null(projection.CompletionP90AtUtc);
         Assert.Null(Assert.Single(projection.Submarines).TargetEtaAtUtc);
-        Assert.Contains("Expected readiness unavailable", OperationsCompletionPresentation.Create(projection).Label);
+        Assert.Contains("did not produce a reliable completion date", ForecastExplanation.Of(projection));
     }
 
     [Theory]

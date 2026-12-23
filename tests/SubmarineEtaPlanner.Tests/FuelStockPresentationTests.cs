@@ -7,7 +7,7 @@ public sealed class FuelStockPresentationTests
     private static readonly DateTimeOffset Now = new(2026, 8, 9, 18, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public void LiveSourceUsesRequiredResultAndRunwayWording()
+    public void LiveSourceSaysTheCharacterIsLoggedIn()
     {
         var stock = FuelStockResolver.Resolve(
             100,
@@ -18,9 +18,8 @@ public sealed class FuelStockPresentationTests
 
         var presentation = FuelStockPresentation.Describe(stock, Now);
 
-        Assert.Equal("Live — Alex@Ragnarok — 2,415 tanks", presentation.ResultLine);
-        Assert.Null(presentation.DetailLine);
-        Assert.Equal("Alex@Ragnarok — Live", presentation.SourceLine);
+        Assert.Equal("2,415 tanks on Alex@Ragnarok", presentation.ResultLine);
+        Assert.Equal("Logged in now", presentation.DetailLine);
     }
 
     [Fact]
@@ -31,12 +30,10 @@ public sealed class FuelStockPresentationTests
 
         var presentation = FuelStockPresentation.Describe(stock, Now);
 
-        Assert.Equal("Last observed — Alt Name@Cerberus — 1,802 tanks", presentation.ResultLine);
-        Assert.Equal("Observed 6 hours ago", presentation.DetailLine);
-        Assert.Equal("Alt Name@Cerberus — Last observed 6h ago", presentation.SourceLine);
-        Assert.Equal(
-            "Alt Name@Cerberus — 1,802 tanks — Last observed 6h ago",
-            FuelStockPresentation.FormatCandidate(observation, Now));
+        Assert.Equal("1,802 tanks on Alt Name@Cerberus", presentation.ResultLine);
+        Assert.Equal("Counted 6h ago", presentation.DetailLine);
+        Assert.Equal("Alt Name@Cerberus, 1,802 tanks, counted 6h ago", FuelStockPresentation.FormatCandidate(observation, Now));
+        Assert.Equal("Alt Name@Cerberus, 1,802 tanks, logged in now", FuelStockPresentation.FormatCandidate(observation with { IsLive = true }, Now));
     }
 
     [Fact]
@@ -73,8 +70,8 @@ public sealed class FuelStockPresentationTests
 
         var presentation = FuelStockPresentation.Describe(stock, Now);
 
-        Assert.Equal("Manual — 2,400 tanks", presentation.ResultLine);
-        Assert.Equal("Manual", presentation.SourceLine);
+        Assert.Equal("2,400 tanks, entered by you", presentation.ResultLine);
+        Assert.Null(presentation.DetailLine);
     }
 
     private static CharacterFuelObservation Observation(

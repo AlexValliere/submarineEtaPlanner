@@ -8,12 +8,12 @@ internal sealed class FuelRemovalPopup(
     Func<ObservationStorageStatus> getFuelStorageStatus,
     Action<ulong> forgetFuelObservation)
 {
-    private const string ForgetFuelPopupId = "Forget stored observation?###forget-fuel-observation";
+    private const string ForgetFuelPopupId = "Forget this count?###forget-fuel-observation";
     private readonly FuelRemovalConfirmation confirmation = new();
 
     public void DrawTrigger(CharacterFuelObservation observation)
     {
-        if (!ImGui.SmallButton($"Forget stored observation##forget-fuel-{observation.CharacterId}"))
+        if (!ImGui.SmallButton($"Forget this count##forget-fuel-{observation.CharacterId}"))
             return;
 
         confirmation.RequestOpen(observation.CharacterId);
@@ -31,15 +31,15 @@ internal sealed class FuelRemovalPopup(
         var character = observation is null
             ? "this character"
             : FuelStockPresentation.CharacterLabel(observation);
-        ImGui.TextWrapped($"Forget the locally stored ceruleum observation for {character}?");
-        ImGui.TextColored(PlannerUi.Muted, "This deletes only Submarine ETA Planner’s local snapshot and performs no game action.");
+        ImGui.TextWrapped($"Forget the tank count remembered for {character}?");
+        ImGui.TextColored(PlannerUi.Muted, "Nothing changes in game. The tanks are counted again the next time you play this character.");
         var blocked = getFuelStorageStatus().WritesBlocked;
         if (blocked)
             ImGui.TextColored(PlannerUi.Amber, "Reload the plugin after restoring access to the fuel file.");
         else if (observation?.IsLive == true)
             ImGui.TextColored(PlannerUi.Amber, "This character is logged in. Switch characters first.");
         else if (observation is null)
-            ImGui.TextColored(PlannerUi.Amber, "This observation is no longer available.");
+            ImGui.TextColored(PlannerUi.Amber, "This count is no longer there.");
         ImGui.Spacing();
         ImGui.BeginDisabled(!confirmation.CanConfirm(observation, blocked));
         var confirmed = PlannerUi.IconButtonWithText("confirm-forget-fuel", FontAwesomeIcon.Trash, "Forget");

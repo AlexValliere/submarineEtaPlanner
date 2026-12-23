@@ -1,0 +1,60 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Planner UI preview</title>
+<style>
+  body { margin: 0; background: #06090d; color: #a4b5bf; font: 13px system-ui; }
+  nav { display: flex; gap: 8px; align-items: center; padding: 8px 12px; }
+  button { background: #202a31; color: #e7eef2; border: 0; border-radius: 5px; padding: 5px 10px; font: inherit; cursor: pointer; }
+  canvas { display: block; margin: 0 12px; max-width: calc(100vw - 24px); outline: none; }
+</style>
+<nav>
+  Window size
+  <button data-size="1040 700">Default 1040 × 700</button>
+  <button data-size="780 520">Minimum 780 × 520</button>
+  <button data-size="1280 860">Large 1280 × 860</button>
+  <span id="state">Connecting…</span>
+</nav>
+<canvas tabindex="0"></canvas>
+<script>
+  const canvas = document.querySelector('canvas'), context = canvas.getContext('2d'), state = document.getElementById('state');
+  let queue = [], sending = false;
+  async function send(line) {
+    queue.push(line);
+    if (sending) return;
+    sending = true;
+    while (queue.length) await fetch('/input', { method: 'POST', body: queue.splice(0).join('\n') }).catch(() => {});
+    sending = false;
+  }
+  const at = event => {
+    const box = canvas.getBoundingClientRect();
+    return `move ${(event.clientX - box.left) * canvas.width / box.width} ${(event.clientY - box.top) * canvas.height / box.height}`;
+  };
+  canvas.onmousemove = event => send(at(event));
+  canvas.onmousedown = event => { canvas.focus(); send(at(event)); send('down ' + (event.button === 2 ? 1 : 0)); };
+  canvas.onmouseup = event => { send(at(event)); send('up ' + (event.button === 2 ? 1 : 0)); };
+  canvas.onmouseleave = () => send('move -99999 -99999');
+  canvas.oncontextmenu = event => event.preventDefault();
+  canvas.addEventListener('wheel', event => { event.preventDefault(); send(at(event)); send('wheel ' + -event.deltaY / 100); }, { passive: false });
+  const keys = { ArrowLeft: 'LeftArrow', ArrowRight: 'RightArrow', ArrowUp: 'UpArrow', ArrowDown: 'DownArrow', Backspace: 'Backspace',
+    Delete: 'Delete', Enter: 'Enter', Escape: 'Escape', Tab: 'Tab', Home: 'Home', End: 'End' };
+  canvas.onkeydown = event => {
+    if (keys[event.key]) { send('key +' + keys[event.key]); event.preventDefault(); }
+    else if (event.key.length === 1 && !event.ctrlKey) { send('text ' + event.key); event.preventDefault(); }
+  };
+  canvas.onkeyup = event => keys[event.key] && send('key -' + keys[event.key]);
+  document.querySelectorAll('[data-size]').forEach(button => button.onclick = () => send('size ' + button.dataset.size));
+  (async function frames() {
+    for (let seen = 0; ;) {
+      try {
+        const response = await fetch('/frame?seen=' + seen), bytes = await response.arrayBuffer();
+        if (bytes.byteLength) {
+          seen = +response.headers.get('X-Version');
+          const [width, height] = response.headers.get('X-Size').split('x').map(Number);
+          if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+          context.putImageData(new ImageData(new Uint8ClampedArray(bytes), width, height), 0, 0);
+        }
+        state.textContent = 'Live · click, scroll and type in the window';
+      } catch { state.textContent = 'Preview stopped'; await new Promise(done => setTimeout(done, 1000)); }
+    }
+  })();
+</script>

@@ -136,6 +136,36 @@ public sealed class FcSetupDraftTests
     }
 
     [Fact]
+    public void ComparingReportsEditsWithoutSavingAndUndoingThemByHandLeavesNothing()
+    {
+        var preferences = new FcPreferences
+        {
+            TargetRankOverride = 100,
+            CeruleumReserve = 50,
+            Submarines = new Dictionary<long, SubmarinePreferences>
+            {
+                [10] = new() { Assignment = SubmarineAssignment.Farming, PinnedFarmingRoute = [4, 2], CollectionDelayMinutes = 30 },
+            },
+        };
+        var original = FcSetupDraft.Capture(preferences, [10, 20]);
+        var farmer = original.Submarines[10];
+        Assert.False(original.CompareTo(preferences).Any);
+
+        Assert.True((original with { TargetRankOverride = 101 }).CompareTo(preferences).FcSettingsChanged);
+        Assert.True((original with { StrategyOverride = FcStrategyPreset.SlotsFirstThenImmediateExp }).CompareTo(preferences).FcSettingsChanged);
+        Assert.True((original with { CeruleumReserve = null }).CompareTo(preferences).FuelSettingsChanged);
+        Assert.True(original.WithSubmarine(20, SubmarineSetupDraft.Automatic with { Assignment = SubmarineAssignment.Paused }).CompareTo(preferences).AssignmentChanged);
+        Assert.True(original.WithSubmarine(10, farmer.WithPinnedFarmingRoute([2, 4])).CompareTo(preferences).PinnedRouteChanged);
+        Assert.True(original.WithSubmarine(10, farmer with { CollectionDelayMinutes = null }).CompareTo(preferences).FuelSettingsChanged);
+        Assert.Equal(100, preferences.TargetRankOverride);
+        Assert.Equal([4u, 2u], preferences.Submarines[10].PinnedFarmingRoute);
+        Assert.Single(preferences.Submarines);
+
+        var undone = original.WithSubmarine(10, farmer.WithPinnedFarmingRoute(null)).WithSubmarine(10, farmer.WithPinnedFarmingRoute([4, 2]));
+        Assert.False(undone.CompareTo(preferences).Any);
+    }
+
+    [Fact]
     public void FuelChangesStayInDraftAndSaveWithoutEtaRefresh()
     {
         var preferences = new FcPreferences

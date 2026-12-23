@@ -1,5 +1,41 @@
 # Changelog
 
+## 1.3.0
+
+Every page is reworked around what to do next. Your settings, plans, favorites and recorded stock are kept.
+
+- **Fleet** replaces **Operations**. FCs are grouped by what happens next: **Ready now**, your return window, then **Later**. Each takes one line with its submarines in return order, when everyone is back, who to log in as and how many sends the fuel covers. Favorites stay at the top of their group.
+- Click an FC for what to do on that visit, each submarine's route, the leveling date and the fuel left. Hover for builds, exact times and purchase amounts.
+- The new sidebar shows the FCs ready for a visit, unfinished setup, unsaved changes, recorded gil and how recent the forecasts are, from every page. Click the gil amount to open **Income → Balances**.
+- **Timeline** replaces **Agenda**. Every FC is a line on one clock. Point at a time to see how many submarines would be ready, on how many FCs, and what waiting a little longer adds. Click to keep a time, or step from return to return with the arrows.
+- **Leveling** shows each FC as a line to its target rank with a dot per submarine, and the date it can start farming. The date stays while a new forecast is calculated.
+- Open a submarine in **Leveling** for its way to the target. Repeats of a route are one step, each unlock is named where it happens, and a build is underlined where the parts change. Nothing scrolls sideways anymore.
+- **Unlocks** starts with where to go next: the sector to visit, what it can discover, what that leads to and who is already on the way. Routes to a submarine slot come first, then routes to a new map.
+- Point at a sector in **Unlocks** for what it takes and the chance of discovering it. The new **List** view shows sectors by name, and the maps show how many each has left. A returned submarine you have not collected still counts as trying.
+- **Income** has three views: **Earned**, **Forecast** and **Balances**. Each starts with one amount and a sentence that explains it, then lists the FCs with a bar each. Click a heading to sort and an FC for its submarines.
+- Point at an FC in **Earned** to light up its part of every bar in the chart, or at a bar for its date and the FCs that brought in the most.
+- **Forecast** shows a day, 30 days and a year side by side, next to what the same submarines earned over the last 90 days. Open an FC to see which returns each estimate comes from.
+- **Balances** says which FC chests and characters have not been counted yet. **Count** replaces **Include**.
+- Gil and submarine parts each have their own color, apart from what needs you.
+- Large numbers no longer show **?** between thousands when Windows uses a French number format.
+- **Fuel to buy** replaces **Shopping list**.
+- **Parts**, once **Inventory**, has three views: **To craft**, **In storage** and **Planned FCs**. The first two start with every part on one board, hull types down the side and hull, stern, bow and bridge across. Point at an FC to light up its share, or pick a part to see only the FCs that need it.
+- **To craft** says which submarines can be refitted with parts you already have. Open an FC for where those parts are and each submarine's build before and after. Switch between **Next change** and **Every change**.
+- **In storage** shows what is in each FC chest, in bags and with retainers, when it was last seen, and which FCs were never looked into.
+- **Planned FCs** replaces **Watchlist**. Set the number of submarines by clicking their places in the row, and choose a farming build part by part instead of typing a code.
+- **FC setup** is now a list beside an editor. An amber dot marks an FC with something missing, and its page lists what, with links. The eye in the list hides or shows an FC.
+- Click a farming route to change it. Pick the stops and the planner puts them in the shortest order. The route window also shows the fuel and time, and why a stop is out of reach.
+- Setup edits update the fuel result before you save. **Save** and **Discard** appear only when something differs from what is saved.
+- **Settings** has three views instead of six tabs: **Forecast**, **Builds** and **Advanced**. Nothing changes until you choose **Save**. The bar for it appears once something differs, and names what you changed.
+- Drag the target rank along a line of all your submarines to see how many would level or farm, and who would change sides. A **Default** link stands beside every setting you changed, and FCs with their own values are named where it matters.
+- **Builds** shows your build profile as one line from rank 1 up, with your submarines above it. Drag an edge to move a change and pick parts by hull, stern, bow and bridge. Ranges can no longer overlap or leave gaps, and there are no codes to type.
+- **Advanced** checks whether Submarine Tracker's file is there while you type its path, and says how long your slowest FC took next to the time limit.
+- Times read the same in **Fleet** and **Leveling**: the clock today, the weekday within a week, then the date.
+- Removed the sort menus in **Fleet** and **Leveling**, the **Time left / Local return** switch, **Compact rows** and the filter in **Leveling**. Each list has one order, waits and clock times appear where each is useful, and rows are compact already. Your role filter and return window are kept.
+- Removed the role filter in **Income**, which hid leveling FCs from what you earned until you changed it, so your total can be higher than before. Also gone are the sort menu, the forecast chart, whose bars were all the same rate, and the buttons that hid the charts. An **Income** link now opens the FC in the list instead of hiding the others. Your period, sort order and approximation choice are kept.
+- Removed **Craft list** as a separate view, since **To craft** now shows the total and each FC together. **Missing only** is gone too: FCs where nothing changes are named in one line under the list. **Ignore for crafting** is now **Craft for it**, ticked unless you ignored the FC before. Your planned FCs, fleet sizes, farming builds and storage counts are kept.
+- Removed the separate voyage limit for each strategy in **Settings**. **Longest voyage** now sets it for both. Also gone is **Manual override** for unknown voyages, which did the same as the warning, and the confirmation before a reset, since **Discard** takes it back. Voyage details now wait for **Save** like everything else there. Your saved settings are kept.
+
 ## 1.2.21
 
 - In **Inventory → Watchlist**, select **Ignore for crafting** for any FC to exclude its shortages from **Next change**, **Full profile** and **Craft list**. Its stored parts stay visible and other pages are unchanged.

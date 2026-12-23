@@ -16,57 +16,12 @@ internal sealed record FleetFuelPresentation(
         null => "No holder selected",
         _ => FuelStockPresentation.CharacterLabel(Stock.CharacterName, Stock.World),
     };
-    public string StockCheckMessage => $"A submarine departed since the last count. Log in as {HolderLabel} or enter a manual count.";
+    public string StockCheckMessage => string.IsNullOrWhiteSpace(Stock.CharacterName)
+        ? "A submarine left after the last count. Enter the new number of tanks."
+        : $"A submarine left after the last count. Log in as {HolderLabel}, or enter the number yourself.";
     public bool NeedsSetup => HasFarming && (!Stock.IsAvailable || Routes.Any(route => !route.IsUsable));
     public bool LowFuel => HasFarming && Forecast.Status is FuelRunwayStatus.Low or FuelRunwayStatus.Critical;
     public string UnavailableReason => Forecast.Warnings.FirstOrDefault() ?? "Fuel stock is unavailable.";
-}
-
-internal static class FuelDeadlinePresentation
-{
-    public static string FormatCompact(DateTimeOffset deadline, IFormatProvider? formatProvider = null)
-        => deadline.LocalDateTime.ToString("ddd d MMM yyyy HH:mm", formatProvider);
-}
-
-internal sealed record OperationsAttentionSummary(int Collect, int ReturningSoon, int LowFuel, int NeedsSetup)
-{
-    public int CheckWorkshopCount { get; init; }
-    public int CheckStock { get; init; }
-
-    public static OperationsAttentionSummary Create(
-        IReadOnlyList<FcOperationalProjection> fleets,
-        IReadOnlyDictionary<string, FleetFuelPresentation> fuel,
-        DateTimeOffset now,
-        TimeSpan returnWindow)
-        => new(
-            fleets.Sum(fc => fc.Submarines.Count(sub => MatchesSubmarine(sub, fc.State, OperationsAttentionFilter.Collect, now, returnWindow))),
-            fleets.Sum(fc => fc.Submarines.Count(sub => MatchesSubmarine(sub, fc.State, OperationsAttentionFilter.ReturningSoon, now, returnWindow))),
-            fleets.Count(fc => fuel[fc.State.FcIdKey].LowFuel),
-            fleets.Count(fc => fuel[fc.State.FcIdKey].NeedsSetup))
-        {
-            CheckWorkshopCount = fleets.Sum(fc => fc.Submarines.Count(sub => sub.State == OperationalState.ReturnDue)),
-            CheckStock = fleets.Count(fc => fuel[fc.State.FcIdKey].NeedsStockCheck),
-        };
-
-    public static bool MatchesFleet(FcOperationalProjection fleet, FleetFuelPresentation fuel,
-        OperationsAttentionFilter filter, DateTimeOffset now, TimeSpan returnWindow)
-        => filter switch
-        {
-            OperationsAttentionFilter.None => true,
-            OperationsAttentionFilter.LowFuel => fuel.LowFuel,
-            OperationsAttentionFilter.CheckStock => fuel.NeedsStockCheck,
-            OperationsAttentionFilter.NeedsSetup => fuel.NeedsSetup,
-            _ => fleet.Submarines.Any(sub => MatchesSubmarine(sub, fleet.State, filter, now, returnWindow)),
-        };
-
-    public static bool MatchesSubmarine(SubmarineOperationalProjection sub, FcState fc,
-        OperationsAttentionFilter filter, DateTimeOffset now, TimeSpan returnWindow)
-    {
-        if (filter == OperationsAttentionFilter.Collect)
-            return sub.IsReturnDue;
-        return filter == OperationsAttentionFilter.ReturningSoon &&
-            OperationsReturn.Create(fc, sub).IsWithin(now, returnWindow);
-    }
 }
 
 internal sealed record CompactSubmarinePresentation(string Status, RecommendedAction Action,

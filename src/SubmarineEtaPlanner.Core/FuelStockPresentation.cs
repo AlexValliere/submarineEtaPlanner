@@ -1,11 +1,11 @@
 using System.Globalization;
+using SubmarineEtaPlanner.Planner;
 
 namespace SubmarineEtaPlanner;
 
 public sealed record FuelStockSourcePresentation(
     string ResultLine,
-    string? DetailLine,
-    string SourceLine);
+    string? DetailLine);
 
 public static class FuelStockPresentation
 {
@@ -37,10 +37,8 @@ public static class FuelStockPresentation
     public static string FormatCandidate(CharacterFuelObservation observation, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(observation);
-        var freshness = observation.IsLive
-            ? "Live"
-            : $"Last observed {FormatAgeCompact(observation.ObservedAtUtc, now)} ago";
-        return $"{CharacterLabel(observation)} — {FormatTanks(observation.CeruleumTanks)} tanks — {freshness}";
+        return $"{CharacterLabel(observation)}, {FormatTanks(observation.CeruleumTanks)} tanks, " +
+            (observation.IsLive ? "logged in now" : $"counted {FormatAge(observation.ObservedAtUtc, now)}");
     }
 
     public static FuelStockSourcePresentation Describe(ResolvedFuelStock stock, DateTimeOffset now)
@@ -49,34 +47,16 @@ public static class FuelStockPresentation
         if (!stock.IsAvailable || stock.CeruleumTanks is not { } tanks || stock.Source is null)
         {
             var unavailable = stock.UnavailableReason ?? "Ceruleum stock is unavailable.";
-            return new FuelStockSourcePresentation(unavailable, null, "Unavailable");
+            return new FuelStockSourcePresentation(unavailable, null);
         }
 
         if (stock.Source == FuelStockSourceKind.Manual)
-        {
-            return new FuelStockSourcePresentation(
-                $"Manual — {FormatTanks(tanks)} tanks",
-                null,
-                "Manual");
-        }
+            return new FuelStockSourcePresentation($"{FormatTanks(tanks)} tanks, entered by you", null);
 
-        var character = CharacterLabel(stock.CharacterName, stock.World);
-        if (stock.Source == FuelStockSourceKind.LiveCharacter)
-        {
-            return new FuelStockSourcePresentation(
-                $"Live — {character} — {FormatTanks(tanks)} tanks",
-                null,
-                $"{character} — Live");
-        }
-
-        var observedAt = stock.ObservedAtUtc;
-        var compactAge = observedAt is null ? null : FormatAgeCompact(observedAt.Value, now);
-        return new FuelStockSourcePresentation(
-            $"Last observed — {character} — {FormatTanks(tanks)} tanks",
-            observedAt is null ? null : $"Observed {FormatAgeLong(observedAt.Value, now)} ago",
-            compactAge is null
-                ? $"{character} — Last observed"
-                : $"{character} — Last observed {compactAge} ago");
+        var held = $"{FormatTanks(tanks)} tanks on {CharacterLabel(stock.CharacterName, stock.World)}";
+        return new FuelStockSourcePresentation(held,
+            stock.Source == FuelStockSourceKind.LiveCharacter ? "Logged in now"
+                : stock.ObservedAtUtc is { } observedAt ? $"Counted {FormatAge(observedAt, now)}" : null);
     }
 
     public static string CharacterLabel(CharacterFuelObservation observation)
@@ -95,37 +75,5 @@ public static class FuelStockPresentation
     private static string FormatTanks(int tanks) =>
         tanks.ToString("N0", CultureInfo.InvariantCulture);
 
-    private static string FormatAgeCompact(DateTimeOffset observedAt, DateTimeOffset now)
-    {
-        var elapsed = Elapsed(observedAt, now);
-        if (elapsed.TotalDays >= 1)
-            return $"{Math.Max(1, (int)elapsed.TotalDays)}d";
-        if (elapsed.TotalHours >= 1)
-            return $"{Math.Max(1, (int)elapsed.TotalHours)}h";
-        return $"{Math.Max(1, (int)elapsed.TotalMinutes)}m";
-    }
-
-    private static string FormatAgeLong(DateTimeOffset observedAt, DateTimeOffset now)
-    {
-        var elapsed = Elapsed(observedAt, now);
-        if (elapsed.TotalDays >= 1)
-        {
-            var days = Math.Max(1, (int)elapsed.TotalDays);
-            return $"{days} {(days == 1 ? "day" : "days")}";
-        }
-        if (elapsed.TotalHours >= 1)
-        {
-            var hours = Math.Max(1, (int)elapsed.TotalHours);
-            return $"{hours} {(hours == 1 ? "hour" : "hours")}";
-        }
-
-        var minutes = Math.Max(1, (int)elapsed.TotalMinutes);
-        return $"{minutes} {(minutes == 1 ? "minute" : "minutes")}";
-    }
-
-    private static TimeSpan Elapsed(DateTimeOffset observedAt, DateTimeOffset now)
-    {
-        var elapsed = now.ToUniversalTime() - observedAt.ToUniversalTime();
-        return elapsed < TimeSpan.Zero ? TimeSpan.Zero : elapsed;
-    }
+    private static string FormatAge(DateTimeOffset observedAt, DateTimeOffset now) => PlannerTime.Ago(now - observedAt);
 }

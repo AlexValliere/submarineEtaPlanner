@@ -76,7 +76,7 @@ public sealed class IncomeProjectionPreviousRankTests
         Assert.Equal(10, estimate.Sample.ReturnCount);
         Assert.Equal(3, estimate.Sample.ContributingFcCount);
         Assert.Equal(120_000m, estimate.AverageGilPerVoyage);
-        var scoped = IncomeProjectionPresentation.Select(result, "01", _ => false);
+        var scoped = IncomeProjectionPresentation.Select(result, id => id == "01", _ => false);
         Assert.Same(estimate, Assert.Single(scoped).Submarines[0]);
         Assert.Equal(estimate.GilPerDay, IncomeProjectionPresentation.Summarize(scoped).GilPerDay);
     }
@@ -147,7 +147,7 @@ public sealed class IncomeProjectionPreviousRankTests
         Assert.Equal(TimeSpan.FromHours(24), estimate.FullCycleDuration);
         Assert.Equal(108_000m, estimate.AverageGilPerVoyage);
         Assert.Equal(108_000m, estimate.GilPerDay);
-        Assert.Equal(39_420_000m, estimate.ProjectedGil(IncomeProjectionHorizon.Days365));
+        Assert.Equal(39_420_000m, estimate.GilPerDay * 365);
         Assert.Equal(1, catalog.BuildCalls[(sub.BuildParts, 143)]);
     }
 
@@ -235,10 +235,7 @@ public sealed class IncomeProjectionPreviousRankTests
         zero = zero with { VoyageHistory = zero.VoyageHistory.Select(v => v with { SectorIds = [4u] }).ToArray() };
         var fc = Calculate([Fc(1, Farmer(1, exact: 10), zero, unknown)], catalog: RankCatalog()).FreeCompanies[0];
         Assert.Equal(new IncomeProjectionTotals(50_000m, 2, 3, 1), fc.Totals);
-        Assert.Equal(1, fc.Totals.ExactSubmarines);
         Assert.True(fc.Totals.IsPartial);
-        Assert.True(fc.Totals.IncludesApproximations);
-        Assert.Equal("1 exact · 1 approximate", fc.Totals.MatchCoverage);
     }
 
     [Fact]

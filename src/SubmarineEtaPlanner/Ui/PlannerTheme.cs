@@ -19,10 +19,17 @@ internal static class PlannerTheme
     internal static readonly Vector4 Border = Rgb(0x303D45);
     internal static readonly Vector4 Teal = Rgb(0x66D9CA);
     internal static readonly Vector4 Cyan = Rgb(0x73CCEB);
-    internal static readonly Vector4 Underway = Rgb(0xADCDF4);
     internal static readonly Vector4 Amber = Rgb(0xEFBD6D);
     internal static readonly Vector4 Green = Rgb(0x8DD6AA);
     internal static readonly Vector4 Red = Rgb(0xF49196);
+    /// <summary>Amounts of gil, and nothing else. Measured to stay apart from teal, amber and red, also with color blindness.</summary>
+    internal static readonly Vector4 Gil = Rgb(0x8490F5);
+    /// <summary>A part of an amount beside <see cref="Gil"/>: one submarine, one FC chest, a day that is not over.</summary>
+    internal static readonly Vector4 GilPart = Rgb(0x5461B4);
+    /// <summary>Submarine parts: how many to craft, or how many there are. Measured like <see cref="Gil"/>.</summary>
+    internal static readonly Vector4 Part = Rgb(0xD06FCF);
+    /// <summary>Beside <see cref="Part"/>: parts that need no crafting, or the rest of a bar. Text on it stays above 4.5:1.</summary>
+    internal static readonly Vector4 PartHeld = Rgb(0x884A94);
 
     internal const float ControlRounding = 5f;
     internal const float PanelRounding = 7f;
@@ -84,34 +91,12 @@ internal static class PlannerTheme
         return new Scope(Colors.Length, Spacing.Length + Geometry.Length);
     }
 
-    internal static Scope OperationsRows(bool compact)
-    {
-        if (!compact) return default;
-
-        // Keep text, hit targets and column widths identical in both densities.
-        var style = ImGui.GetStyle();
-        var scale = ImGuiHelpers.GlobalScale;
-        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(style.ItemSpacing.X, 3f * scale));
-        ImGui.PushStyleVar(ImGuiStyleVar.CellPadding, new Vector2(style.CellPadding.X, 2f * scale));
-        return new Scope(0, 2);
-    }
-
     internal static Scope PrimaryButton()
     {
         ImGui.PushStyleColor(ImGuiCol.Button, Teal);
         ImGui.PushStyleColor(ImGuiCol.ButtonHovered, Rgb(0x91E7DC));
         ImGui.PushStyleColor(ImGuiCol.ButtonActive, Rgb(0x50BEB0));
         ImGui.PushStyleColor(ImGuiCol.Text, Sidebar);
-        return new Scope(4, 0);
-    }
-
-    internal static Scope Selection(bool selected)
-    {
-        if (!selected) return new Scope(0, 0);
-        ImGui.PushStyleColor(ImGuiCol.Button, Selected);
-        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, SelectedHover);
-        ImGui.PushStyleColor(ImGuiCol.ButtonActive, SelectedHover);
-        ImGui.PushStyleColor(ImGuiCol.Text, Teal);
         return new Scope(4, 0);
     }
 

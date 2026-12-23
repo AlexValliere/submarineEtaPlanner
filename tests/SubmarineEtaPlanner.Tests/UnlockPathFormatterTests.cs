@@ -11,8 +11,8 @@ public sealed class UnlockPathFormatterTests
         var all = MapFive();
 
         Assert.Equal("L → N", UnlockPathFormatter.Format(all[108], all));
-        Assert.Equal("L → N, L → Q", UnlockPathFormatter.Format(all[111], all));
-        Assert.Equal("L → N, L → Q → T", UnlockPathFormatter.Format(all[114], all));
+        Assert.Equal("L → N, then L → Q", UnlockPathFormatter.Format(all[111], all));
+        Assert.Equal("L → N, then L → Q → T", UnlockPathFormatter.Format(all[114], all));
     }
 
     [Theory]
@@ -29,12 +29,12 @@ public sealed class UnlockPathFormatterTests
     }
 
     [Fact]
-    public void CrossMapChainsQualifyAllSectorCodes()
+    public void APathNamesEachMapWhereItEntersIt()
     {
         var all = MapFive();
         var next = Sector(116, "A", UnlockDestinationState.Locked, 114, [106, 108, 111, 114, 116], map: 6);
 
-        Assert.Equal("Map 5:L → Map 5:N, Map 5:L → Map 5:Q → Map 5:T → Map 6:A",
+        Assert.Equal("Map 5 L → N, then L → Q → T → Map 6 A",
             UnlockPathFormatter.Format(next, all));
     }
 
@@ -43,10 +43,10 @@ public sealed class UnlockPathFormatterTests
     {
         var all = MapFive();
         all.Remove(106);
-        Assert.Equal("106 → N, 106 → Q", UnlockPathFormatter.Format(all[111], all));
+        Assert.Equal("106 → N, then 106 → Q", UnlockPathFormatter.Format(all[111], all));
 
         var unknownSource = all[111] with { IncomingRule = null };
-        Assert.Equal("106 → N, Q", UnlockPathFormatter.Format(unknownSource, all));
+        Assert.Equal("106 → N, then Q", UnlockPathFormatter.Format(unknownSource, all));
     }
 
     private static Dictionary<uint, UnlockMapDestinationPresentation> MapFive() => new()

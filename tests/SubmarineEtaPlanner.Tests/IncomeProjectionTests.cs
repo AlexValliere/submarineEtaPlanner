@@ -16,7 +16,7 @@ public sealed class IncomeProjectionTests
         var result = Calculate([Fc(1, Enumerable.Range(1, 4).Select(id => Sub(id, 10)).ToArray())]);
         var fc = Assert.Single(result.FreeCompanies);
         Assert.Equal(200_000m, fc.Totals.GilPerDay);
-        Assert.Equal((decimal)expected, fc.Totals.ProjectedGil((IncomeProjectionHorizon)days));
+        Assert.Equal((decimal)expected, fc.Totals.ProjectedGil(days));
         Assert.Equal(new IncomeProjectionTotals(200_000m, 4, 4), IncomeProjectionPresentation.Summarize(result.FreeCompanies));
         Assert.All(fc.Submarines, sub =>
         {
@@ -197,7 +197,7 @@ public sealed class IncomeProjectionTests
         var totals = IncomeProjectionPresentation.Summarize(result.FreeCompanies);
         Assert.Equal(new IncomeProjectionTotals(50_000m, 2, 3), totals);
         Assert.True(totals.IsPartial);
-        Assert.Equal(18_250_000m, totals.ProjectedGil(IncomeProjectionHorizon.Days365));
+        Assert.Equal(18_250_000m, totals.ProjectedGil(365));
     }
 
     [Fact]
@@ -208,27 +208,28 @@ public sealed class IncomeProjectionTests
             ? voyage with { Items = [new SalvageItemTotal(22500, "Salvage", 1, 1)] } : voyage).ToArray() };
         var result = Calculate([Fc(1, sub, sub with { SubmarineId = 2 })]);
         Assert.All(result.FreeCompanies[0].Submarines, estimate => Assert.Equal(0.05m, estimate.GilPerDay));
-        Assert.Equal(36.5m, result.FreeCompanies[0].Totals.ProjectedGil(IncomeProjectionHorizon.Days365));
+        Assert.Equal(36.5m, result.FreeCompanies[0].Totals.ProjectedGil(365));
     }
 
     [Fact]
     public void ScopeAndFavoritesChangePresentationWithoutChangingLearnedRates()
     {
         var result = Calculate([Fc(1, Sub(1, 5, 100_000)), Fc(2, Sub(1, 5, 200_000)), Fc(3, Sub(1, 10, 300_000))]);
-        var overview = IncomeProjectionPresentation.Select(result, null, id => id == "01");
+        var overview = IncomeProjectionPresentation.Select(result, _ => true, id => id == "01");
         Assert.Equal(["01", "03", "02"], overview.Select(fc => fc.FcIdKey));
-        var single = Assert.Single(IncomeProjectionPresentation.Select(result, "01", _ => false));
+        var single = Assert.Single(IncomeProjectionPresentation.Select(result, id => id == "01", _ => false));
         Assert.Same(result.FreeCompanies[0], single);
         Assert.Equal(112_500m, single.Totals.GilPerDay);
         Assert.Equal(20, single.Submarines[0].Sample.ReturnCount);
     }
 
     [Fact]
-    public void ScopedFcWithoutFarmersIsRetainedForItsEmptyState()
+    public void FcsWithoutFarmersAreLeftOut()
     {
-        var result = Calculate([Fc(1, Sub(1, 10))], new Dictionary<string, FcPreferences> { ["01"] = Prefs((1, SubmarineAssignment.Leveling)) });
-        Assert.Empty(IncomeProjectionPresentation.Select(result, null, _ => false));
-        Assert.Empty(Assert.Single(IncomeProjectionPresentation.Select(result, "01", _ => false)).Submarines);
+        var result = Calculate([Fc(1, Sub(1, 10)), Fc(2, Sub(1, 10))],
+            new Dictionary<string, FcPreferences> { ["01"] = Prefs((1, SubmarineAssignment.Leveling)) });
+        Assert.Equal("02", Assert.Single(IncomeProjectionPresentation.Select(result, _ => true, _ => false)).FcIdKey);
+        Assert.Empty(IncomeProjectionPresentation.Select(result, id => id == "01", _ => false));
     }
 
     [Fact]

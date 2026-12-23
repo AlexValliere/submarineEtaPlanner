@@ -1,621 +1,527 @@
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
-using Dalamud.Interface.Utility;
 using SubmarineEtaPlanner.Planner;
 using System.Numerics;
 
 namespace SubmarineEtaPlanner.Ui;
 
+/// <summary>What one FC can discover next, then every sector on one map with the way to it.</summary>
 public sealed partial class PlannerWindow
 {
+    private enum UnlockView { Tree, Map, List }
+
     private string? selectedUnlockFcId;
     private uint? selectedUnlockMapId;
     private uint? selectedUnlockSectorId;
+    private uint? pointedUnlockSectorId;
     private string unlockSearch = string.Empty;
+    private string unlockFcSearch = string.Empty;
     private bool remainingUnlocksOnly;
-    private bool showGeographicUnlockMap;
-    private readonly Dictionary<uint, UnlockMapLayoutCacheEntry> unlockMapLayoutCache = [];
+    private bool showAllNextUnlocks;
+    private bool revealUnlockSector;
+    private UnlockView unlockView;
+    private UnlockGuide? unlockGuide;
+    private (FcState State, int ToCollect, double Chance) unlockGuideKey;
+
+    private readonly record struct UnlockColumns(float Left, float From, float To, float LeadsTo, float Status, float Right);
 
     private void DrawUnlocksPage()
     {
-        var currentSnapshot = EnsureFleetSnapshot();
-        if (currentSnapshot is null)
-            return;
-
-        DrawFleetNotices(currentSnapshot);
-        if (DrawNoVisibleFreeCompanies(currentSnapshot))
-            return;
-        var orderedFcs = VisibleFreeCompanies(currentSnapshot)
-            .OrderByDescending(fc => this.configuration.GetFcPreferences(fc.FcIdKey).Favorite)
-            .ThenBy(fc => fc.DisplayName, StringComparer.OrdinalIgnoreCase)
+        var fleets = this.fleetVisits
+            .OrderByDescending(visit => IsFavorite(visit.Fleet))
+            .ThenBy(visit => visit.Fleet.State.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ToArray();
-
-        if (this.selectedUnlockFcId is null || orderedFcs.All(fc => fc.FcIdKey != this.selectedUnlockFcId))
+        var guide = fleets.Length == 0 ? null : GetUnlockGuide(fleets);
+        if (guide is not null) DrawUnlockTitle(fleets, guide);
+        var current = EnsureFleetSnapshot();
+        if (current is null) return;
+        DrawFleetNotices(current);
+        if (DrawNoVisibleFreeCompanies(current) || guide is null) return;
+        if (guide.Presentation.Maps.Count == 0)
         {
-            this.selectedUnlockFcId = orderedFcs[0].FcIdKey;
-            this.selectedUnlockMapId = null;
-            this.selectedUnlockSectorId = null;
-        }
-        var selectedFc = orderedFcs.First(fc => fc.FcIdKey == this.selectedUnlockFcId);
-        if (DrawFreeCompanyCombo("unlock-fc", orderedFcs, selectedFc) is { } requestedFc)
-        {
-            selectedFc = requestedFc;
-            this.selectedUnlockFcId = selectedFc.FcIdKey;
-            this.selectedUnlockMapId = null;
-            this.selectedUnlockSectorId = null;
-        }
-
-        var presentation = UnlockMapPresentationBuilder.Build(
-            selectedFc,
-            this.routeSelectionCatalog.RouteDestinations,
-            this.catalog.UnlockRules,
-            DateTimeOffset.UtcNow);
-        if (presentation.Maps.Count == 0)
-        {
-            PlannerUi.Callout("unlock-no-maps", FontAwesomeIcon.Map, "No map data", "No submarine destinations are available in the current game data.", PlannerUi.Amber);
+            PlannerUi.Callout("unlock-no-maps", FontAwesomeIcon.Map, "No map data", "No submarine sectors are available in the current game data.", PlannerUi.Amber);
             return;
         }
 
-        DrawUnlockSearch(presentation);
-        if (this.selectedUnlockMapId is null || presentation.Maps.All(map => map.MapId != this.selectedUnlockMapId))
-        {
-            this.selectedUnlockMapId = presentation.Maps
-                .FirstOrDefault(map => map.RemainingDestinations > 0)?.MapId ??
-                presentation.Maps[^1].MapId;
-        }
+        this.pointedUnlockSectorId = null;
+        if (this.selectedUnlockSectorId is { } kept && !guide.Rows.ContainsKey(kept)) this.selectedUnlockSectorId = null;
+        var map = SelectedUnlockMap(guide);
+        var s = Kit.S;
+        var searching = !string.IsNullOrWhiteSpace(this.unlockSearch);
+        // One set of columns for every list on the page, with room for a scrollbar whether or not there is one.
+        var left = ImGui.GetCursorScreenPos().X;
+        var columns = CreateUnlockColumns(left, left + ImGui.GetContentRegionAvail().X - ImGui.GetStyle().ScrollbarSize - 2f * s);
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, Vector2.Zero);
+        DrawNextUnlocks(guide, columns);
+        DrawUnlockBar(guide, map, searching);
+        ImGui.Dummy(new Vector2(1, 6f * s));
 
-        ImGui.Spacing();
-        DrawUnlockSummary(presentation);
-        if (!presentation.UnlockDataKnown)
+        var footer = Kit.Line * 3 + 24f * s;
+        var list = searching || this.unlockView == UnlockView.List;
+        ImGui.PushStyleColor(ImGuiCol.ChildBg, list ? Vector4.Zero : PlannerTheme.Panel);
+        ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, PlannerTheme.PanelRounding * s);
+        if (ImGui.BeginChild(list ? "unlock-list" : "unlock-chart", new Vector2(-1, Math.Max(90f * s, ImGui.GetContentRegionAvail().Y - footer - 6f * s)), false,
+                ImGuiWindowFlags.HorizontalScrollbar | ImGuiWindowFlags.NavFlattened))
         {
-            ImGui.Spacing();
-            PlannerUi.Callout(
-                "unlock-data-unknown",
-                FontAwesomeIcon.ExclamationTriangle,
-                "Unlock state unavailable",
-                "SubmarineTracker did not provide destination unlock data for this FC. The map is shown without progress counts or locked/unlocked conclusions.",
-                PlannerUi.Amber);
+            if (searching) DrawUnlockSearch(guide, columns);
+            else if (list) DrawUnlockList(guide, map, columns);
+            else DrawUnlockChart(guide, map);
         }
-
-        ImGui.Spacing();
-        DrawUnlockMapTabs(presentation.Maps);
-        var selectedMap = presentation.Maps.First(map => map.MapId == this.selectedUnlockMapId);
-        var selection = new UnlockMapSelection(presentation);
-        DrawRemainingFilter(selectedMap);
-        ImGui.Spacing();
-        DrawUnlockLegend(selectedMap);
-        ImGui.Spacing();
-        if (this.showGeographicUnlockMap)
-            DrawUnlockMapCanvas(selection, selectedMap);
-        else
-            DrawUnlockTree(selection, selectedMap);
-        DrawSelectedUnlockSector(selection.Destinations);
-        if (this.showGeographicUnlockMap || selectedMap.RemainingDestinations > 0)
-        {
-            ImGui.Spacing();
-            DrawRemainingUnlocks(selectedMap, selection.Destinations);
-        }
+        ImGui.EndChild();
+        ImGui.PopStyleVar();
+        ImGui.PopStyleColor();
+        ImGui.Dummy(new Vector2(1, 6f * s));
+        DrawUnlockFooter(guide, searching ? guide.Rows.Values : map.Destinations.Select(item => guide.Rows[item.Destination.SectorId]), footer);
+        ImGui.PopStyleVar();
     }
 
-    private void DrawUnlockSearch(FcUnlockMapsPresentation presentation)
+    private UnlockGuide GetUnlockGuide(IReadOnlyList<FleetVisit> fleets)
     {
-        ImGui.SetNextItemWidth(Math.Min(360f * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X));
-        ImGui.InputTextWithHint("##unlock-search", "Search sector code or name across maps…", ref this.unlockSearch, 100);
-        PlannerUi.SameLineIfFits("Tree", ImGui.CalcTextSize("Map").X + ImGui.GetStyle().FramePadding.X * 2 + ImGui.GetStyle().ItemSpacing.X);
-        if (PlannerUi.SegmentedButton("unlock-tree-view", "Tree", !this.showGeographicUnlockMap))
-            this.showGeographicUnlockMap = false;
-        PlannerUi.Tooltip("Follow discovery branches. Hover to preview a path or click to pin it.");
-        ImGui.SameLine();
-        if (PlannerUi.SegmentedButton("unlock-map-view", "Map", this.showGeographicUnlockMap))
-            this.showGeographicUnlockMap = true;
-        PlannerUi.Tooltip("View sectors by their in-game map positions.");
-        if (string.IsNullOrWhiteSpace(this.unlockSearch)) return;
-        var results = UnlockMapSelection.Search(presentation, this.unlockSearch);
-        if (results.Count == 0) PlannerUi.WrappedText("No matching sectors.", PlannerUi.Muted);
-        else
+        var visit = fleets.FirstOrDefault(item => item.Id == this.selectedUnlockFcId);
+        if (visit is null)
         {
-            if (ImGui.BeginChild("unlock-search-results", new Vector2(-1,
-                    Math.Min(180f * ImGuiHelpers.GlobalScale, results.Count * ImGui.GetFrameHeightWithSpacing())), true))
-            {
-                foreach (var item in results)
-                {
-                    var destination = item.Destination;
-                    if (ImGui.Selectable($"{destination.MapName} · {destination.Code} — {destination.Name}##search-{destination.SectorId}"))
-                    {
-                        this.selectedUnlockMapId = destination.MapId;
-                        this.selectedUnlockSectorId = destination.SectorId;
-                        this.unlockSearch = string.Empty;
-                    }
-                }
-            }
-            ImGui.EndChild();
+            // An FC with nothing left to find has no reason to be the first one shown.
+            visit = fleets.FirstOrDefault(item => SectorsLeft(item.Fleet.State) > 0) ?? fleets[0];
+            SelectUnlockFc(visit.Id);
         }
-    }
-
-    private void DrawRemainingFilter(UnlockMapPresentation map)
-    {
-        PlannerUi.SameLineIfFits("Remaining only", ImGui.GetFrameHeight());
-        var enabled = map.RemainingDestinations > 0;
-        var remaining = enabled && this.remainingUnlocksOnly;
-        ImGui.BeginDisabled(!enabled);
-        if (ImGui.Checkbox("Remaining only", ref remaining)) this.remainingUnlocksOnly = remaining;
-        ImGui.EndDisabled();
-        if (!enabled)
-            PlannerUi.Tooltip(map.RemainingDestinations is null
-                ? "Tracker unlock state is required for this filter."
-                : "Every destination on this map is unlocked.");
-    }
-
-    private void DrawSelectedUnlockSector(IReadOnlyDictionary<uint, UnlockMapDestinationPresentation> destinations)
-    {
-        if (this.selectedUnlockSectorId is not { } selected) return;
-        if (!destinations.TryGetValue(selected, out var item))
+        var state = visit.Fleet.State;
+        var waiting = visit.Slots.Where(slot => slot.Kind == VisitSlotKind.Ready).Select(slot => slot.Submarine.SubmarineId).ToHashSet();
+        var key = (state, waiting.Aggregate(waiting.Count, (sum, id) => sum ^ HashCode.Combine(id)), this.configuration.Settings.UnlockSuccessProbability);
+        if (this.unlockGuide is null || !ReferenceEquals(this.unlockGuideKey.State, state) || this.unlockGuideKey != key)
         {
-            this.selectedUnlockSectorId = null;
-            return;
+            var presentation = UnlockMapPresentationBuilder.Build(state, this.routeSelectionCatalog.RouteDestinations, this.catalog.UnlockRules, this.fleetNow, waiting);
+            this.unlockGuide = new UnlockGuide(state, presentation, this.configuration.Settings.UnlockSuccessProbability);
+            this.unlockGuideKey = key;
         }
-        ImGui.Spacing();
-        if (ImGui.SmallButton("Clear sector selection")) this.selectedUnlockSectorId = null;
-        BeginContentPanel("selected-unlock-sector");
-        DrawUnlockDestinationContents(item, destinations);
-        var path = new List<uint>();
-        foreach (var id in item.RemainingUnlockPath)
-        {
-            if (!destinations.TryGetValue(id, out var step) || !step.IsRemaining) continue;
-            if (step.IncomingRule is { } source && !path.Contains(source.SourcePoint))
-                path.Add(source.SourcePoint);
-            if (id != selected && !path.Contains(id)) path.Add(id);
-        }
-        if (item.IncomingRule is { } incoming && !path.Contains(incoming.SourcePoint)) path.Add(incoming.SourcePoint);
-        path.Remove(selected);
-        if (path.Count > 0)
-        {
-            PlannerUi.WrappedText("Inspect discovery prerequisites", PlannerUi.Muted);
-            foreach (var point in path)
-            {
-                if (!destinations.TryGetValue(point, out var source)) continue;
-                var prerequisite = source.Destination;
-                if (ImGui.SmallButton($"{prerequisite.MapName} · {prerequisite.Code} — {prerequisite.Name}##inspect-{point}"))
-                {
-                    this.selectedUnlockMapId = prerequisite.MapId;
-                    this.selectedUnlockSectorId = prerequisite.SectorId;
-                }
-            }
-        }
-        EndContentPanel();
+        return this.unlockGuide;
     }
 
-    private void DrawUnlockSummary(FcUnlockMapsPresentation presentation)
+    private void SelectUnlockFc(string fcId)
     {
-        var columns = ImGui.GetContentRegionAvail().X < 700f * ImGuiHelpers.GlobalScale ? 2 : 4;
-        if (!ImGui.BeginTable("unlock-summary", columns, ImGuiTableFlags.SizingStretchSame))
-            return;
-
-        DrawUnlockSummaryMetric("unlock-total", presentation.TotalDestinations.ToString("N0"), "Total destinations", PlannerUi.Teal);
-        DrawUnlockSummaryMetric("unlock-unlocked", FormatUnlockCount(presentation.UnlockedDestinations), "Unlocked", PlannerUi.Cyan);
-        DrawUnlockSummaryMetric("unlock-explored", FormatUnlockCount(presentation.ExploredDestinations), "Explored", PlannerUi.Green);
-        DrawUnlockSummaryMetric("unlock-remaining", FormatUnlockCount(presentation.RemainingDestinations), "Remaining", PlannerUi.Amber);
-        ImGui.EndTable();
+        this.selectedUnlockFcId = fcId;
+        this.selectedUnlockMapId = null;
+        this.selectedUnlockSectorId = null;
+        this.unlockSearch = string.Empty;
+        this.showAllNextUnlocks = false;
+        this.revealUnlockSector = true;
     }
 
-    private void DrawUnlockSummaryMetric(string id, string value, string label, Vector4 color)
+    /// <summary>Opens where the next discovery is, so the first look already answers the question.</summary>
+    private UnlockMapPresentation SelectedUnlockMap(UnlockGuide guide)
     {
-        ImGui.TableNextColumn();
-        PlannerUi.MetricCard(this.typography, id, FontAwesomeIcon.MapMarkerAlt, value, label, color);
+        var maps = guide.Presentation.Maps;
+        if (maps.FirstOrDefault(map => map.MapId == this.selectedUnlockMapId) is { } chosen) return chosen;
+        var first = guide.Next.Count > 0 ? maps.FirstOrDefault(map => map.MapId == guide.Next[0].Target.Destination.MapId) : null;
+        first ??= maps.FirstOrDefault(map => map.RemainingDestinations > 0) ?? maps[guide.Presentation.UnlockDataKnown ? ^1 : 0];
+        this.selectedUnlockMapId = first.MapId;
+        this.revealUnlockSector = true;
+        return first;
     }
 
-    private static string FormatUnlockCount(int? count) => count?.ToString("N0") ?? "Unknown";
-
-    private void DrawUnlockMapTabs(IReadOnlyList<UnlockMapPresentation> maps)
+    /// <summary>Keeps a sector in view wherever it is, as if it had been clicked on its map.</summary>
+    private void OpenUnlockSector(UnlockMapDestinationPresentation sector)
     {
-        var available = ImGui.GetContentRegionAvail().X;
-        var used = 0f;
-        foreach (var map in maps)
-        {
-            var suffix = map.RemainingDestinations is { } remaining ? $" · {remaining}" : string.Empty;
-            var label = $"{map.MapName}{suffix}";
-            var width = ImGui.CalcTextSize(label).X + 20f * ImGuiHelpers.GlobalScale;
-            if (used > 0f && used + width > available)
-                used = 0f;
-            else if (used > 0f)
-                ImGui.SameLine(0, 4f * ImGuiHelpers.GlobalScale);
-
-            if (PlannerUi.SegmentedButton($"unlock-map-{map.MapId}", label, map.MapId == this.selectedUnlockMapId))
-            {
-                if (this.selectedUnlockMapId != map.MapId) this.selectedUnlockSectorId = null;
-                this.selectedUnlockMapId = map.MapId;
-            }
-            used += width + 4f * ImGuiHelpers.GlobalScale;
-        }
+        this.selectedUnlockSectorId = sector.Destination.SectorId;
+        this.selectedUnlockMapId = sector.Destination.MapId;
+        this.unlockSearch = string.Empty;
+        this.revealUnlockSector = true;
     }
 
-    private static void DrawUnlockLegend(UnlockMapPresentation map)
-    {
-        var first = true;
-        void Key(string label, Vector4 color, bool hollow = false)
-        {
-            var scale = ImGuiHelpers.GlobalScale;
-            if (!first) PlannerUi.SameLineIfFits(label, 10f * scale);
-            first = false;
-            var pos = ImGui.GetCursorScreenPos();
-            var draw = ImGui.GetWindowDrawList();
-            var size = ImGui.CalcTextSize(label);
-            var center = pos + new Vector2(6f * scale, size.Y / 2);
-            if (hollow)
-                draw.AddCircle(center, 5f * scale, ImGui.ColorConvertFloat4ToU32(color), 16, 1.5f * scale);
-            else
-                draw.AddCircleFilled(center, 5f * scale, ImGui.ColorConvertFloat4ToU32(color), 16);
-            draw.AddText(pos + new Vector2(16f * scale, 0), ImGui.ColorConvertFloat4ToU32(PlannerTheme.Text), label);
-            ImGui.Dummy(size + new Vector2(20f * scale, 0));
-        }
+    private int? SectorsLeft(FcState state) => state.UnlockDataKnown
+        ? this.routeSelectionCatalog.RouteDestinations.Count(sector => !state.UnlockedPoints.Contains(sector.SectorId) && !state.ExploredPoints.Contains(sector.SectorId))
+        : null;
 
-        if (map.Destinations.Any(d => d.State == UnlockDestinationState.Explored)) Key("Explored", PlannerUi.Green);
-        if (map.Destinations.Any(d => d.State == UnlockDestinationState.Unlocked)) Key("Unlocked", PlannerUi.Cyan);
-        if (map.Destinations.Any(d => d.State == UnlockDestinationState.Discoverable)) Key("Discoverable now", PlannerUi.Amber);
-        if (map.Destinations.Any(d => d.State == UnlockDestinationState.Locked)) Key("Locked", PlannerUi.Muted, true);
-        if (map.Destinations.Any(d => d.State == UnlockDestinationState.Unknown)) Key("Unknown", PlannerUi.Muted, true);
-        if (map.Destinations.Any(d => d.HasActiveAttempt)) Key("Active attempt", PlannerUi.Cyan, true);
-    }
-
-    private void DrawUnlockMapCanvas(UnlockMapSelection selection, UnlockMapPresentation map)
+    private void DrawUnlockTitle(IReadOnlyList<FleetVisit> fleets, UnlockGuide guide)
     {
-        var allDestinations = selection.Destinations;
-        var scale = ImGuiHelpers.GlobalScale;
-        var canvasSize = new Vector2(
-            Math.Max(1f, ImGui.GetContentRegionAvail().X),
-            Math.Clamp(ImGui.GetContentRegionAvail().X * 0.54f, 370f * scale, 560f * scale));
+        var s = Kit.S;
+        ImGui.SameLine(0, 16f * s);
         var origin = ImGui.GetCursorScreenPos();
-        var end = origin + canvasSize;
-        var drawList = ImGui.GetWindowDrawList();
-        var background = PlannerUi.PanelBackground;
-        drawList.AddRectFilled(origin, end, ImGui.ColorConvertFloat4ToU32(background), 7f * scale);
-        drawList.AddRect(origin, end, ImGui.ColorConvertFloat4ToU32(PlannerUi.Border), 7f * scale, ImDrawFlags.None, 1.2f * scale);
+        var right = ImGui.GetWindowPos().X + ImGui.GetWindowWidth();
+        var height = ImGui.GetFrameHeight();
+        var state = this.unlockGuideKey.State;
+        var y = origin.Y + (height - Kit.Line) / 2;
 
-        var nodeRadius = 18f * scale;
-        var positions = GetUnlockMapPositions(
-            map,
-            canvasSize.X,
-            canvasSize.Y,
-            50f * scale,
-            nodeRadius);
-        var visible = selection.Visible(this.remainingUnlocksOnly && map.RemainingDestinations > 0, this.selectedUnlockSectorId);
-        var selectedPath = selection.Path(this.selectedUnlockSectorId);
+        var min = origin;
+        var world = Kit.Fit(state.World, 110f * s);
+        var size = new Vector2(Kit.W(state.FreeCompanyTag) + (world.Length > 0 ? 8f * s + Kit.W(world) : 0) + 40f * s, height);
+        if (Kit.Hit("##unlock-fc", min, size)) ImGui.OpenPopup("unlock-fc-list");
+        var hovered = ImGui.IsItemHovered();
+        Kit.Fill(min, min + size, hovered ? PlannerTheme.Hover : PlannerTheme.Input, 6);
+        Kit.Focus(min, min + size, 6);
+        PlannerUi.Tooltip("Choose another FC");
+        var x = Kit.Text(min.X + 11f * s, y, state.FreeCompanyTag, PlannerTheme.Text);
+        Kit.Text(x + 8f * s, y, world, PlannerTheme.Muted);
+        Kit.Icon(new Vector2(min.X + size.X - 14f * s, min.Y + height / 2), FontAwesomeIcon.ChevronDown, PlannerTheme.Muted, .7f);
+        DrawUnlockFcList(fleets, new Vector2(min.X, min.Y + height + 4f * s));
 
-        drawList.PushClipRect(origin, end, true);
-        void DrawArrow(Vector2 from, Vector2 to, Vector4 color, bool trimStart, bool trimEnd)
+        var known = guide.Presentation.UnlockDataKnown;
+        var progress = known ? $"{guide.Presentation.UnlockedDestinations} of {guide.Presentation.TotalDestinations} sectors open" : "";
+        var left = min.X + size.X + 14f * s;
+        var search = Math.Clamp(right - left - Kit.W(progress) - 20f * s, 110f * s, 210f * s);
+        progress = Kit.Fit(progress, right - search - left - 12f * s);
+        if (progress.Length > 1)
         {
-            var delta = to - from;
-            var length = delta.Length();
-            if (length < 1f)
-                return;
-            var direction = delta / length;
-            var start = trimStart ? from + direction * nodeRadius : from;
-            var finish = trimEnd ? to - direction * nodeRadius : to;
-            var packed = ImGui.ColorConvertFloat4ToU32(color);
-            drawList.AddLine(start, finish, packed, 1.6f * scale);
-            var perpendicular = new Vector2(-direction.Y, direction.X);
-            var arrowLength = 7f * scale;
-            var arrowWidth = 4f * scale;
-            drawList.AddLine(finish, finish - direction * arrowLength + perpendicular * arrowWidth, packed, 1.6f * scale);
-            drawList.AddLine(finish, finish - direction * arrowLength - perpendicular * arrowWidth, packed, 1.6f * scale);
-        }
-
-        foreach (var connection in map.Connections)
-        {
-            if (!visible.Contains(connection.SourcePoint) || !visible.Contains(connection.TargetPoint)) continue;
-            var sourceLocal = positions.TryGetValue(connection.SourcePoint, out var sourcePoint);
-            var targetLocal = positions.TryGetValue(connection.TargetPoint, out var targetPoint);
-            var targetState = allDestinations.GetValueOrDefault(connection.TargetPoint)?.State ?? UnlockDestinationState.Unknown;
-            var color = selectedPath.Contains(connection.SourcePoint) && selectedPath.Contains(connection.TargetPoint)
-                ? PlannerUi.Teal : UnlockStateColor(targetState) with { W = this.selectedUnlockSectorId is null ? 0.5f : 0.22f };
-            if (sourceLocal && targetLocal)
+            var end = new Vector2(Kit.Text(left, y, progress, PlannerTheme.Muted), y + Kit.Line);
+            if (known && Kit.Pointed(new Vector2(left, y), end))
             {
-                DrawArrow(
-                    origin + new Vector2(sourcePoint.X, sourcePoint.Y),
-                    origin + new Vector2(targetPoint.X, targetPoint.Y),
-                    color,
-                    trimStart: true,
-                    trimEnd: true);
-                continue;
-            }
-
-            if (targetLocal && allDestinations.TryGetValue(connection.SourcePoint, out var sourceMetadata))
-            {
-                var target = origin + new Vector2(targetPoint.X, targetPoint.Y);
-                var entry = new Vector2(origin.X + 10f * scale, target.Y);
-                DrawArrow(entry, target, color, trimStart: false, trimEnd: true);
-                drawList.AddText(
-                    entry + new Vector2(4f, -18f) * scale,
-                    ImGui.ColorConvertFloat4ToU32(PlannerUi.Muted),
-                    $"{sourceMetadata.Destination.MapName} →");
-            }
-            else if (sourceLocal && allDestinations.TryGetValue(connection.TargetPoint, out var targetMetadata))
-            {
-                var source = origin + new Vector2(sourcePoint.X, sourcePoint.Y);
-                var exit = new Vector2(end.X - 10f * scale, source.Y);
-                DrawArrow(source, exit, color, trimStart: true, trimEnd: false);
-                var label = $"→ {targetMetadata.Destination.MapName}";
-                var labelSize = ImGui.CalcTextSize(label);
-                drawList.AddText(
-                    exit - new Vector2(labelSize.X + 4f * scale, 18f * scale),
-                    ImGui.ColorConvertFloat4ToU32(PlannerUi.Muted),
-                    label);
+                PlannerUi.BeginTooltip();
+                PlannerUi.WrappedText($"{guide.Presentation.UnlockedDestinations} of {guide.Presentation.TotalDestinations} sectors open, {guide.Presentation.ExploredDestinations} visited, {guide.Presentation.RemainingDestinations} left to discover");
+                PlannerUi.EndTooltip();
             }
         }
-
-        foreach (var destination in map.Destinations)
-        {
-            if (!visible.Contains(destination.Destination.SectorId)) continue;
-            var relative = positions[destination.Destination.SectorId];
-            var center = origin + new Vector2(relative.X, relative.Y);
-            var color = UnlockStateColor(destination.State);
-            if (this.selectedUnlockSectorId is not null && !selectedPath.Contains(destination.Destination.SectorId))
-                color.W = .45f;
-            if (this.selectedUnlockSectorId == destination.Destination.SectorId)
-                drawList.AddCircle(center, nodeRadius + 8f * scale, ImGui.ColorConvertFloat4ToU32(PlannerUi.Teal), 32, 2.5f * scale);
-            if (destination.HasActiveAttempt)
-                drawList.AddCircle(center, nodeRadius + 5f * scale, ImGui.ColorConvertFloat4ToU32(PlannerUi.Cyan), 32, 2.2f * scale);
-            drawList.AddCircleFilled(
-                center,
-                nodeRadius,
-                ImGui.ColorConvertFloat4ToU32(PlannerTheme.WithAlpha(color, color.W * (destination.State == UnlockDestinationState.Locked ? 0.10f : 0.22f))),
-                32);
-            drawList.AddCircle(center, nodeRadius, ImGui.ColorConvertFloat4ToU32(color), 32, 1.7f * scale);
-            var labelSize = ImGui.CalcTextSize(destination.Destination.Code);
-            drawList.AddText(center - (labelSize / 2f), ImGui.ColorConvertFloat4ToU32(PlannerTheme.Text), destination.Destination.Code);
-        }
-        drawList.PopClipRect();
-
-        ImGui.InvisibleButton($"##unlock-canvas-{map.MapId}", canvasSize);
-        if (!ImGui.IsItemHovered())
-            return;
-
-        var mouse = ImGui.GetMousePos();
-        var hovered = map.Destinations
-            .Where(destination => visible.Contains(destination.Destination.SectorId))
-            .Select(destination => (Destination: destination, Point: positions[destination.Destination.SectorId]))
-            .Where(item => Vector2.Distance(mouse, origin + new Vector2(item.Point.X, item.Point.Y)) <= nodeRadius + 3f * scale)
-            .OrderBy(item => Vector2.Distance(mouse, origin + new Vector2(item.Point.X, item.Point.Y)))
-            .Select(item => item.Destination)
-            .FirstOrDefault();
-        if (hovered is not null)
-        {
-            if (ImGui.IsMouseClicked(ImGuiMouseButton.Left))
-                this.selectedUnlockSectorId = hovered.Destination.SectorId;
-            DrawUnlockDestinationTooltip(hovered, allDestinations);
-        }
+        ImGui.SetCursorScreenPos(new Vector2(right - search, origin.Y));
+        ImGui.SetNextItemWidth(search);
+        ImGui.InputTextWithHint("##unlock-search", "Find a sector", ref this.unlockSearch, 100);
+        PlannerUi.Tooltip("Search every map by sector letter or name");
     }
 
-    private IReadOnlyDictionary<uint, UnlockMapCanvasPoint> GetUnlockMapPositions(
-        UnlockMapPresentation map,
-        float width,
-        float height,
-        float padding,
-        float nodeRadius)
+    private void DrawUnlockFcList(IReadOnlyList<FleetVisit> fleets, Vector2 origin)
     {
-        var destinations = map.Destinations.Select(destination => destination.Destination).ToArray();
-        var fingerprint = CalculateUnlockMapLayoutFingerprint(destinations, map.Connections);
-        if (this.unlockMapLayoutCache.TryGetValue(map.MapId, out var cached) &&
-            Math.Abs(cached.Width - width) < 0.5f &&
-            Math.Abs(cached.Height - height) < 0.5f &&
-            Math.Abs(cached.Padding - padding) < 0.5f &&
-            Math.Abs(cached.NodeRadius - nodeRadius) < 0.1f &&
-            cached.Fingerprint == fingerprint)
+        var s = Kit.S;
+        ImGui.SetNextWindowPos(origin);
+        ImGui.SetNextWindowSize(new Vector2(300f * s, 0));
+        if (!ImGui.BeginPopup("unlock-fc-list")) return;
+        if (ImGui.IsWindowAppearing())
         {
-            return cached.Positions;
+            this.unlockFcSearch = string.Empty;
+            ImGui.SetKeyboardFocusHere();
         }
-
-        var positions = UnlockMapLayoutCalculator.Calculate(
-            destinations,
-            map.Connections,
-            width,
-            height,
-            padding,
-            nodeRadius);
-        this.unlockMapLayoutCache[map.MapId] = new UnlockMapLayoutCacheEntry(
-            width,
-            height,
-            padding,
-            nodeRadius,
-            fingerprint,
-            positions);
-        return positions;
+        ImGui.SetNextItemWidth(-1);
+        ImGui.InputTextWithHint("##unlock-fc-search", "Find an FC or submarine", ref this.unlockFcSearch, 100);
+        var left = ImGui.IsItemDeactivated();
+        var enter = left && (ImGui.IsKeyPressed(ImGuiKey.Enter) || ImGui.IsKeyPressed(ImGuiKey.KeypadEnter));
+        // Escape would only leave the field, and need a second press for the list.
+        if (left && ImGui.IsKeyPressed(ImGuiKey.Escape)) ImGui.CloseCurrentPopup();
+        var search = this.unlockFcSearch.Trim();
+        // The ones with sectors left come first. Most of a farming fleet has none.
+        var rows = fleets.Where(visit => FleetPresentationFiltering.MatchesSearch(visit.Fleet.State, search))
+            .Select(visit => (visit.Fleet.State, Left: SectorsLeft(visit.Fleet.State)))
+            .OrderBy(row => row.Left switch { > 0 => 0, null => 1, _ => 2 })
+            .ToArray();
+        string? chosen = enter && search.Length > 0 && rows.Length > 0 ? rows[0].State.FcIdKey : null;
+        var height = 28f * s;
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, Vector2.Zero);
+        if (ImGui.BeginChild("unlock-fc-rows", new Vector2(-1, height * Math.Clamp(rows.Length, 1, 11)), false, ImGuiWindowFlags.NavFlattened))
+        {
+            foreach (var (state, remaining) in rows)
+            {
+                var min = ImGui.GetCursorScreenPos();
+                var end = min + new Vector2(ImGui.GetContentRegionAvail().X, height);
+                if (Kit.Hit($"##unlock-pick-{state.FcIdKey}", min, end - min)) chosen = state.FcIdKey;
+                var hovered = ImGui.IsItemHovered();
+                if (hovered || state.FcIdKey == this.selectedUnlockFcId) Kit.Fill(min, end, hovered ? PlannerTheme.Hover : PlannerTheme.Input, 5);
+                Kit.Focus(min, end);
+                var y = min.Y + (height - Kit.Line) / 2;
+                if (this.configuration.GetFcPreferences(state.FcIdKey).Favorite)
+                    Kit.Icon(new Vector2(min.X + 13f * s, min.Y + height / 2), FontAwesomeIcon.Star, PlannerTheme.WithAlpha(PlannerTheme.Text, .8f), .8f);
+                var progress = remaining switch { null => "No data", 0 => "All open", _ => $"{remaining} left" };
+                var name = min.X + 26f * s;
+                Kit.Text(name, y, Kit.Fit(state.FreeCompanyTag, 50f * s), PlannerTheme.Text);
+                Kit.Text(name + 56f * s, y, Kit.Fit(state.World, end.X - name - Kit.W(progress) - 74f * s), PlannerTheme.Muted);
+                Kit.TextRight(end.X - 8f * s, y, progress, remaining > 0 ? PlannerTheme.Text : Kit.Faint);
+                ImGui.SetCursorScreenPos(new Vector2(min.X, end.Y));
+            }
+            if (rows.Length == 0) ImGui.TextColored(PlannerTheme.Muted, "No FC matches.");
+        }
+        ImGui.EndChild();
+        ImGui.PopStyleVar();
+        if (chosen is not null)
+        {
+            if (chosen != this.selectedUnlockFcId) SelectUnlockFc(chosen);
+            ImGui.CloseCurrentPopup();
+        }
+        ImGui.EndPopup();
     }
 
-    private static ulong CalculateUnlockMapLayoutFingerprint(
-        IReadOnlyList<RouteDestination> destinations,
-        IReadOnlyList<UnlockMapConnection> connections)
+    private void DrawNextUnlocks(UnlockGuide guide, UnlockColumns columns)
     {
-        const ulong offset = 14695981039346656037UL;
-        const ulong prime = 1099511628211UL;
-        var value = offset;
-        void Add(uint part)
+        var s = Kit.S;
+        var origin = ImGui.GetCursorScreenPos() + new Vector2(0, 2f * s);
+        var width = ImGui.GetContentRegionAvail().X;
+        if (guide.Next.Count == 0)
         {
-            value ^= part;
-            value *= prime;
-        }
-
-        foreach (var destination in destinations.OrderBy(destination => destination.SectorId))
-        {
-            Add(destination.SectorId);
-            Add(destination.MapPosition is { } position ? BitConverter.SingleToUInt32Bits(position.X) : uint.MaxValue);
-            Add(destination.MapPosition is { } mapPosition ? BitConverter.SingleToUInt32Bits(mapPosition.Z) : uint.MaxValue);
-        }
-        foreach (var connection in connections
-                     .Where(connection => !connection.CrossesMaps)
-                     .OrderBy(connection => connection.SourcePoint)
-                     .ThenBy(connection => connection.TargetPoint))
-        {
-            Add(connection.SourcePoint);
-            Add(connection.TargetPoint);
-        }
-        return value;
-    }
-
-    private void DrawRemainingUnlocks(UnlockMapPresentation map, IReadOnlyDictionary<uint, UnlockMapDestinationPresentation> all)
-    {
-        BeginSettingsCard(
-            $"unlock-remaining-{map.MapId}",
-            "Remaining to unlock",
-            $"Locked destinations and their remaining discovery path on {map.MapName}.");
-        if (map.RemainingDestinations is null)
-        {
-            ImGui.TextColored(PlannerUi.Muted, "Remaining destinations cannot be determined until SubmarineTracker provides this FC's unlock state.");
-            EndSettingsCard();
+            var never = guide.Rows.Values.Count(row => row.Kind == UnlockRowKind.NotVisited);
+            var (text, color) = !guide.Presentation.UnlockDataKnown
+                ? ("SubmarineTracker has not recorded which sectors this FC has open, so what comes next is unknown.", PlannerTheme.Amber)
+                : guide.Presentation.RemainingDestinations > 0 ? ("Nothing can be discovered from the sectors that are open.", PlannerTheme.Muted)
+                : (never > 0 ? $"Every sector is open. {(never == 1 ? "One was" : $"{never} were")} never visited." : "Every sector is open and visited.", PlannerTheme.Muted);
+            var y = Kit.Wrapped(origin.X, origin.Y, width, text, color);
+            ImGui.SetCursorScreenPos(new Vector2(origin.X, y + 10f * s));
             return;
         }
 
-        var remaining = map.Destinations.Where(destination => destination.IsRemaining).ToArray();
-        if (remaining.Length == 0)
+        // A small window keeps most of its height for the map.
+        var few = ImGui.GetContentRegionAvail().Y < 520f * s ? 2 : 3;
+        var hidden = guide.Next.Count - few;
+        Kit.Text(columns.From, origin.Y, "Visit", Kit.Faint);
+        Kit.Text(columns.To, origin.Y, "To discover", Kit.Faint);
+        Kit.Text(columns.LeadsTo, origin.Y, "Leads to", Kit.Faint);
+        Kit.Text(columns.Status, origin.Y, "Status", Kit.Faint);
+        if (hidden > 0)
         {
-            PlannerUi.IconText(FontAwesomeIcon.CheckCircle, "Every destination on this map is unlocked.", PlannerUi.Green);
-            EndSettingsCard();
+            var label = this.showAllNextUnlocks ? "Show fewer" : $"{hidden} more";
+            ImGui.SetCursorScreenPos(new Vector2(columns.Right - Kit.W(label), origin.Y - 2f * s));
+            if (Kit.Link("unlock-next-more", label)) this.showAllNextUnlocks = !this.showAllNextUnlocks;
+        }
+        ImGui.SetCursorScreenPos(origin + new Vector2(0, Kit.Line + 3f * s));
+        var all = this.showAllNextUnlocks && hidden > 0;
+        var room = Math.Max(few * UnlockRowHeight, MathF.Floor(ImGui.GetContentRegionAvail().Y * .4f / UnlockRowHeight) * UnlockRowHeight);
+        if (all) ImGui.BeginChild("unlock-next", new Vector2(-1, Math.Min(room, guide.Next.Count * UnlockRowHeight)), false, ImGuiWindowFlags.NavFlattened);
+        foreach (var row in all ? guide.Next : guide.Next.Take(few)) DrawUnlockRow("next", guide, row, columns);
+        if (all) ImGui.EndChild();
+        ImGui.Dummy(new Vector2(1, 8f * s));
+    }
+
+    private static float UnlockRowHeight => 30f * Kit.S;
+
+    private static UnlockColumns CreateUnlockColumns(float left, float right)
+    {
+        var width = right - left;
+        return new(left, left + 8f * Kit.S, left + width * .26f, left + width * .53f, left + width * .76f, right - 8f * Kit.S);
+    }
+
+    /// <summary>The same row wherever a sector is listed. The two circles are the ones on the map.</summary>
+    private void DrawUnlockRow(string list, UnlockGuide guide, UnlockRow row, UnlockColumns columns)
+    {
+        var s = Kit.S;
+        var min = ImGui.GetCursorScreenPos();
+        var end = new Vector2(columns.Right + 8f * s, min.Y + UnlockRowHeight);
+        if (Kit.Hit($"##unlock-{list}-{row.Id}", min, end - min))
+        {
+            if (this.selectedUnlockSectorId == row.Id) this.selectedUnlockSectorId = null;
+            else OpenUnlockSector(row.Target);
+        }
+        var hovered = ImGui.IsItemHovered();
+        if (hovered) this.pointedUnlockSectorId = row.Id;
+        ImGui.SetCursorScreenPos(new Vector2(min.X, end.Y));
+        if (!ImGui.IsRectVisible(min, end)) return;
+        var selected = this.selectedUnlockSectorId == row.Id;
+        var surface = selected ? PlannerTheme.Input : hovered ? PlannerTheme.Panel : PlannerTheme.Window;
+        if (selected || hovered) Kit.Fill(min, end, surface, 6);
+        else Kit.Rule(columns.From, columns.Right, end.Y, .38f);
+        Kit.Focus(min, end, 6);
+
+        var y = min.Y + (UnlockRowHeight - Kit.Line) / 2;
+        var center = min.Y + UnlockRowHeight / 2;
+        var radius = 11.5f * s;
+        var text = radius * 2 + 8f * s;
+        var visit = row.Kind == UnlockRowKind.Visit;
+        if (row.From is { } from)
+        {
+            DrawUnlockNode(new Vector2(columns.From + radius, center), radius, guide.Rows[from.Destination.SectorId], surface);
+            var name = from.Destination.MapId == row.Target.Destination.MapId ? "" : $"{from.Destination.MapName}, ";
+            Kit.Text(columns.From + text, y, Kit.Fit(name + UnlockGuide.Name(from.Destination), columns.To - columns.From - text - (visit ? 0 : 28f * s)), PlannerTheme.Text);
+        }
+        if (visit) Kit.Text(columns.To, y, "First visit", PlannerTheme.Muted);
+        else
+        {
+            if (row.From is not null) Kit.Icon(new Vector2(columns.To - 14f * s, center), FontAwesomeIcon.LongArrowAltRight, Kit.Faint, .8f);
+            DrawUnlockNode(new Vector2(columns.To + radius, center), radius, row, surface);
+            Kit.Text(columns.To + text, y, Kit.Fit(UnlockGuide.Name(row.Target.Destination), columns.LeadsTo - columns.To - text - 10f * s), PlannerTheme.Text);
+        }
+        Kit.Text(columns.LeadsTo, y, Kit.Fit(row.LeadsTo.Length == 0 && row.Target.IsRemaining ? "–" : row.LeadsTo, columns.Status - columns.LeadsTo - 10f * s), PlannerTheme.Muted);
+        var status = guide.Status(row, this.fleetNow);
+        // The time says more than the word before it.
+        if (Kit.W(status) > columns.Right - columns.Status) status = status.Replace(", back ", ", ");
+        Kit.Text(columns.Status, y, Kit.Fit(status, columns.Right - columns.Status), row.CanAct ? PlannerTheme.Teal : PlannerTheme.Muted);
+    }
+
+    /// <summary>How far each map is, and how to look at the chosen one.</summary>
+    private void DrawUnlockBar(UnlockGuide guide, UnlockMapPresentation selected, bool searching)
+    {
+        var s = Kit.S;
+        var origin = ImGui.GetCursorScreenPos();
+        var right = origin.X + ImGui.GetContentRegionAvail().X;
+        var height = Kit.Line + 17f * s;
+        var frame = origin.Y + (height - ImGui.GetFrameHeight()) / 2;
+        const string remaining = "Remaining only";
+        var check = ImGui.GetFrameHeight() + ImGui.GetStyle().ItemInnerSpacing.X + Kit.W(remaining);
+        var segments = right - Kit.SegmentsWidth("Tree", "Map", "List");
+        var filter = segments - check - 14f * s;
+        var maps = guide.Presentation.Maps;
+        var width = Math.Min(118f * s, (filter - 14f * s - origin.X) / maps.Count);
+        for (var index = 0; index < maps.Count; index++)
+        {
+            var map = maps[index];
+            var min = new Vector2(origin.X + width * index, origin.Y);
+            var end = min + new Vector2(width - 3f * s, height);
+            var active = map == selected && !searching;
+            if (Kit.Hit($"##unlock-map-{map.MapId}", min, end - min) && !active)
+            {
+                this.selectedUnlockMapId = map.MapId;
+                this.selectedUnlockSectorId = null;
+                this.unlockSearch = string.Empty;
+                this.revealUnlockSector = true;
+            }
+            var hovered = ImGui.IsItemHovered();
+            if (active || hovered) Kit.Fill(min, end, active ? PlannerTheme.Hover : PlannerTheme.Input, 6);
+            Kit.Focus(min, end, 6);
+            var left = min.X + 7f * s;
+            var y = min.Y + 5f * s;
+            var x = Kit.Text(left, y, Kit.Fit(map.MapName, end.X - left - 5f * s), active ? PlannerTheme.Text : PlannerTheme.Muted);
+            var now = guide.Next.Count(row => row.CanAct && row.Target.Destination.MapId == map.MapId);
+            if (now > 0 && x + 9f * s < end.X) Kit.Draw.AddCircleFilled(new Vector2(x + 7f * s, y + Kit.Line / 2 + s), 3f * s, Kit.U(PlannerTheme.Teal), 12);
+            if (map is { RemainingDestinations: { } count, UnlockedDestinations: { } open })
+            {
+                var number = count.ToString();
+                if (count > 0 && x + 14f * s + Kit.W(number) <= end.X - 6f * s) Kit.TextRight(end.X - 7f * s, y, number, Kit.Faint);
+                Kit.Bar(left, end.Y - 7f * s, end.X - left - 7f * s, 3f * s, open / (float)Math.Max(1, map.TotalDestinations), PlannerTheme.WithAlpha(PlannerTheme.Muted, active ? .9f : .6f));
+                PlannerUi.Tooltip($"{open} of {map.TotalDestinations} sectors open, {map.ExploredDestinations} visited{(now > 0 ? $", {now} can be discovered now" : "")}");
+            }
+        }
+
+        ImGui.SetCursorScreenPos(new Vector2(filter, frame));
+        var filterable = selected.RemainingDestinations > 0 && !searching;
+        var only = filterable && this.remainingUnlocksOnly;
+        ImGui.BeginDisabled(!filterable);
+        if (ImGui.Checkbox(remaining, ref only))
+        {
+            this.remainingUnlocksOnly = only;
+            this.revealUnlockSector = true;
+        }
+        ImGui.EndDisabled();
+        PlannerUi.Tooltip(selected.RemainingDestinations switch
+        {
+            null => "Needs the sector progress of this FC",
+            0 => "Every sector on this map is open",
+            _ => "Hide the sectors that are open, except the ones to visit for the rest",
+        });
+        ImGui.SetCursorScreenPos(new Vector2(segments, frame));
+        var view = (UnlockView)Kit.Segments("unlock-view", (int)this.unlockView, "Tree", "Map", "List");
+        if (view != this.unlockView)
+        {
+            this.unlockView = view;
+            this.unlockSearch = string.Empty;
+            this.revealUnlockSector = true;
+        }
+        ImGui.SetCursorScreenPos(new Vector2(origin.X, origin.Y + height));
+        ImGui.Dummy(Vector2.One);
+    }
+
+    private void DrawUnlockSearch(UnlockGuide guide, UnlockColumns columns)
+    {
+        var found = UnlockMapSelection.Search(guide.Presentation, this.unlockSearch);
+        if (found.Count == 0)
+        {
+            ImGui.TextColored(PlannerTheme.Muted, "No sector matches this search.");
+            if (Kit.Link("unlock-clear", "Clear the search", PlannerTheme.Teal)) this.unlockSearch = string.Empty;
             return;
         }
-
-        var flags = ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.Resizable |
-                    ImGuiTableFlags.ScrollX | ImGuiTableFlags.SizingFixedFit;
-        var tableHeight = Math.Min(330f, 34f + remaining.Length * 29f) * ImGuiHelpers.GlobalScale;
-        if (ImGui.BeginTable($"unlock-remaining-table-{map.MapId}", 6, flags, new Vector2(-1, tableHeight), 920f * ImGuiHelpers.GlobalScale))
+        foreach (var map in found.GroupBy(item => (item.Destination.MapId, item.Destination.MapName)))
         {
-            ImGui.TableSetupColumn("Destination", ImGuiTableColumnFlags.WidthFixed, 180f * ImGuiHelpers.GlobalScale);
-            ImGui.TableSetupColumn("State", ImGuiTableColumnFlags.WidthFixed, 155f * ImGuiHelpers.GlobalScale);
-            ImGui.TableSetupColumn("Unlock from", ImGuiTableColumnFlags.WidthFixed, 150f * ImGuiHelpers.GlobalScale);
-            ImGui.TableSetupColumn("Required rank", ImGuiTableColumnFlags.WidthFixed, 105f * ImGuiHelpers.GlobalScale);
-            ImGui.TableSetupColumn("Remaining path", ImGuiTableColumnFlags.WidthFixed, 185f * ImGuiHelpers.GlobalScale);
-            ImGui.TableSetupColumn("Special / attempt", ImGuiTableColumnFlags.WidthFixed, 180f * ImGuiHelpers.GlobalScale);
-            ImGui.TableSetupScrollFreeze(1, 1);
-            ImGui.TableHeadersRow();
-            foreach (var destination in remaining)
-            {
-                ImGui.TableNextRow();
-                ImGui.TableNextColumn();
-                if (ImGui.Selectable($"{destination.Destination.Code} — {destination.Destination.Name}##remaining-{destination.Destination.SectorId}"))
-                    this.selectedUnlockSectorId = destination.Destination.SectorId;
-                DrawTableText(UnlockStateLabel(destination.State, destination.HasActiveAttempt));
-                DrawTableText(destination.IncomingRule is { } rule && all.TryGetValue(rule.SourcePoint, out var source)
-                    ? $"{source.Destination.Code} — {source.Destination.Name}"
-                    : "Initial destination");
-                DrawTableText($"R{destination.Destination.RequiredRank}");
-                var path = UnlockPathFormatter.Format(destination, all);
-                DrawTableText(path);
-                PlannerUi.Tooltip(path);
-                DrawTableText(FormatUnlockSpecial(destination));
-            }
-            ImGui.EndTable();
+            DrawUnlockGroup(map.Key.MapName, map.Count(), columns);
+            foreach (var item in map) DrawUnlockRow("found", guide, guide.Rows[item.Destination.SectorId], columns);
         }
-        EndSettingsCard();
     }
 
-    private void DrawUnlockDestinationTooltip(
-        UnlockMapDestinationPresentation destination,
-        IReadOnlyDictionary<uint, UnlockMapDestinationPresentation> all)
+    private void DrawUnlockList(UnlockGuide guide, UnlockMapPresentation map, UnlockColumns columns)
     {
-        PlannerUi.BeginTooltip();
-        DrawUnlockDestinationContents(destination, all);
-        PlannerUi.EndTooltip();
-    }
-
-    private void DrawUnlockDestinationContents(UnlockMapDestinationPresentation destination,
-        IReadOnlyDictionary<uint, UnlockMapDestinationPresentation> all)
-    {
-        PlannerUi.WrappedText($"{destination.Destination.Code} — {destination.Destination.Name}", UnlockStateColor(destination.State));
-        ImGui.TextUnformatted($"{destination.Destination.MapName} · R{destination.Destination.RequiredRank}");
-        ImGui.Separator();
-        ImGui.TextUnformatted($"State: {UnlockStateLabel(destination.State, destination.HasActiveAttempt)}");
-        if (destination.IncomingRule is { } rule)
+        var only = this.remainingUnlocksOnly && map.RemainingDestinations > 0;
+        foreach (var (title, rows) in UnlockGuide.Group(map.Destinations.Select(item => guide.Rows[item.Destination.SectorId]).Where(row => !only || row.Target.IsRemaining || row.IsNext)))
         {
-            var source = all.GetValueOrDefault(rule.SourcePoint)?.Destination;
-            PlannerUi.WrappedText($"Unlock from: {source?.Name ?? this.catalog.PointName(rule.SourcePoint)}");
+            DrawUnlockGroup(title, rows.Length, columns);
+            foreach (var row in rows)
+            {
+                if (this.revealUnlockSector && row.Id == this.selectedUnlockSectorId) ImGui.SetScrollHereY(.5f);
+                DrawUnlockRow("list", guide, row, columns);
+            }
+        }
+        this.revealUnlockSector = false;
+    }
+
+    private static void DrawUnlockGroup(string title, int count, UnlockColumns columns)
+    {
+        var s = Kit.S;
+        var origin = ImGui.GetCursorScreenPos();
+        var height = 28f * s;
+        var y = origin.Y + height - Kit.Line - 4f * s;
+        var x = Kit.Text(columns.From, y, title, PlannerTheme.Text);
+        x = Kit.Text(x + 8f * s, y, count.ToString(), PlannerTheme.Muted);
+        Kit.Rule(x + 12f * s, columns.Right, y + Kit.Line / 2 + s, .8f);
+        ImGui.SetCursorScreenPos(new Vector2(origin.X, origin.Y + height));
+    }
+
+    /// <summary>One fixed place for what a sector needs, so nothing covers the map or moves it.</summary>
+    private void DrawUnlockFooter(UnlockGuide guide, IEnumerable<UnlockRow> shown, float height)
+    {
+        var s = Kit.S;
+        var origin = ImGui.GetCursorScreenPos();
+        var right = origin.X + ImGui.GetContentRegionAvail().X - 8f * s;
+        var line = Kit.Line + 4f * s;
+        var y = origin.Y + 7f * s;
+        if ((this.pointedUnlockSectorId ?? this.selectedUnlockSectorId) is not { } id)
+        {
+            Kit.Text(origin.X + 8f * s, y, "Point at a sector to see what it takes. Click it to keep it here.", PlannerTheme.Muted);
+            DrawUnlockLegend(shown.ToArray(), origin.X + 8f * s, right, y + line + 10f * s);
         }
         else
         {
-            ImGui.TextColored(PlannerUi.Muted, "Initial destination; no discovery source is recorded.");
+            var row = guide.Rows[id];
+            var sector = row.Target.Destination;
+            var kept = this.selectedUnlockSectorId == id;
+            var radius = 12.5f * s;
+            var left = origin.X + 8f * s + radius * 2 + 11f * s;
+            DrawUnlockNode(new Vector2(origin.X + 8f * s + radius, y + Kit.Line / 2), radius, row, PlannerTheme.Window);
+            var action = kept ? "Clear" : "Click to keep";
+            var edge = right - Kit.W(action) - 14f * s;
+            var x = Kit.Text(left, y, Kit.Fit(UnlockGuide.Name(sector), edge - left), PlannerTheme.Text) + 12f * s;
+            Kit.Text(x, y, Kit.Fit(UnlockFacts(row), edge - x), PlannerTheme.Muted);
+            if (kept)
+            {
+                ImGui.SetCursorScreenPos(new Vector2(right - Kit.W(action), y - 2f * s));
+                if (Kit.Link("unlock-drop", action)) this.selectedUnlockSectorId = null;
+            }
+            else Kit.Text(right - Kit.W(action), y, action, Kit.Faint);
+            Kit.Text(left, y + line, Kit.Fit(guide.Explain(row, this.fleetNow), right - left), row.CanAct ? PlannerTheme.Teal : PlannerTheme.Text);
+            DrawUnlockPath(guide, row, kept, left, right, y + line * 2);
         }
-
-        if (destination.State is UnlockDestinationState.Discoverable or UnlockDestinationState.Locked &&
-            destination.RemainingUnlockPath.Count > 0)
-        {
-            PlannerUi.WrappedText($"Remaining path: {UnlockPathFormatter.Format(destination, all)}");
-        }
-        else if (destination.State == UnlockDestinationState.Unlocked)
-        {
-            ImGui.TextColored(
-                PlannerUi.Teal,
-                $"Next step: Explore {destination.Destination.Code} — {destination.Destination.Name}.");
-        }
-
-        var blocked = FormatUnlockBlockReason(destination, all);
-        if (blocked is not null)
-            PlannerUi.WrappedText(blocked, PlannerUi.Amber);
-        if (destination.IncomingRule?.UnlocksSubSlot == true)
-            ImGui.TextColored(PlannerUi.Teal, "Exploring this destination unlocks a submarine slot.");
-        if (destination.IncomingRule?.UnlocksMap == true)
-            ImGui.TextColored(PlannerUi.Teal, "Exploring this destination unlocks the next map.");
-        foreach (var attempt in destination.ActiveAttempts)
-        {
-            PlannerUi.WrappedText(
-                $"{attempt.SubmarineName} is attempting this unlock · returns {attempt.ReturnAtUtc.LocalDateTime:g} ({FormatRelative(attempt.ReturnAtUtc, DateTimeOffset.UtcNow)})", PlannerUi.Cyan);
-        }
+        ImGui.SetCursorScreenPos(origin);
+        ImGui.Dummy(new Vector2(1, height));
     }
 
-    private static string? FormatUnlockBlockReason(
-        UnlockMapDestinationPresentation destination,
-        IReadOnlyDictionary<uint, UnlockMapDestinationPresentation> metadata)
-        => destination.BlockReason switch
-        {
-            UnlockDestinationBlockReason.InitialDestination => "SubmarineTracker does not report this initial destination as unlocked.",
-            UnlockDestinationBlockReason.SourceLocked => $"Unlock {PointLabel(destination.BlockingPoint, metadata)} first.",
-            UnlockDestinationBlockReason.EarlierSibling => $"Discover {PointLabel(destination.BlockingPoint, metadata)} first, then return to the same source.",
-            UnlockDestinationBlockReason.FleetRank => $"Requires a submarine able to visit the source at R{destination.IncomingRule?.SourceRequiredRank}.",
-            _ => null,
-        };
-
-    private static string PointLabel(uint? point, IReadOnlyDictionary<uint, UnlockMapDestinationPresentation> metadata)
-        => point is { } value && metadata.TryGetValue(value, out var destination)
-            ? $"{destination.Destination.Code} — {destination.Destination.Name}"
-            : point?.ToString() ?? "the preceding destination";
-
-    private static string FormatUnlockSpecial(UnlockMapDestinationPresentation destination)
+    private static string UnlockFacts(UnlockRow row)
     {
-        var values = new List<string>();
-        if (destination.IncomingRule?.UnlocksSubSlot == true)
-            values.Add("Sub slot");
-        if (destination.IncomingRule?.UnlocksMap == true)
-            values.Add("Next map");
-        if (destination.HasActiveAttempt)
-            values.Add($"{destination.ActiveAttempts.Count} active");
-        return values.Count == 0 ? "—" : string.Join(" · ", values);
+        var sector = row.Target.Destination;
+        var facts = $"{sector.MapName}, rank {sector.RequiredRank}";
+        if (row.LeadsTo.Length > 0) facts += $", leads to {(row.LeadsTo.StartsWith("Submarine", StringComparison.Ordinal) ? "a s" + row.LeadsTo[1..] : row.LeadsTo)}";
+        return facts;
     }
 
-    private static string UnlockStateLabel(UnlockDestinationState state, bool activeAttempt)
+    /// <summary>The way there, or what is still to find from here. Each letter opens that sector once this one is kept.</summary>
+    private void DrawUnlockPath(UnlockGuide guide, UnlockRow row, bool links, float left, float right, float y)
     {
-        var label = state switch
+        IReadOnlyList<UnlockPathStep> steps;
+        string intro;
+        if (row.Target.IsRemaining) (intro, steps) = ("Path", UnlockPathFormatter.Steps(row.Target, guide.Selection.Destinations));
+        else
         {
-            UnlockDestinationState.Unknown => "Unknown",
-            UnlockDestinationState.Explored => "Explored",
-            UnlockDestinationState.Unlocked => "Unlocked · not explored",
-            UnlockDestinationState.Discoverable => "Discoverable now",
-            _ => "Locked",
-        };
-        return activeAttempt ? $"{label} · attempt underway" : label;
+            steps = guide.StillHiddenFrom(row.Id).Select((item, index) => new UnlockPathStep(index == 0 ? "" : ", then ", item.Id, guide.Label(item.Id, row.Target))).ToArray();
+            intro = steps.Count > 0 ? "Still to find from here"
+                : row.Kind == UnlockRowKind.Unknown ? "" : guide.RevealsAnything(row.Id) ? "Everything found from here is open." : "No other sector is found from here.";
+        }
+        var x = Kit.Text(left, y, intro, Kit.Faint) + 9f * Kit.S;
+        for (var index = 0; index < steps.Count; index++)
+        {
+            var step = steps[index];
+            var more = $" … {steps.Count - index} more";
+            var room = index == steps.Count - 1 ? 0 : Kit.W(more);
+            if (x + Kit.W(step.Separator + step.Label) + room > right)
+            {
+                Kit.Text(x, y, more, Kit.Faint);
+                return;
+            }
+            x = Kit.Text(x, y, step.Separator, Kit.Faint);
+            var target = guide.Rows.GetValueOrDefault(step.Sector);
+            if (links && target is not null && step.Sector != row.Id)
+            {
+                ImGui.SetCursorScreenPos(new Vector2(x, y - 2f * Kit.S));
+                ImGui.PushID(index);
+                if (Kit.Link("unlock-step", step.Label, target.CanAct ? PlannerTheme.Teal : PlannerTheme.Text)) OpenUnlockSector(target.Target);
+                PlannerUi.Tooltip(UnlockGuide.Name(target.Target.Destination));
+                ImGui.PopID();
+                x += Kit.W(step.Label);
+            }
+            else x = Kit.Text(x, y, step.Label, target?.CanAct == true ? PlannerTheme.Teal : PlannerTheme.Text);
+        }
     }
-
-    private static Vector4 UnlockStateColor(UnlockDestinationState state)
-        => state switch
-        {
-            UnlockDestinationState.Explored => PlannerUi.Green,
-            UnlockDestinationState.Unlocked => PlannerUi.Cyan,
-            UnlockDestinationState.Discoverable => PlannerUi.Amber,
-            UnlockDestinationState.Locked => PlannerUi.Muted,
-            _ => PlannerUi.Muted,
-        };
-
-    private sealed record UnlockMapLayoutCacheEntry(
-        float Width,
-        float Height,
-        float Padding,
-        float NodeRadius,
-        ulong Fingerprint,
-        IReadOnlyDictionary<uint, UnlockMapCanvasPoint> Positions);
 }
