@@ -45,11 +45,11 @@ internal static class Scenes
         ("y08-earned-row", host => { Income(host, IncomeDisplayMode.History); host.Settle(TimeSpan.FromSeconds(30)); host.MoveMouse(new Vector2(800, 720)); }),
         ("y09-earned-some-unread", host => { Income(host, IncomeDisplayMode.History); host.Settle(TimeSpan.FromSeconds(30)); host.Window.PreviewUnreadHistory("CORL", "PRLS"); host.Window.PreviewExpand("income", "CORL"); }),
         ("y10-earned-unread", host => { Income(host, IncomeDisplayMode.History); host.Settle(TimeSpan.FromSeconds(30)); host.Window.PreviewUnreadHistory(); }),
-        ("y11-earned-none", host => { Income(host, IncomeDisplayMode.History); host.Window.PreviewIncome(IncomeDisplayMode.History, search: "raiden"); }),
+        ("y11-earned-none", host => { Income(host, IncomeDisplayMode.History); host.Window.PreviewIncome(IncomeDisplayMode.History, search: "zalera"); }),
         ("y12-earned-no-match", host => { Income(host, IncomeDisplayMode.History); host.Window.PreviewIncome(IncomeDisplayMode.History, search: "zzz"); }),
         ("y13-forecast-open", host => { Income(host, IncomeDisplayMode.Projection); host.Window.PreviewExpand("income", "REEF"); host.Window.PreviewExpand("income", "LEVI"); }),
         ("y14-forecast-unread", host => { Income(host, IncomeDisplayMode.Projection); host.Settle(TimeSpan.FromSeconds(30)); host.Window.PreviewUnreadHistory(); }),
-        ("y15-forecast-none", host => { Income(host, IncomeDisplayMode.Projection); host.Window.PreviewIncome(IncomeDisplayMode.Projection, search: "raiden"); }),
+        ("y15-forecast-none", host => { Income(host, IncomeDisplayMode.Projection); host.Window.PreviewIncome(IncomeDisplayMode.Projection, search: "zalera"); }),
         ("y16-balances-open", host => { Income(host, IncomeDisplayMode.Balances); host.Window.PreviewExpand("income", "BRNE"); host.Window.PreviewExpand("income", "SEAL"); }),
         ("y17-balances-end", host => { Income(host, IncomeDisplayMode.Balances); host.Settle(TimeSpan.FromSeconds(1)); host.Wheel(new Vector2(900, 800), -40); host.HideMouse(); }),
         ("y18-balances-search", host => { Income(host, IncomeDisplayMode.Balances); host.Window.PreviewIncome(IncomeDisplayMode.Balances, search: "mira"); host.Window.PreviewExpand("income", "TIDE"); }),
@@ -94,7 +94,7 @@ internal static class Scenes
         ("s04-no-match", host => { Fleet(host); host.Window.PreviewSearch("zzz"); }),
         ("s05-tracker-off", host => { Fleet(host); host.TrackerEnabled = false; }),
         ("s06-paused", host => { Fleet(host); host.Window.PreviewError("Refresh cancelled. Compatible results were kept."); }),
-        ("s07-leveling-open", host => { Fleet(host); host.Window.PreviewSearch("raiden"); host.Window.PreviewExpand("fleet", "SEAL"); }),
+        ("s07-leveling-open", host => { Fleet(host); host.Window.PreviewSearch("zalera"); host.Window.PreviewExpand("fleet", "SEAL"); }),
         ("s08-slot-tooltip", host => { Fleet(host); host.Settle(TimeSpan.FromSeconds(1)); host.MoveMouse(new Vector2(650, 740)); }),
         ("s09-fuel-tooltip", host => { Fleet(host); host.Window.PreviewExpand("fleet", "TIDE"); host.Settle(TimeSpan.FromSeconds(1)); host.MoveMouse(new Vector2(700, 578)); }),
         ("s10-gil-tooltip", host => { Fleet(host); host.MoveMouse(new Vector2(210, 264)); }),
@@ -248,6 +248,33 @@ internal static class Scenes
             Array.Sort(time);
             Array.Sort(bytes);
             Console.WriteLine($"{name,-28}{time[frames / 2],10:F3}{time[frames * 95 / 100],10:F3}{bytes[frames * 95 / 100] / 1024.0,10:F1}");
+        }
+    }
+
+    // The README shows Fleet across the page and the next six at half its width, so those use a smaller window.
+    private static readonly (string File, string Scene, Vector2 Size)[] Pictures =
+    [
+        ("fleet", "01-fleet", new(1040, 700)),
+        ("timeline", "v01-timeline-chosen", new(800, 600)),
+        ("leveling", "w01-leveling-open", new(800, 600)),
+        ("unlocks", "x06-unlocks-gaps", new(800, 600)),
+        ("income", "08-income-history", new(800, 600)),
+        ("parts", "11-parts-to-craft", new(800, 600)),
+        ("fuel-to-buy", "05-fuel-to-buy", new(800, 600)),
+        ("fc-setup", "15-fc-setup", new(1040, 700)),
+        ("settings", "a01-forecast-edited", new(1040, 700)),
+    ];
+
+    /// <summary>Recreates the pictures shown in the README and the user guide.</summary>
+    internal static void SavePictures(PreviewHost host, string directory)
+    {
+        Directory.CreateDirectory(directory);
+        foreach (var (file, scene, size) in Pictures)
+        {
+            host.Resize(size);
+            Open(host, All.Single(item => item.Name == scene).Setup);
+            host.Save(Path.Combine(directory, file + ".png"));
+            Console.WriteLine(file);
         }
     }
 

@@ -18,10 +18,11 @@ internal static class Preview
     {
         string Option(string name, string fallback)
             => Array.IndexOf(args, $"--{name}") is >= 0 and var at && at + 1 < args.Length ? args[at + 1] : fallback;
-        if (args.Length == 0 || args[0] is not ("shots" or "serve" or "bench"))
+        if (args.Length == 0 || args[0] is not ("shots" or "docs" or "serve" or "bench"))
         {
             Console.WriteLine("""
                 UiPreview shots [--out DIR] [--only TEXT]   Save a PNG of every scene.
+                UiPreview docs  [--out DIR]                 Recreate the pictures of the README and user guide.
                 UiPreview serve [--port 5178]               Drive the live window from a browser.
                 UiPreview bench [--only TEXT]               Time each scene and count what a frame allocates.
                 Options: --scale 1.5  --size 1040x700  --culture en-US  --game PATH\game\sqpack  --verbose true  --stretch 1
@@ -41,6 +42,7 @@ internal static class Preview
             host.Settle(TimeSpan.FromMinutes(3));
             if (args[0] == "serve") LiveServer.Run(host, int.Parse(Option("port", Environment.GetEnvironmentVariable("PORT") ?? "5178")));
             else if (args[0] == "bench") Scenes.Measure(host, Option("only", ""));
+            else if (args[0] == "docs") Scenes.SavePictures(host, Path.GetFullPath(Option("out", "docs/images")));
             else Scenes.Save(host, Path.GetFullPath(Option("out", "artifacts/ui-preview")), Option("only", ""));
             return 0;
         }

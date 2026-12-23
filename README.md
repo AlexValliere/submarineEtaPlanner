@@ -6,6 +6,10 @@
 
 Plan your Free Company submarine fleets from one place. See what is ready to collect, what returns next, when leveling fleets should reach their target, how much your current farmers could earn, and how long your farming fuel will last.
 
+![The Fleet page: which FCs are ready now, which are due in the next 4 hours, who to log in as and how much fuel is left](docs/images/fleet.png)
+
+*All pictures use demo data. The FCs, characters and amounts are invented.*
+
 The amount beside **Income** in the sidebar is the last observed gil in selected character wallets and visible FC chests. Click it to open **Income → Balances**. If your main has no FC, log in once and tick **Count** under **Characters without an FC**. Fleet filters do not change the total.
 
 **1.0.0 is the first stable release**, shaped by player use and in-game validation. The planner brings daily operations, progression, income, inventory, and fleet setup into a compact graphite-and-teal interface that adapts to your window size. Existing users keep their saved settings and fleet preferences when updating.
@@ -23,6 +27,23 @@ The planner uses local [Submarine Tracker](https://github.com/Infiziert90/Submar
 | **Parts** | See every part to craft on one board, each FC’s share of it, and which submarines can be refitted with what you already have in bags, FC chests and retainers. Plan parts before buying an FC house. |
 | **FC setup** | See which FCs still need something, and set each one’s submarine roles, farming routes, fuel, target, strategy and farming build. Choose favorites and hide FCs. |
 | **Settings** | Drag the target rank and see which submarines it moves, choose how routes are picked, and set which parts to fit at which rank. |
+
+<table>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/images/timeline.png" alt="Timeline with one row per FC and a line at 10:30"><br><b>Timeline.</b> Move the line to see who is ready by then.</td>
+    <td width="50%" valign="top"><img src="docs/images/leveling.png" alt="Leveling with every submarine between rank 1 and the target rank"><br><b>Leveling.</b> See when each FC can start farming.</td>
+  </tr>
+  <tr>
+    <td valign="top"><img src="docs/images/unlocks.png" alt="Unlocks with the next sectors to visit above a tree of the map"><br><b>Unlocks.</b> Know which sector to visit next and why.</td>
+    <td valign="top"><img src="docs/images/income.png" alt="Income with the gil earned each day and by each FC"><br><b>Income.</b> See what came in and which FC earned it.</td>
+  </tr>
+  <tr>
+    <td valign="top"><img src="docs/images/parts.png" alt="Parts with a board of the hulls, sterns, bows and bridges to craft"><br><b>Parts.</b> See what to craft and what you already have.</td>
+    <td valign="top"><img src="docs/images/fuel-to-buy.png" alt="Fuel to buy with the tanks each FC needs for the chosen months"><br><b>Fuel to buy.</b> Plan tank purchases for months ahead.</td>
+  </tr>
+</table>
+
+The [User Guide](docs/USER_GUIDE.md#setting-up-an-fc) also shows **FC setup** and **Settings**.
 
 Forecasts appear progressively as each FC finishes calculating. Unchanged fleets reuse their results, while missing data and uncertain unlocks remain clearly identified.
 
