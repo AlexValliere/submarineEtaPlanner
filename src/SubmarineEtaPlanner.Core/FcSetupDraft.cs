@@ -98,6 +98,9 @@ public sealed record FcSetupDraft(
     int? CeruleumReserve,
     IReadOnlyDictionary<long, SubmarineSetupDraft> Submarines)
 {
+    /// <summary>The same number entered again is a new count, so the moment decides what changed.</summary>
+    public ManualFuelCount ManualCount { get; init; } = ManualFuelCount.Unknown;
+
     public static FcSetupDraft Capture(
         FcPreferences preferences,
         IEnumerable<long> submarineIds)
@@ -124,7 +127,10 @@ public sealed record FcSetupDraft(
             preferences.FuelHolderCharacterId,
             Math.Max(0, preferences.ManualCeruleumTanks.GetValueOrDefault()),
             preferences.CeruleumReserve,
-            new ReadOnlyDictionary<long, SubmarineSetupDraft>(submarines));
+            new ReadOnlyDictionary<long, SubmarineSetupDraft>(submarines))
+        {
+            ManualCount = ManualFuelCount.Saved(preferences),
+        };
     }
 
     public FcSetupDraft WithSubmarine(long submarineId, SubmarineSetupDraft submarine)
@@ -150,6 +156,7 @@ public sealed record FcSetupDraft(
         var fuelSettingsChanged = preferences.FuelStockMode != FuelStockMode ||
                                   preferences.FuelHolderCharacterId != FuelHolderCharacterId ||
                                   preferences.ManualCeruleumTanks.GetValueOrDefault() != NormalizedManualTanks ||
+                                  preferences.ManualCountedAtUtc != ManualCount.AtUtc ||
                                   preferences.CeruleumReserve != NormalizedReserve;
         var assignmentChanged = false;
         var pinnedRouteChanged = false;
@@ -173,6 +180,7 @@ public sealed record FcSetupDraft(
         preferences.FuelStockMode = Enum.IsDefined(FuelStockMode) ? FuelStockMode : FuelStockMode.Automatic;
         preferences.FuelHolderCharacterId = FuelHolderCharacterId is null or 0 ? null : FuelHolderCharacterId;
         preferences.ManualCeruleumTanks = NormalizedManualTanks;
+        ManualCount.SaveTo(preferences);
         preferences.CeruleumReserve = NormalizedReserve;
 
         foreach (var (submarineId, draft) in Submarines)

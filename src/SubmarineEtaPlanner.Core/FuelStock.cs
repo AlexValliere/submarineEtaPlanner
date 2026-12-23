@@ -27,6 +27,15 @@ public sealed record ResolvedFuelStock(
     string? UnavailableReason)
 {
     public bool IsAvailable => CeruleumTanks is not null && UnavailableReason is null;
+
+    /// <summary>What the player entered. <see cref="CeruleumTanks"/> is what is left of it.</summary>
+    public int? EnteredTanks { get; init; }
+
+    /// <summary>What an entered count leaves out, as a sentence. Null while every send after it is taken off.</summary>
+    public string? CountNote { get; init; }
+
+    /// <summary>Why an entered count can no longer be used, as a sentence that ends with what to do.</summary>
+    public string? RecountReason { get; init; }
 }
 
 public static class FuelStockResolver

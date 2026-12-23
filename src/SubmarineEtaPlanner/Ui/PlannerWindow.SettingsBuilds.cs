@@ -16,7 +16,7 @@ public sealed partial class PlannerWindow
         var s = Kit.S;
         var maximum = Math.Max(2, this.catalog.MaximumRank);
         var custom = draft.EtaModel == EtaModel.ExactRouteSearch;
-        PlannerUi.WrappedText("The Parts page counts what your submarines still need for this build profile. " + (custom
+        PlannerUi.WrappedText("The Parts page counts what your submarines still need for this build profile. Farmers keep their parts, unless a change starts at the target rank or later. " + (custom
             ? "Your forecasts use it too, because the strategy is Custom." : $"Recommended forecasts keep to {BuildSteps.Describe(StandardBuilds)}."), PlannerTheme.Muted);
         ImGui.Dummy(new Vector2(0, 2f * s));
         DrawBuildLine(reach, maximum);

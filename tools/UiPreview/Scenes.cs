@@ -6,6 +6,11 @@ namespace SubmarineEtaPlanner.UiPreview;
 
 internal static class Scenes
 {
+    /// <summary>The last change comes after the usual target rank.</summary>
+    private static BuildProfileStep[] LaterChange => [new(1, 14, "SSSS"), new(15, 24, "SSUS"), new(25, 99, "SSUW"), new(100, 999, "WSCC")];
+
+    private static BuildProfileStep[] TwoChanges => [new(1, 14, "SSSS"), new(15, 24, "SSUS"), new(25, 94, "SSUW"), new(95, 104, "SSUC"), new(105, 999, "WSCC")];
+
     private static readonly (string Name, Action<PreviewHost> Setup)[] All =
     [
         ("01-fleet", host => host.Window.PreviewPage("Operations")),
@@ -66,6 +71,9 @@ internal static class Scenes
         ("z07-craft-no-match", host => host.Window.PreviewParts("ToCraft", search: "nothing like this")),
         ("z08-stored-open", host => { host.Window.PreviewParts("Stored"); host.Window.PreviewExpand("stored", "SEAL"); }),
         ("z09-stored-part", host => { host.Window.PreviewParts("Stored", part: 10); host.Window.PreviewExpand("stored", "KRKN"); }),
+        ("t05-setup-two-builds", host => { Setup(host, "TIDE"); host.Window.PreviewProfile(TwoChanges); host.Window.PreviewSetupBuild("TIDE"); host.Settle(TimeSpan.FromSeconds(1)); host.Window.PreviewSetupFuelFocus(); }),
+        ("z10-planned-two-builds", host => { host.Window.PreviewParts("Planned"); host.Window.PreviewProfile(TwoChanges); host.Window.PreviewExpand("planned", "LEVI"); }),
+        ("z10-planned-later-build", host => { host.Window.PreviewParts("Planned"); host.Window.PreviewProfile(LaterChange); host.Window.PreviewExpand("planned", "LEVI"); }),
         ("z10-planned-open", host => { host.Window.PreviewParts("Planned"); host.Window.PreviewExpand("planned", "LEVI", "DRFT"); }),
         ("z11-planned-by-name", host => { host.Window.PreviewParts("Planned", search: "alt"); host.Window.PreviewExpand("planned", "New alt FC"); }),
         ("z12-planned-add", host => { host.Window.PreviewParts("Planned"); host.Window.PreviewUnplan("GULF", "NAUT"); host.Settle(TimeSpan.FromSeconds(30)); host.Click(new Vector2(1490, 132)); host.HideMouse(); }),
@@ -143,6 +151,11 @@ internal static class Scenes
         ("t03-setup-recount", host => { Setup(host, "NAUT"); host.Window.PreviewSetupFuelFocus(); }),
         ("t04-setup-bad-pin", host => { Setup(host, "MIST"); host.Window.PreviewPin(0, 3, 4, 5); }),
         ("t05-setup-manual", host => { Setup(host, "TIDE"); host.Window.PreviewSetupFuel(FuelStockMode.Manual); host.Window.PreviewSetupFuelFocus(); }),
+        ("t05-setup-manual-used", host => { Setup(host, "TIDE"); host.Settle(TimeSpan.FromSeconds(1)); host.Window.PreviewSavedCount(400, 6.5); host.Window.PreviewSetupFuelFocus(); }),
+        ("t05-setup-manual-used-up", host => { Setup(host, "TIDE"); host.Settle(TimeSpan.FromSeconds(1)); host.Window.PreviewSavedCount(60, 6.5); host.Window.PreviewSetupFuelFocus(); }),
+        ("t05-setup-manual-saved", host => { Setup(host, "TIDE"); host.Settle(TimeSpan.FromSeconds(1)); host.Window.PreviewSavedCount(400, 6.5); host.Window.PreviewCountAgain(); host.Window.PreviewSetupFuelFocus(); }),
+        ("t05-setup-later-build", host => { Setup(host, "TIDE"); host.Window.PreviewProfile(LaterChange); host.Window.PreviewSetupBuild("TIDE"); host.Settle(TimeSpan.FromSeconds(1)); host.Wheel(new Vector2(900, 700), -30); }),
+        ("t05-setup-mixed-fuel", host => { Setup(host, "MIST"); host.Window.PreviewSetupFuelFocus(); }),
         ("t06-setup-carrier", host => { Setup(host, "TIDE"); host.Window.PreviewSetupFuel(FuelStockMode.Character); host.Window.PreviewSetupFuelFocus(); }),
         ("t07-setup-hidden", host => { Setup(host, "SEAL"); host.Window.PreviewHide("SEAL", true); }),
         ("t08-setup-unfinished", host => { Setup(host, "REEF"); host.Window.PreviewSetupList("", true); }),

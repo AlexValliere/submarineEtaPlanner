@@ -30,6 +30,31 @@ internal static class BuildSteps
             index + 1 < kept.Length ? kept[index + 1].From - 1 : LastRank, step.Code)).ToList();
     }
 
+    /// <summary>
+    /// The changes farmers can take part in, which are the ones that start at their target rank or later. The default profile
+    /// has none, because nobody chose it for farming. This reads every rank, so keep the result while drawing.
+    /// </summary>
+    public static IReadOnlyList<BuildStep> ForFarmers(IReadOnlyList<BuildProfileStep> profile, int maximumRank)
+        => IsDefault(profile) ? [] : Read(profile).TakeWhile(step => step.From <= maximumRank).ToArray();
+
+    /// <summary>The changes from one target rank on. Called while drawing, so it only copies when there is something to leave out.</summary>
+    public static IReadOnlyList<BuildStep> From(IReadOnlyList<BuildStep> steps, int targetRank)
+        => steps.Count == 0 || steps[0].From >= targetRank ? steps : steps.Where(step => step.From >= targetRank).ToArray();
+
+    /// <summary>"As fitted", "WSCC" or "As fitted, WSCC from 100". A long list of changes is only counted.</summary>
+    public static string FarmingLabel(IReadOnlyList<BuildStep> steps, int targetRank)
+    {
+        var now = steps.Count > 0 && steps[0].From <= targetRank;
+        var later = now ? [.. steps.Skip(1)] : steps;
+        return (now ? steps[0].Code : "As fitted") + (later.Count == 0 ? "" : ", ") +
+            (later.Count > 2 || now && later.Count > 1 ? $"{later.Count} changes from {later[0].From}" : Changes(later));
+    }
+
+    /// <summary>"SSUC from 95, WSCC from 105"</summary>
+    public static string Changes(IEnumerable<BuildStep> steps) => string.Join(", ", steps.Select(step => $"{step.Code} from {step.From}"));
+
+    public static bool IsDefault(IReadOnlyList<BuildProfileStep> profile) => Same(profile, EtaSettings.CreateDefault().BuildProfile);
+
     public static bool Same(IReadOnlyList<BuildProfileStep> left, IReadOnlyList<BuildProfileStep> right) => Read(left).SequenceEqual(Read(right));
 
     /// <summary>The ranks a change can move to without passing its neighbours. The first build always starts at rank 1.</summary>

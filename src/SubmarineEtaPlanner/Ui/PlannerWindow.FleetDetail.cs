@@ -192,13 +192,15 @@ public sealed partial class PlannerWindow
         if (source.DetailLine is { } age) PlannerUi.WrappedText(age, PlannerTheme.Muted);
         ImGui.Dummy(new Vector2(0, 5f * Kit.S));
         PlannerUi.WrappedText($"{forecast.Reserve:N0} kept as safety stock, {forecast.TanksPerDay:N1} used per day.", PlannerTheme.Muted);
-        PlannerUi.WrappedText($"{Kit.Count(forecast.FullFleetSendsRemaining, "full send")} left" +
+        if (fuel.LevelingNote is { } leveling) PlannerUi.WrappedText(leveling, PlannerTheme.Muted);
+        PlannerUi.WrappedText($"{Kit.Count(forecast.FullFleetSendsRemaining, "full send")} left" + (fuel.LevelingCount > 0 ? " with the next routes" : "") +
             (forecast.ApproximateRunway is { } runway ? $", about {PlannerTime.Left(runway)} before the safety stock." : "."), PlannerTheme.Muted);
         if (plan is not null)
         {
             ImGui.Dummy(new Vector2(0, 5f * Kit.S));
             PlannerUi.WrappedText($"To buy: {plan.OneMonth:N0} for 1 month, {plan.ThreeMonths:N0} for 3, {plan.SixMonths:N0} for 6, {plan.TwelveMonths:N0} for 12.");
         }
+        if (fuel.UncountedNote is { } uncounted) PlannerUi.WrappedText(uncounted, PlannerTheme.Amber);
         foreach (var warning in forecast.Warnings) PlannerUi.WrappedText(warning, PlannerTheme.Amber);
         PlannerUi.EndTooltip();
     }

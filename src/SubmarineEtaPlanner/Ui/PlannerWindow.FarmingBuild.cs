@@ -8,15 +8,27 @@ namespace SubmarineEtaPlanner.Ui;
 public sealed partial class PlannerWindow
 {
     private string? farmingBuildFcId;
+    private (EtaSettings? Settings, IReadOnlyList<BuildStep> Steps) farmingSteps = (null, []);
 
-    private string ProfileBuild(FcPreferences preferences) => BuildResolver.ProfileCode(
-        EffectiveEtaSettingsResolver.ResolveTargetRank(this.configuration.Settings, preferences.TargetRankOverride, this.catalog.MaximumRank),
-        this.configuration.Settings.BuildProfile);
+    private int FarmingRank(FcPreferences preferences)
+        => EffectiveEtaSettingsResolver.ResolveTargetRank(this.configuration.Settings, preferences.TargetRankOverride, this.catalog.MaximumRank);
+
+    /// <summary>
+    /// The changes of the build profile for an FC's farmers. None when the profile is only about leveling, so they keep
+    /// the parts they have. They also keep them until a first change that starts after the target rank.
+    /// </summary>
+    private IReadOnlyList<BuildStep> ProfileBuilds(FcPreferences preferences)
+    {
+        var settings = this.configuration.Settings;
+        if (!ReferenceEquals(this.farmingSteps.Settings, settings))
+            this.farmingSteps = (settings, BuildSteps.ForFarmers(settings.BuildProfile, this.catalog.MaximumRank));
+        return BuildSteps.From(this.farmingSteps.Steps, FarmingRank(preferences));
+    }
 
     private string FarmingBuildLabel(string key)
     {
         var preferences = this.configuration.GetFcPreferences(key);
-        return preferences.FarmingBuildOverride ?? ProfileBuild(preferences);
+        return preferences.FarmingBuildOverride ?? BuildSteps.FarmingLabel(ProfileBuilds(preferences), FarmingRank(preferences));
     }
 
     /// <returns>The line below it.</returns>
@@ -24,12 +36,21 @@ public sealed partial class PlannerWindow
     {
         var s = Kit.S;
         var preferences = this.configuration.GetFcPreferences(key);
-        var profile = ProfileBuild(preferences);
+        var rank = FarmingRank(preferences);
+        var steps = ProfileBuilds(preferences);
+        var profile = steps.Count > 0 && steps[0].From <= rank ? steps[0].Code : null;
+        var later = BuildSteps.Changes(profile is null ? steps : steps.Skip(1));
+        var fitted = (this.snapshot?.FreeCompanies.FirstOrDefault(fc => fc.FcIdKey == key)?.Submarines ?? [])
+            .Where(sub => SubmarineParts.IsComplete(sub.BuildParts)).GroupBy(sub => sub.BuildParts).ToArray();
         var own = SubmarineParts.TryParseFarmingBuild(preferences.FarmingBuildOverride, out var parts);
-        if (!own) parts = SubmarineParts.FromCode(profile.PadRight(4, 'S'));
-        var rank = EffectiveEtaSettingsResolver.ResolveTargetRank(this.configuration.Settings, preferences.TargetRankOverride, this.catalog.MaximumRank);
-        var y = Kit.Wrapped(left, top, right - left, own ? $"Farms with its own build instead of {profile} from your build profile. Submarines you set to Farming change now, the others at rank {rank}."
-            : $"Farms with {profile} from your build profile. Choose other parts to give this FC its own build.", PlannerTheme.Muted) + 8f * s;
+        // Without a build to farm with, the parts most of its submarines have are the place to start from.
+        if (!own) parts = profile is null && fitted.Length > 0 ? fitted.MaxBy(group => (group.Count(), group.Max(sub => sub.Rank)))!.Key
+            : SubmarineParts.FromCode((profile ?? BuildResolver.ProfileCode(rank, this.configuration.Settings.BuildProfile)).PadRight(4, 'S'));
+        var change = $"Submarines you set to Farming change now, the others at rank {rank}.";
+        var y = Kit.Wrapped(left, top, right - left, own ? profile is null ? $"Farms with its own build. {change}" : $"Farms with its own build instead of {profile} from your build profile. {change}"
+            : steps.Count == 0 ? "Farmers keep the parts they have. Choose a build here if this FC should farm with another one."
+            : profile is null ? $"Farmers keep the parts they have until rank {steps[0].From}, then {(steps.Count == 1 ? $"change to {steps[0].Code} from your build profile" : $"follow your build profile: {later}")}. Choose a build here to use that one instead."
+            : $"Farms with {(later.Length > 0 ? $"your build profile: {profile}, {later}" : $"{profile} from your build profile")}. Choose other parts to give this FC its own build.", PlannerTheme.Muted) + 8f * s;
 
         var slots = SubmarineParts.Slots(parts);
         if (DrawPartChoices($"build-{key}", slots, plainOnly: false, own, left, right, ref y) is { } picked)
@@ -41,12 +62,11 @@ public sealed partial class PlannerWindow
         // What is fitted already is the most likely wish, so it is one click away.
         var current = CurrentBuildCodeFormatter.Format(SubmarineParts.Format(parts));
         var links = new List<(string Id, string Label, SubmarineBuildParts? Parts)>();
-        if (own) links.Add(("profile", $"Use {profile} from the build profile", null));
-        var fleet = this.snapshot?.FreeCompanies.FirstOrDefault(fc => fc.FcIdKey == key);
-        foreach (var fitted in (fleet?.Submarines ?? []).Where(sub => SubmarineParts.IsComplete(sub.BuildParts)).GroupBy(sub => sub.BuildParts).Take(4))
+        if (own) links.Add(("profile", steps.Count == 0 ? "Keep what is fitted" : later.Length > 0 ? "Follow the build profile" : $"Use {profile} from the build profile", null));
+        foreach (var group in fitted.Take(4))
         {
-            var code = CurrentBuildCodeFormatter.Format(SubmarineParts.Format(fitted.Key));
-            if (code != current) links.Add((code, $"Use {code} like {fitted.First().Name}", fitted.Key));
+            var code = CurrentBuildCodeFormatter.Format(SubmarineParts.Format(group.Key));
+            if (code != current || !own && profile is null) links.Add((code, $"Use {code} like {group.First().Name}", group.Key));
         }
         var x = left;
         foreach (var (id, label, build) in links)

@@ -9,6 +9,17 @@ internal sealed record FleetFuelPresentation(
     FuelRunwayForecast Forecast)
 {
     public bool HasFarming => Routes.Count > 0;
+    public int LevelingCount => Cycles.Count(cycle => cycle.IsLeveling);
+    /// <summary>Leveling submarines without a known route. The rest of the FC is forecast without them.</summary>
+    public IReadOnlyList<string> UncountedLeveling { get; init; } = [];
+    public string? LevelingNote => LevelingCount switch
+    {
+        0 => null,
+        1 => "This includes 1 leveling submarine.",
+        var count => $"This includes {count} leveling submarines.",
+    };
+    public string? UncountedNote => UncountedLeveling.Count == 0 ? null
+        : $"The next route of {PartsText.Names(UncountedLeveling)} is not known, so {(UncountedLeveling.Count == 1 ? "its" : "their")} tanks are not counted.";
     public bool NeedsStockCheck => HasFarming && Forecast.StockUsability == FuelStockUsability.StaleAfterKnownDeparture;
     public string HolderLabel => Stock.Source switch
     {
@@ -16,7 +27,8 @@ internal sealed record FleetFuelPresentation(
         null => "No holder selected",
         _ => FuelStockPresentation.CharacterLabel(Stock.CharacterName, Stock.World),
     };
-    public string StockCheckMessage => string.IsNullOrWhiteSpace(Stock.CharacterName)
+    public string StockCheckMessage => Stock.RecountReason is { } reason ? reason
+        : string.IsNullOrWhiteSpace(Stock.CharacterName)
         ? "A submarine left after the last count. Enter the new number of tanks."
         : $"A submarine left after the last count. Log in as {HolderLabel}, or enter the number yourself.";
     public bool NeedsSetup => HasFarming && (!Stock.IsAvailable || Routes.Any(route => !route.IsUsable));
@@ -54,9 +66,12 @@ internal sealed record CompactSubmarinePresentation(string Status, RecommendedAc
         if (sub.EffectiveRole == EffectiveSubmarineRole.Farming)
         {
             next = farming?.Route ?? [];
-            label = farming?.Source == FarmingRouteSource.Pinned
-                ? farming.IsUsable ? "Pinned next" : "Review pin"
-                : "Tracked next";
+            label = farming?.Source switch
+            {
+                FarmingRouteSource.Pinned => farming.IsUsable ? "Pinned next" : "Review pin",
+                FarmingRouteSource.LastVoyage => "Next, same as last time",
+                _ => "Tracked next",
+            };
             reason = farming?.IsUsable == true ? null : string.Join(" ", farming?.Warnings ?? ["Choose a farming route."]);
             action = sub.State == OperationalState.Syncing ? RecommendedAction.WaitForTracker
                 : farming?.IsUsable != true ? RecommendedAction.ChooseFarmingRoute

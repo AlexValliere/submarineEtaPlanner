@@ -263,7 +263,8 @@ public sealed partial class PlannerWindow
         DrawFuelStorageNotice();
 
         SetupField("Tank count", "Read from the bags of the character you are playing and remembered on this computer. " +
-            "Tanks stored anywhere else are not counted: enter the number yourself to include them. The planner never moves, buys or uses tanks.");
+            "Tanks stored anywhere else are not counted: enter the number yourself to include them. Every send after that is taken off it. " +
+            "The planner never moves, buys or uses tanks.");
         var mode = (FuelStockMode)Kit.Segments("setup-fuel-source", (int)this.setupFuelStockMode, "Automatic", "One character", "Enter it");
         if (mode != this.setupFuelStockMode) SetFuelMode(mode, characters);
         DrawTankCount(selected, fuel, characters);
@@ -273,7 +274,7 @@ public sealed partial class PlannerWindow
             if (SetupNoteLink("setup-recount", "Enter the new count", PlannerTheme.Amber)) SetFuelMode(FuelStockMode.Manual, characters);
         }
 
-        SetupField("Safety stock", "Tanks the forecast never uses. One full send is enough to send every farming submarine once more.");
+        SetupField("Safety stock", "Tanks the forecast never uses. One full send is enough to send every submarine that farms or levels once more.");
         var automatic = Kit.Segments("setup-reserve", this.setupAutomaticReserve ? 0 : 1, "One full send", "Fixed amount") == 0;
         if (automatic != this.setupAutomaticReserve)
         {
@@ -309,6 +310,12 @@ public sealed partial class PlannerWindow
         SetupEdited();
     }
 
+    private void CountTanksNow(FcState selected, ManualFuelCount? saved)
+    {
+        this.setupManualCount = saved ?? ManualFuelCount.Now(selected, DateTimeOffset.UtcNow);
+        SetupEdited();
+    }
+
     private void DrawTankCount(FcState selected, FleetFuelPresentation fuel, IReadOnlyList<CharacterFuelObservation> characters)
     {
         var s = Kit.S;
@@ -325,8 +332,18 @@ public sealed partial class PlannerWindow
             if (ImGui.InputInt("tanks##setup-manual", ref tanks))
             {
                 this.setupManualCeruleumTanks = Math.Max(0, tanks);
-                SetupEdited();
+                // The number that was saved keeps the time it was saved with, so putting it back leaves no change.
+                var saved = this.configuration.GetFcPreferences(selected.FcIdKey);
+                CountTanksNow(selected, saved.ManualCountedAtUtc is not null && saved.ManualCeruleumTanks == this.setupManualCeruleumTanks
+                    ? ManualFuelCount.Saved(saved) : null);
             }
+            var entered = stock.ObservedAtUtc is { } at ? PlannerTime.Ago(this.fleetNow - at) : "";
+            var used = stock.EnteredTanks - stock.CeruleumTanks;
+            SetupNote(stock.RecountReason ?? (used > 0 ? $"{stock.CeruleumTanks:N0} left. Your submarines used {used:N0} since you entered this {entered}."
+                : $"Entered {entered}. {stock.CountNote ?? "Every send after that is taken off."}"), stock.RecountReason is null ? PlannerTheme.Muted : missing);
+            if ((stock.RecountReason is not null || used > 0) &&
+                SetupNoteLink("setup-same-count", $"I have {this.setupManualCeruleumTanks:N0} now", stock.RecountReason is null ? PlannerTheme.Muted : missing))
+                CountTanksNow(selected, null);
             return;
         }
         if (selected.GameFreeCompanyId is null)
@@ -388,7 +405,7 @@ public sealed partial class PlannerWindow
         if (!fuel.HasFarming || fuel.NeedsStockCheck || fuel.NeedsSetup || forecast.Status == FuelRunwayStatus.Unavailable)
         {
             ImGui.AlignTextToFramePadding();
-            PlannerUi.WrappedText(!fuel.HasFarming ? "No farming submarines, so no tanks are needed."
+            PlannerUi.WrappedText(!fuel.HasFarming ? "The fuel forecast starts with the first farmer. Leveling submarines use tanks too, so keep some in stock."
                 : fuel.NeedsSetup ? "No forecast until the steps at the top are done."
                 : fuel.NeedsStockCheck ? "No forecast until the tanks are counted again."
                 : string.Join(" ", forecast.Warnings), fuel.HasFarming ? PlannerTheme.Amber : PlannerTheme.Muted);
@@ -399,11 +416,15 @@ public sealed partial class PlannerWindow
             $"{Kit.Count(forecast.FullFleetSendsRemaining, "full send")} left, " +
             (forecast.RefillBeforeUtc is not { } by ? "enough for as far as the forecast looks"
                 : by <= this.fleetNow ? "refill now" : $"refill by {PlannerTime.When(by, this.fleetNow)}"));
-        SetupNote($"{forecast.TanksPerFullResend:N0} tanks for each full send, about {forecast.TanksPerDay:N0} a day", PlannerTheme.Muted);
+        SetupNote($"{forecast.TanksPerFullResend:N0} tanks for each full send, about {forecast.TanksPerDay:N0} a day" +
+            (fuel.LevelingNote is { } leveling ? $". {leveling}" : ""), PlannerTheme.Muted);
+        if (fuel.UncountedNote is { } uncounted) SetupNote(uncounted, PlannerTheme.Amber);
 
         // A scheduled send can enter a period between fuel cache refreshes.
         if (FuelRunwayCalculator.CalculatePurchasePlan(forecast, fuel.Cycles, this.fleetNow) is not { } plan) return;
-        SetupField("Tanks to buy", "Pick one period. Each amount covers every departure in it and keeps the safety stock, with the same routes and delays throughout.");
+        SetupField("Tanks to buy", "Pick one period. Each amount covers every departure in it and keeps the safety stock. " +
+            "Farmers keep their routes and delays. Leveling submarines sail what their forecast plans until the target rank. " +
+            "Automatic ones then farm with their pinned route or the last planned one.");
         var origin = ImGui.GetCursorScreenPos();
         var top = origin.Y + ImGui.GetStyle().FramePadding.Y;
         var column = Math.Min(104f * s, (ImGui.GetContentRegionAvail().X - 6f * s) / 4);
@@ -480,10 +501,11 @@ public sealed partial class PlannerWindow
         SetupField("Farming build", "The parts the Parts page plans for this FC's farmers. Income and fuel use the parts actually fitted.");
         ImGui.AlignTextToFramePadding();
         ImGui.TextColored(PlannerTheme.Text, FarmingBuildLabel(fcId));
-        if (this.configuration.GetFcPreferences(fcId).FarmingBuildOverride is null)
+        var preferences = this.configuration.GetFcPreferences(fcId);
+        if (preferences.FarmingBuildOverride is null)
         {
             ImGui.SameLine(0, 7f * s);
-            ImGui.TextColored(Kit.Faint, "from the build profile");
+            ImGui.TextColored(Kit.Faint, ProfileBuilds(preferences).Count == 0 ? "farmers keep their parts" : "from the build profile");
         }
         ImGui.SameLine(0, 10f * s);
         if (Kit.Link("setup-build", this.farmingBuildFcId == fcId ? "Close" : "Change", height: ImGui.GetFrameHeight()))
@@ -506,7 +528,7 @@ public sealed partial class PlannerWindow
             submarine => submarine.SubmarineId,
             submarine => this.setupSubmarineDrafts.GetValueOrDefault(
                 submarine.SubmarineId, SubmarineSetupDraft.Automatic).ToPreferences());
-        return new FcPreferences
+        var preferences = new FcPreferences
         {
             FuelStockMode = this.setupFuelStockMode,
             FuelHolderCharacterId = this.setupFuelHolderCharacterId,
@@ -514,5 +536,7 @@ public sealed partial class PlannerWindow
             CeruleumReserve = this.setupAutomaticReserve ? null : Math.Max(0, this.setupFixedReserve),
             Submarines = submarines,
         };
+        this.setupManualCount.SaveTo(preferences);
+        return preferences;
     }
 }

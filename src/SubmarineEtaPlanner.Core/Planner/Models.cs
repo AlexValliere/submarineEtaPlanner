@@ -166,6 +166,18 @@ public sealed record SubmarineState(
     public SubmarineSalvageSummary Salvage { get; init; } = SubmarineSalvageSummary.Empty;
 
     public IReadOnlyList<VoyageObservation> VoyageHistory { get; init; } = [];
+
+    /// <summary>What the tracker still has for a submarine in port. It is not a voyage any more, so it is not the current route.</summary>
+    public IReadOnlyList<uint> RouteBeforePort { get; init; } = [];
+
+    /// <summary>
+    /// The route it is on, or the one it last came back from while it waits in port. Its stops are only in the order they
+    /// were sailed when the tracker still had the route. The voyage history does not keep the order.
+    /// </summary>
+    internal IReadOnlyList<uint> LastRoute
+        => ReturnAtUtc != DateTimeOffset.MinValue ? CurrentRoute
+            : RouteBeforePort.Count > 0 ? RouteBeforePort
+            : VoyageHistory.Count > 0 ? VoyageHistory[^1].SectorIds : [];
 }
 
 /// <summary>

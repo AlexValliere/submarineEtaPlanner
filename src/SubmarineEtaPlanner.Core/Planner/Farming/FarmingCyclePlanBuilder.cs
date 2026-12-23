@@ -11,7 +11,21 @@ public sealed record FarmingCyclePlan(
     DateTimeOffset NextDepartureAtUtc,
     DateTimeOffset? CurrentVoyageDepartureAtUtc,
     bool CurrentVoyageAlreadyPaid,
-    FarmingRouteSource RouteSource);
+    FarmingRouteSource RouteSource)
+{
+    /// <summary>Tanks for a submarine that is not farming yet. They come from the same stock, but bring in no gil.</summary>
+    public bool IsLeveling { get; init; }
+
+    /// <summary>Sends that differ from the route it repeats later. Empty for a farmer.</summary>
+    public IReadOnlyList<PlannedSend> SendsBefore { get; init; } = [];
+
+    /// <summary>When it starts to repeat its route. Null for the next departure, and the end of time for one that stops before.</summary>
+    public DateTimeOffset? RepeatsFromUtc { get; init; }
+
+    internal int NextTanks => SendsBefore.Count > 0 ? SendsBefore[0].Tanks : TanksPerVoyage;
+}
+
+public readonly record struct PlannedSend(DateTimeOffset AtUtc, int Tanks);
 
 public static class FarmingCyclePlanBuilder
 {

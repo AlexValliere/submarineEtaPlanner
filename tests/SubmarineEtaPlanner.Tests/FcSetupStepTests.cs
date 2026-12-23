@@ -21,6 +21,7 @@ public sealed class FcSetupStepTests
     [Theory]
     [InlineData(FarmingRouteSource.Missing, false, true, nameof(FcSetupStepKind.ChooseRoute), "Choose a farming route for Sub 2")]
     [InlineData(FarmingRouteSource.CurrentTrackerRoute, true, true, nameof(FcSetupStepKind.ChooseRoute), "Choose another farming route for Sub 2")]
+    [InlineData(FarmingRouteSource.LastVoyage, true, true, nameof(FcSetupStepKind.ChooseRoute), "Choose another farming route for Sub 2")]
     [InlineData(FarmingRouteSource.Pinned, true, true, nameof(FcSetupStepKind.FixPin), "Fix the pinned route of Sub 2")]
     [InlineData(FarmingRouteSource.Pinned, true, false, nameof(FcSetupStepKind.ReadParts), "The parts of Sub 2 could not be read, so its route cannot be checked")]
     public void UnusableRouteNamesTheSubmarineAndWhatToDo(FarmingRouteSource source, bool hasRoute, bool buildKnown, string kind, string text)

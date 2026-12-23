@@ -132,6 +132,62 @@ public sealed class FarmingRoutePlanResolverTests
     }
 
     [Fact]
+    public void ACollectedFarmerRepeatsItsLastVoyage()
+    {
+        VoyageObservation Voyage(int day, params uint[] sectors) => new("01", 1, 1, DateTimeOffset.UnixEpoch.AddDays(day), sectors, 90, 0, 0, 0, []);
+        var submarine = CreateSubmarine(1) with { ReturnAtUtc = DateTimeOffset.MinValue, VoyageHistory = [Voyage(1, 3), Voyage(2, 1, 2, 4)] };
+        FarmingRoutePlan Plan(SubmarineState sub, IReadOnlyList<uint>? pin = null)
+            => Assert.Single(Resolve([sub], new() { [1] = new() { Assignment = SubmarineAssignment.Farming, PinnedFarmingRoute = pin?.ToList() } }));
+
+        var plan = Plan(submarine);
+        Assert.Equal(FarmingRouteSource.LastVoyage, plan.Source);
+        Assert.Equal([1u, 2u, 4u], plan.Route);
+        Assert.Equal(23, plan.Fuel.CeruleumTanks);
+        Assert.True(plan.IsUsable);
+
+        // The route the tracker still has is in the order it was sailed.
+        Assert.Equal([4u, 2u], Plan(submarine with { RouteBeforePort = [4, 2] }).Route);
+        Assert.Equal(FarmingRouteSource.Pinned, Plan(submarine, [3]).Source);
+        Assert.Equal(FarmingRouteSource.Missing, Plan(submarine with { VoyageHistory = [] }).Source);
+        // At sea on a route the tracker could not read, the voyage before it says nothing.
+        Assert.Equal(FarmingRouteSource.Missing, Plan(submarine with { ReturnAtUtc = DateTimeOffset.UnixEpoch }).Source);
+    }
+
+    [Fact]
+    public void ACollectedFarmerRepeatsItsLastVoyageInWhateverOrderItWasSailed()
+    {
+        var catalog = new IncomeProjectionTestData.ProjectionCatalog { OneOrderOnly = true };
+        var sub = CreateSubmarine(1) with { ReturnAtUtc = DateTimeOffset.MinValue, RouteBeforePort = [2, 1] };
+        var plan = Assert.Single(FarmingRoutePlanResolver.Resolve(new([1], "FC", "World", new HashSet<uint> { 1, 2 }, new HashSet<uint>(), [sub]),
+            new(), TargetRank, catalog, catalog));
+        Assert.True(plan.IsUsable);
+        Assert.Equal([2u, 1u], plan.Route);
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(9, true)]
+    public void ALastVoyageOutOfRangeForTheFittedPartsAsksForAnotherRoute(int hull, bool runnable)
+    {
+        var catalog = new CompatSubmarineCatalog();
+        uint[] sectors = [26, 27, 28, 29, 30];
+        var operational = new RouteOperationalCalculator(sectors.ToDictionary(id => id, _ => 5), catalog.CalculateDuration);
+        var sub = CreateSubmarine(1) with
+        {
+            ReturnAtUtc = DateTimeOffset.MinValue, RouteBeforePort = sectors,
+            BuildParts = new((ushort)hull, (ushort)(hull + 1), (ushort)(hull + 2), (ushort)(hull + 3)),
+        };
+        // Nothing says these stops are unlocked, but it has been there.
+        var fc = new FcState([1], "FC", "World", new HashSet<uint>(), new HashSet<uint>(), [sub]) { UnlockDataKnown = false };
+        var preferences = new FcPreferences();
+        var plan = Assert.Single(FarmingRoutePlanResolver.Resolve(fc, preferences, TargetRank, catalog, operational));
+        Assert.Equal(runnable, plan.IsUsable);
+        var cycles = FarmingCyclePlanBuilder.Build(fc, [plan], preferences, EtaSettings.CreateDefault(), DateTimeOffset.UnixEpoch, catalog);
+        if (runnable) Assert.Equal((DateTimeOffset.UnixEpoch, false, 25), (cycles[0].NextDepartureAtUtc, cycles[0].CurrentVoyageAlreadyPaid, cycles[0].TanksPerVoyage));
+        else Assert.Contains(plan.Warnings, warning => warning.Contains("range", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public void HistoricalSectorSetIsNeverSelectedAsOrderedRoute()
     {
         var submarine = CreateSubmarine(1, rank: 90) with
