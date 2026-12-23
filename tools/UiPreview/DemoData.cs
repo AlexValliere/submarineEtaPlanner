@@ -6,7 +6,10 @@ using SubmarineEtaPlanner.SubmarineTrackerRuntime;
 
 namespace SubmarineEtaPlanner.UiPreview;
 
-/// <summary>An invented fleet written in SubmarineTracker's schema, so previews exercise the real reader and simulator.</summary>
+/// <summary>
+/// An invented fleet written in SubmarineTracker's schema, so previews exercise the real reader and simulator.
+/// Its pictures are public: keep every tag, character, retainer and server here unrelated to a real fleet.
+/// </summary>
 internal sealed class DemoData
 {
     private sealed record Boat(int Rank, double ReturnsInHours, string Kind = "farm", bool RouteKnown = true);
@@ -14,22 +17,22 @@ internal sealed class DemoData
 
     private static readonly Fleet[] Fleets =
     [
-        new("TIDE", "Cerberus", "Mira Saltmere", 412, .3, 200, [new(112, -1.4), new(112, -.6), new(111, 2.2), new(110, 7.5)], 140),
-        new("KRKN", "Louisoix", "Otto Brinefoot", 655, .2, 200, [new(118, 3.4), new(118, 3.6), new(117, 3.7), new(117, 9.1)], 160),
-        new("ABYS", "Moogle", "Sela Harrow", 74, .4, 200, [new(105, 5.2), new(105, 5.4), new(104, 11), new(103, 11.3)], 110),
-        new("NAUT", "Omega", "Bram Tidewell", 298, 6.2, 200, [new(109, 12.1), new(109, 12.3), new(108, 12.6), new(108, 13)], 120),
-        new("CORL", "Phantom", "Ines Lockwood", 990, .6, 200, [new(124, 1.1), new(124, 14.2), new(123, 15), new(122, 15.4)], 170),
-        new("LEVI", "Ragnarok", "Aldric Fenn", 540, .1, 200, [new(131, -3.2), new(130, .7), new(130, 4.9), new(129, 6.6)], 180),
-        new("BRNE", "Sagittarius", "Thea Marlowe", 361, .5, 200, [new(101, 16), new(101, 16.4), new(100, 17), new(99, 0, "idle")], 90),
-        new("ANCR", "Spriggan", "", 0, 0, 200, [new(96, 18), new(96, 18.2), new(95, 19), new(94, 19.5)], 60),
-        new("MIST", "Alpha", "Joss Pelham", 230, .7, 200, [new(94, 8), new(93, 8.2), new(92, 20), new(84, 21, "level")], 45),
-        new("PRLS", "Lich", "Nora Quill", 477, 1.1, 200, [new(107, 21.5), new(107, 22), new(106, 22.4), new(105, 23)], 130),
-        new("GULF", "Odin", "Cato Rivers", 815, .9, 200, [new(115, 23.4), new(115, 25), new(114, 25.5), new(113, 26)], 150),
-        new("REEF", "Phoenix", "Wren Castor", 502, .8, 200, [new(98, -.2, "farm", false), new(98, 27), new(97, 27.6), new(96, 28)], 80),
-        new("SEAL", "Raiden", "Ada Northcote", 188, 1.4, 74, [new(71, 6.1, "level"), new(70, 9.7, "level"), new(68, 31, "level"), new(66, 33, "level")]),
-        new("FOAM", "Shiva", "Piers Halloway", 142, 2, 34, [new(43, -.9, "level"), new(41, 10.2, "level"), new(38, 18.4, "level")]),
-        new("DRFT", "Twintania", "Lune Ashby", 66, 3, 15, [new(24, 2.9, "level"), new(19, 14.8, "level")]),
-        new("WAVE", "Zodiark", "Rook Selwyn", 20, 1, 5, [new(6, 5.5, "level")]),
+        new("TIDE", "Cactuar", "Mira Saltmere", 412, .3, 200, [new(112, -1.4), new(112, -.6), new(111, 2.2), new(110, 7.5)], 140),
+        new("KRKN", "Brynhildr", "Otto Brinefoot", 655, .2, 200, [new(118, 3.4), new(118, 3.6), new(117, 3.7), new(117, 9.1)], 160),
+        new("ABYS", "Goblin", "Sela Harrow", 74, .4, 200, [new(105, 5.2), new(105, 5.4), new(104, 11), new(103, 11.3)], 110),
+        new("NAUT", "Siren", "Bram Tidewell", 298, 6.2, 200, [new(110, 12.1), new(109, 12.3), new(109, 12.6), new(107, 13)], 120),
+        new("CORL", "Faerie", "Ines Lockwood", 990, .6, 200, [new(124, 1.1), new(124, 14.2), new(123, 15), new(122, 15.4)], 170),
+        new("LEVI", "Balmung", "Aldric Fenn", 540, .1, 200, [new(131, -3.2), new(130, .7), new(130, 4.9), new(129, 6.6)], 180),
+        new("BRNE", "Sargatanas", "Thea Marlowe", 361, .5, 200, [new(101, 16), new(101, 16.4), new(100, 17), new(99, 0, "idle")], 90),
+        new("ANCR", "Malboro", "", 0, 0, 200, [new(96, 18), new(96, 18.2), new(95, 19), new(94, 19.5)], 60),
+        new("MIST", "Jenova", "Joss Pelham", 230, .7, 200, [new(94, 8), new(93, 8.2), new(92, 20), new(84, 21, "level")], 45),
+        new("PRLS", "Coeurl", "Nora Quill", 477, 1.1, 200, [new(107, 21.5), new(107, 22), new(106, 22.4), new(105, 23)], 130),
+        new("GULF", "Mateus", "Cato Rivers", 815, .9, 200, [new(115, 23.4), new(115, 25), new(114, 25.5), new(113, 26)], 150),
+        new("REEF", "Diabolos", "Wren Castor", 502, .8, 200, [new(98, -.2, "farm", false), new(98, 27), new(97, 27.6), new(96, 28)], 80),
+        new("SEAL", "Zalera", "Ada Northcote", 188, 1.4, 74, [new(71, 6.1, "level"), new(70, 9.7, "level"), new(68, 31, "level"), new(66, 33, "level")]),
+        new("FOAM", "Gilgamesh", "Piers Halloway", 142, 2, 34, [new(43, -.9, "level"), new(41, 10.2, "level"), new(38, 18.4, "level")]),
+        new("DRFT", "Adamantoise", "Lune Ashby", 66, 3, 15, [new(24, 2.9, "level"), new(19, 14.8, "level")]),
+        new("WAVE", "Midgardsormr", "Rook Selwyn", 20, 1, 5, [new(6, 5.5, "level")]),
     ];
 
     private static readonly string[] BoatNames = ["Submersible-1", "Submersible-2", "Submersible-3", "Submersible-4"];
@@ -130,10 +133,10 @@ internal sealed class DemoData
                     RetainerNames[index % RetainerNames.Length], SpareParts(shelf, 3), observed.AddDays(-index % 9)));
         }
         // The active character. Its wallet belongs to no tracked FC until the user includes it.
-        wallets.Add(new(8_200_000_000UL, null, "Mira Saltmere", "Shiva", 48_210_555, now, true));
+        wallets.Add(new(8_200_000_000UL, null, "Mira Saltmere", "Gilgamesh", 48_210_555, now, true));
         transaction.Commit();
 
-        configuration.PartWatchlist.AddPlan("New alt FC", "Shiva");
+        configuration.PartWatchlist.AddPlan("New alt FC", "Gilgamesh");
         configuration.Migrate();
         data.Balances = new GilBalanceSnapshot(wallets, chests);
         return data;

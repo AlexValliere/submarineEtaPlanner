@@ -22,7 +22,7 @@ The expanded Income submarine-name column was visibly squeezed in two fleets. Ve
 Checked after the user installed the update, at the user's chosen window size and 150% Dalamud UI scaling.
 
 - Operations headings, separate FC tags/worlds, and collapsed critical-fuel status remain readable and aligned.
-- Expanded Income shows the full four submarine names in Meow-Spriggan with readable rank, build, and numeric columns. Horizontal overflow reaches the last recorded return while retaining the submarine-name column; the scrollbar was returned to its starting position.
+- Expanded Income shows the full four submarine names of an FC with readable rank, build, and numeric columns. Horizontal overflow reaches the last recorded return while retaining the submarine-name column; the scrollbar was returned to its starting position.
 - Income's Unlock map shortcut opens the requested FC.
 - Clicking Map 6 sector T opens persistent details below the map: state, rank, discovery source, remaining path, blocking reason, and prerequisite links. The selected node and discovery path are highlighted; hover previews remain available.
 - Remaining only preserves the selected sector and prerequisite context without moving node positions. An unrelated manual map change clears the sector selection.

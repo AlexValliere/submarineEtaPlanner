@@ -120,6 +120,8 @@ FC visibility, favorites and parts choices save as soon as you change them. The 
 
 ### Setting up an FC
 
+![FC setup with the list of FCs on the left, and roles, routes, fuel and target rank on the right](images/fc-setup.png)
+
 **FC setup** lists every tracked FC on the left and opens the one you pick on the right. An amber dot marks an FC with something missing, and **To finish** shows only those. Open one and the missing pieces are listed at the top. Click a line to go straight to it.
 
 The star keeps an FC at the top of this list and of its group in **Fleet**. The eye hides an FC from every other page, total, chart, warning and forecast. A hidden FC keeps its place here, dimmed, with all its records. **Show all** brings back every hidden FC at once.
@@ -138,6 +140,8 @@ To change a farmer’s route, click it. Pick up to five stops from one map. The 
 The question marks explain each setting.
 
 ## Settings
+
+![Settings with the target rank being raised to 110, the submarines it would move, and the bar to save it](images/settings.png)
 
 **Settings** holds what applies to every FC. An FC with its own target, strategy or delay in **FC setup** keeps it, and a line under the setting names those FCs. Click it to open the first one.
 

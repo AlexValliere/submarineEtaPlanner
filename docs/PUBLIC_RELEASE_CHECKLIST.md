@@ -46,7 +46,7 @@
 ## Publishing
 
 - [ ] Use a genuinely human-created icon, or retain the current icon disclosure in the manifest.
-- [ ] Capture privacy-safe screenshots without character names, FC identifiers, or unrelated game chat.
+- [ ] If a page looks different, recreate the pictures in `docs/images` with [the preview tool](DEV_TESTING.md#preview-the-interface-without-the-game). Never use screenshots with real character names, FC tags or game chat.
 - [ ] Tag the exact release commit using `v<version>`.
 - [ ] Include concise release notes or a manifest changelog.
 - [ ] For official Dalamud submission, disclose **Copilot** AI usage and the AI-generated icon.

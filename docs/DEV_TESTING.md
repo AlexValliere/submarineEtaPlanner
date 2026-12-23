@@ -22,6 +22,14 @@ dotnet run --project tools/UiPreview -c Release -- serve
 
 Open `http://localhost:5178` to click through it. Replace `serve` with `shots --out artifacts/ui` to save a picture of every page and state, adding `--size 780x520` for the smallest window or `--only fleet,unlocks` for some of them. Use `bench` to time each page.
 
+Run this from the repository root after changing how a page looks. It recreates the pictures of the README and user guide in `docs/images`.
+
+```powershell
+dotnet run --project tools/UiPreview -c Release -- docs
+```
+
+These pictures are public. Keep the tags, characters and servers in `tools/UiPreview/DemoData.cs` unrelated to a real fleet.
+
 Fonts and game textures can differ slightly from Dalamud's. Check the result in game before a release.
 
 ## Rebuild a registered plugin
