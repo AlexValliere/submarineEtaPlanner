@@ -47,7 +47,7 @@ public sealed class FarmingRoutePlanResolverTests
     }
 
     [Fact]
-    public void MissingRouteReturnsSpecificWarningsWithoutZeroSubstitution()
+    public void MissingRouteReturnsOneWarningWithoutZeroSubstitution()
     {
         var plan = Assert.Single(Resolve(
             [CreateSubmarine(1, rank: 90)],
@@ -61,13 +61,7 @@ public sealed class FarmingRoutePlanResolverTests
         Assert.Null(plan.Fuel.CeruleumTanks);
         Assert.False(plan.Fuel.IsComplete);
         Assert.Null(plan.VoyageDuration);
-        Assert.Equal(
-            [
-                "Farming route is empty.",
-                "Voyage duration is zero or unavailable.",
-                "Fuel calculation is incomplete.",
-            ],
-            plan.Warnings);
+        Assert.Equal(["No farming route yet."], plan.Warnings);
         Assert.False(plan.IsUsable);
     }
 

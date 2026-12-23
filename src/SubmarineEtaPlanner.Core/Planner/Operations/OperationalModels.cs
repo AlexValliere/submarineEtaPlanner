@@ -67,7 +67,6 @@ public sealed record SubmarineOperationalProjection(
     public EffectiveSubmarineRole EffectiveRole { get; init; }
 
     internal CurrentVoyageProgressPresentation? CurrentVoyage { get; init; }
-    internal float? CurrentVoyageFraction => CurrentVoyage?.Fraction;
 
     public bool IsTargetComplete => Rank >= EffectiveTargetRank;
 
@@ -79,9 +78,6 @@ public sealed record SubmarineOperationalProjection(
 
     internal string AssignmentLabel => IsLeveling && RoutePurpose == RoutePurpose.Unlock
         ? "Leveling · unlock" : EffectiveRole.ToString();
-
-    internal string TargetLabel(string? formattedEta) => !IsLeveling ? "Excluded from leveling"
-        : IsTargetComplete ? "Target reached" : formattedEta ?? "Unavailable";
 
     public bool IsReturnDue => State is OperationalState.ReadyToCollect or OperationalState.ReturnDue;
 }
@@ -101,13 +97,9 @@ public sealed record FcOperationalProjection(
     internal ForecastNotice? Notice { get; init; }
 
     public int ReadyCount => Submarines.Count(submarine => submarine.Rank >= EffectiveTargetRank);
-    public int ImmediateActionCount => Submarines.Count(submarine => submarine.NeedsImmediateAction);
     public DateTimeOffset? EarliestFutureReturnAtUtc => Submarines
         .Where(submarine => submarine.State is OperationalState.Underway or OperationalState.Syncing)
         .Select(submarine => submarine.NextActionAtUtc)
         .Where(value => value is not null)
         .Min();
-    public int ActionSortBucket => ImmediateActionCount > 0
-        ? 0
-        : Submarines.Any(submarine => submarine.State == OperationalState.Syncing) ? 1 : 2;
 }

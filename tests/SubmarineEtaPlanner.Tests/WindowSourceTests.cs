@@ -8,10 +8,10 @@ public sealed class WindowSourceTests
 
     // ImGui resolves the popup ID against the current stack. Its trigger is inside a different card.
     [Fact]
-    public void FuelRemovalPopupOpensAndRendersInTheSameScopeAfterTheStockCard()
+    public void FuelRemovalPopupOpensAndRendersInTheSameScopeAfterTheTankCount()
     {
-        var page = File.ReadAllText(Path.Combine(Ui, "PlannerWindow.FcSetup.cs"));
-        var stock = page.IndexOf("DrawCeruleumStockCard(selected)", StringComparison.Ordinal);
+        var page = File.ReadAllText(Path.Combine(Ui, "PlannerWindow.FcSetupEditor.cs"));
+        var stock = page.IndexOf("DrawSetupFuel(selected, fuel, characters);", StringComparison.Ordinal);
         var draw = page.IndexOf("fuelRemovalPopup.DrawModal()", StringComparison.Ordinal);
         Assert.True(stock >= 0 && draw > stock);
         var popup = File.ReadAllText(Path.Combine(Ui, "FuelRemovalPopup.cs"));
@@ -25,21 +25,12 @@ public sealed class WindowSourceTests
     [Fact]
     public void IncomeUiUsesPlainMetricNames()
     {
-        var incomePage = File.ReadAllText(Path.Combine(Ui, "PlannerWindow.Income.cs"));
-        var details = File.ReadAllText(Path.Combine(Ui, "PlannerWindow.IncomeDetails.cs"));
-        var chart = File.ReadAllText(Path.Combine(Ui, "PlannerWindow.IncomeChart.cs"));
-        var fleetHeaders = File.ReadAllText(Path.Combine(Ui, "PlannerWindow.FleetHeaders.cs"));
-
-        Assert.DoesNotContain("covered day", incomePage, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("valid voyage", incomePage, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("\"Recorded avg / day\"", incomePage);
-        Assert.Contains("\"Avg. gil / day\"", incomePage);
-        Assert.Contains("\"Avg / day\"", details);
-        Assert.Contains("\"Avg. gil/day\"", fleetHeaders);
-        Assert.DoesNotContain("Observed run rate", incomePage, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("not guaranteed income", chart);
-        Assert.Contains("\"Gil / salvage return\"", incomePage);
-        Assert.Contains("\"Salvage returns\"", fleetHeaders);
-        Assert.Contains("DrawIncomePeriodButton(\"1 year\", IncomePeriod.Days365)", incomePage);
+        string Read(string page) => File.ReadAllText(Path.Combine(Ui, $"PlannerWindow.{page}.cs"));
+        var earned = Read("IncomeEarned");
+        var pages = Read("Income") + earned + Read("IncomeChart") + Read("IncomeForecast") + Read("Balances");
+        foreach (var jargon in new[] { "covered day", "valid voyage", "run rate", "gross gil", "projection", "observed gil", "unassigned wallet" })
+            Assert.DoesNotContain($" {jargon}", string.Join(' ', System.Text.RegularExpressions.Regex.Matches(pages, "\"[^\"]* [^\"]*\"").Select(match => match.Value)), StringComparison.OrdinalIgnoreCase);
+        foreach (var heading in new[] { "Gil", "Per day", "Per return" }) Assert.Contains($"Column(\"{heading}\"", earned);
+        Assert.Contains("\"7 days\", \"30 days\", \"90 days\", \"1 year\", \"All\"", earned);
     }
 }

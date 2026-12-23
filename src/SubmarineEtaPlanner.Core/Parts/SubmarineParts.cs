@@ -10,6 +10,20 @@ internal static class SubmarineParts
     public static string Name(int id)
         => $"{(id > 20 ? "Modified " : "")}{ClassNames[(id - 1) % 20 / 4]} {SlotNames[(id - 1) % 4]}";
 
+    internal static int TypeCount => Classes.Length;
+    internal static string TypeName(int type, bool modified) => $"{(modified ? "Modified " : "")}{ClassNames[type]}";
+    internal static string Letter(int type, bool modified) => Classes[type] + (modified ? "+" : "");
+
+    /// <summary>All four parts of one hull type.</summary>
+    internal static SubmarineBuildParts Set(int type, bool modified)
+    {
+        var index = type + (modified ? Classes.Length : 0);
+        return Rows([index, index, index, index]);
+    }
+
+    /// <summary>Which hull type a part is, and whether it is the modified one.</summary>
+    internal static (int Type, bool Modified) TypeOf(int id) => ((id - 1) % 20 / 4, id > 20);
+
     public static bool IsComplete(SubmarineBuildParts parts)
         => Valid(parts.Hull, 3) && Valid(parts.Stern, 4) && Valid(parts.Bow, 1) && Valid(parts.Bridge, 2);
 

@@ -8,10 +8,8 @@ public sealed class IncomeChartTests
 {
     private static readonly DateTimeOffset Now = new(2026, 9, 6, 12, 0, 0, TimeSpan.Zero);
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void HistoryCoverageAndRowsRemainAccurateWhenTheChartIsToggledAndTheScopeChanges(bool showChart)
+    [Fact]
+    public void SummaryChartAndSentencesAgreeForEveryKindOfHistory()
     {
         var catalog = new CompatSubmarineCatalog();
         var history = new IncomeHistoryCache();
@@ -24,72 +22,44 @@ public sealed class IncomeChartTests
             Fc(3, (1, Now.AddDays(-1), 0)),
             Fc(4) with
             {
-                IncomeHistory = new(IncomeHistoryReadStatus.Unavailable, "Missing loot table"),
+                IncomeHistory = new(IncomeHistoryReadStatus.Unavailable, "Missing loot table."),
                 Submarines = [new SubmarineState([4], 1, "Sub 1", 90, 0, 100, SubmarineBuildParts.Empty,
                     DateTimeOffset.MinValue, [], false, [])],
             },
         ];
 
-        (IncomeSummaryMetrics Summary, IncomeFcMetrics First) Read(params string[] ids)
+        (IncomeSummaryMetrics Summary, string First) Read(params string[] ids)
         {
             var metrics = history.Get(source, ids.ToHashSet(), week, Now, catalog);
             var summary = IncomeMetricsCalculator.Summarize(metrics, Now, week);
-            var series = chart.Get(showChart, source, ids, week, Now, TimeZoneInfo.Utc);
-            if (showChart)
-            {
-                Assert.NotNull(series);
-                Assert.Equal(series.HistoryUnavailable, summary.HistoryUnavailable);
-                Assert.Equal(series.AvailableFcCount, summary.AvailableFcCount);
-                Assert.Equal(series.GrossGil, summary.GrossGil);
-                Assert.Equal(series.Days.Sum(day => day.RecordedReturns), summary.RecordedReturnCount);
-            }
-            else Assert.Null(series);
-            return (summary, metrics[0]);
+            var series = chart.Get(source, ids, week, Now, TimeZoneInfo.Utc);
+            Assert.Equal(series.HistoryUnavailable, summary.HistoryUnavailable);
+            Assert.Equal(series.AvailableFcCount, summary.AvailableFcCount);
+            Assert.Equal(series.GrossGil, summary.GrossGil);
+            Assert.Equal(series.Days.Sum(day => day.RecordedReturns), summary.RecordedReturnCount);
+            return (summary, IncomeText.EarnedBy(metrics[0], Now));
         }
 
-        var partial = Read("01", "04").Summary;
-        Assert.True(partial.HistoryPartial);
-        Assert.Equal("100k", IncomeHistoryPresentation.SummaryGross(partial));
-        Assert.Contains("1 of 2 FCs included", IncomeHistoryPresentation.Coverage(partial));
-        Assert.Equal("1 of 2 returns", IncomeHistoryPresentation.ReturnCoverage(partial));
-        Assert.Equal(2, partial.RecordedReturnCount);
-        Assert.Equal(1, partial.VoyageCount);
-        Assert.Equal(100_000, partial.GilPerVoyage);
-
-        var available = Read("01").Summary;
-        Assert.False(available.HistoryPartial);
-        Assert.Contains("1 of 2 recorded returns", IncomeHistoryPresentation.Coverage(available));
-        Assert.Equal("1 of 2 returns", IncomeHistoryPresentation.ReturnCoverage(available));
+        var (partial, one) = Read("01", "04");
+        Assert.False(partial.HistoryUnavailable);
+        Assert.Equal((1, 2), (partial.AvailableFcCount, partial.FcCount));
+        Assert.Equal((2, 1, 100_000d), (partial.RecordedReturnCount, partial.VoyageCount, partial.GilPerVoyage));
+        Assert.Equal("1 of 2 returns brought salvage. The last one was 2d ago.", one);
+        Assert.Equal($"About {50.0m:N1}k a day and 100k for each return with salvage, before fuel and repairs. The first return in that time was on 4 Sep.", IncomeText.Earned(partial, Now, week, Now.AddDays(-2), TimeZoneInfo.Utc));
 
         var (empty, noReturns) = Read("02");
         Assert.False(empty.HistoryUnavailable);
-        Assert.Equal("—", IncomeHistoryPresentation.SummaryGross(empty));
-        Assert.Contains("No recorded returns", IncomeHistoryPresentation.Coverage(empty));
-        Assert.Equal("No recorded returns", IncomeHistoryPresentation.ReturnCoverage(empty));
-        AssertValues(noReturns, new("—", "—", "—", "No returns"));
+        Assert.Equal(0, empty.RecordedReturnCount);
+        Assert.Equal("No returns in this period.", noReturns);
 
         var (zero, noSalvage) = Read("03");
-        Assert.Equal("0", IncomeHistoryPresentation.SummaryGross(zero));
-        Assert.Equal("0 of 1 return", IncomeHistoryPresentation.ReturnCoverage(zero));
-        Assert.Equal(0, zero.VoyageCount);
-        Assert.Equal(1, zero.RecordedReturnCount);
-        AssertValues(noSalvage, new("0", "—", "—", "0"));
+        Assert.Equal((0, 1), (zero.VoyageCount, zero.RecordedReturnCount));
+        Assert.Equal("1 return, without salvage.", noSalvage);
+        Assert.Equal("1 return, without salvage.", IncomeText.Earned(zero, Now, week, null));
 
         var (missing, unavailable) = Read("04");
         Assert.True(missing.HistoryUnavailable);
-        Assert.False(missing.HistoryPartial);
-        Assert.Equal("—", IncomeHistoryPresentation.SummaryGross(missing));
-        Assert.Equal("History unavailable", IncomeHistoryPresentation.Coverage(missing));
-        Assert.Equal("History unavailable", IncomeHistoryPresentation.ReturnCoverage(missing));
-        Assert.Equal("Missing loot table", IncomeHistoryPresentation.FleetNotice(unavailable));
-        AssertValues(unavailable, new("—", "—", "—", "Unavailable"));
-        if (!showChart) Assert.Equal(0, chart.BuildCount);
-
-        static void AssertValues(IncomeFcMetrics fc, IncomeHistoryValues expected)
-        {
-            Assert.Equal(expected, IncomeHistoryValues.ForFleet(fc));
-            Assert.Equal(expected, IncomeHistoryValues.ForSubmarine(Assert.Single(fc.Submarines), fc.History));
-        }
+        Assert.Equal("This FC's history could not be read. Missing loot table.", unavailable);
     }
 
     [Fact]
@@ -100,13 +70,12 @@ public sealed class IncomeChartTests
         var week = TimeSpan.FromDays(7);
         FcState[] source = [Fc(1, (1, Now, 0))];
         var scope = new HashSet<string> { "01" };
-        string Gross(DateTimeOffset at) => IncomeHistoryValues.ForFleet(
-            Assert.Single(history.Get(source, scope, week, at, catalog))).GrossGil;
+        int Returns(DateTimeOffset at) => Assert.Single(history.Get(source, scope, week, at, catalog)).RecordedReturnCount;
 
-        Assert.Equal("—", Gross(Now.AddTicks(-1)));
-        Assert.Equal("0", Gross(Now));
-        Assert.Equal("0", Gross(Now + week));
-        Assert.Equal("—", Gross((Now + week).AddTicks(1)));
+        Assert.Equal(0, Returns(Now.AddTicks(-1)));
+        Assert.Equal(1, Returns(Now));
+        Assert.Equal(1, Returns(Now + week));
+        Assert.Equal(0, Returns((Now + week).AddTicks(1)));
         Assert.Equal(3, history.BuildCount);
     }
 
@@ -180,44 +149,41 @@ public sealed class IncomeChartTests
     }
 
     [Fact]
-    public void MixedFleetRetainsAllSubmarineHistoryForEitherRoleAndScopeOverridesMembership()
+    public void EachBarKnowsWhatEveryFcAddedToIt()
     {
-        var catalog = new CompatSubmarineCatalog();
-        var settings = EtaSettings.CreateDefault() with { TargetRank = 100 };
-        var mixed = Fc(1, (1, Now, 100), (2, Now, 200), (3, Now, 300));
-        var leveling = Fc(2, (1, Now, 9_000));
-        var farming = Fc(3, (1, Now, 700));
-        FcState[] source = [mixed, leveling, farming];
-        FcOperationalProjection[] projections =
-        [
-            FleetPresentationBuilder.Create(mixed, null, settings, catalog, Now,
-                new Dictionary<long, SubmarineAssignment> { [1] = SubmarineAssignment.Farming, [3] = SubmarineAssignment.Paused }),
-            FleetPresentationBuilder.Create(leveling, null, settings, catalog, Now),
-            FleetPresentationBuilder.Create(farming, null, settings, catalog, Now,
-                new Dictionary<long, SubmarineAssignment> { [1] = SubmarineAssignment.Farming }),
-        ];
-        var history = new IncomeHistoryCache();
-        var charts = new IncomeChartCache();
-        var period = TimeSpan.FromDays(30);
+        var chart = Build([Fc(1, (1, Now.AddDays(-1), 100), (2, Now.AddDays(-1), 200), (1, Now, 50)), Fc(2, (1, Now.AddDays(-1), 700)), Fc(3, (1, Now.AddDays(-1), 0))],
+            TimeSpan.FromDays(7));
+        var yesterday = Day(chart, new(2026, 9, 5));
+        Assert.Equal(300, yesterday.GilByFc["01"]);
+        Assert.Equal(700, yesterday.GilByFc["02"]);
+        Assert.Equal(0, yesterday.GilByFc["03"]);
+        Assert.Equal(3, yesterday.FcCount);
+        Assert.All(chart.Buckets, bucket => Assert.Equal(bucket.GrossGil, bucket.GilByFc.Values.Sum()));
+        Assert.Equal(1_000, chart.Highest);
 
-        void Check(IncomeView view, string? scope, string[] expectedIds, long expectedGil, int expectedReturns)
-        {
-            var (fleets, ids) = FleetPresentationFiltering.ForIncomeHistory(projections, view, scope);
-            Assert.Equal(expectedIds, fleets.Keys.Order());
-            Assert.Equal(expectedIds, ids.Order());
-            var rows = history.Get(source, ids, period, Now, catalog);
-            Assert.Equal(expectedIds, rows.Select(row => row.FcIdKey).Order());
-            Assert.Equal(expectedGil, rows.Sum(row => row.GrossGil));
-            var chart = charts.Get(true, source, ids, period, Now, TimeZoneInfo.Utc)!;
-            Assert.Equal(expectedGil, chart.GrossGil);
-            Assert.Equal(expectedReturns, chart.Buckets.Sum(bucket => bucket.RecordedReturns));
-            Assert.Equal(expectedIds.Length, chart.FcCount);
-        }
+        var months = Build([Fc(1, (1, new(2024, 1, 3, 0, 0, 0, TimeSpan.Zero), 5), (1, new(2024, 1, 20, 0, 0, 0, TimeSpan.Zero), 6), (1, Now, 7))], null);
+        Assert.Equal(11, months.Buckets[0].GilByFc["01"]);
+    }
 
-        Check(IncomeView.Farming, null, ["01", "03"], 1_300, 4);
-        Check(IncomeView.Leveling, null, ["01", "02"], 9_600, 4);
-        Check(IncomeView.AllFleets, null, ["01", "02", "03"], 10_300, 5);
-        Check(IncomeView.Farming, leveling.FcIdKey, ["02"], 9_000, 1);
+    [Fact]
+    public void BarsAreNamedForTheirDatesAndTheRunningOneForItself()
+    {
+        var fc = Fc(1, (1, Now, 100));
+        var days = Build([fc], TimeSpan.FromDays(7));
+        Assert.Equal(["30 Aug", "31 Aug", "1 Sep", "2 Sep", "3 Sep", "4 Sep", "5 Sep", "Today"], days.Buckets.Select(days.Label));
+        Assert.Equal("Sunday 6 September 2026", days.Span(days.Buckets[^1]));
+        Assert.Equal("Gil each day", days.Title);
+
+        var weeks = Build([fc], TimeSpan.FromDays(365));
+        Assert.Equal(("24 Aug", "This week"), (weeks.Label(weeks.Buckets[^2]), weeks.Label(weeks.Buckets[^1])));
+        Assert.Equal("24 to 30 August 2026", weeks.Span(weeks.Buckets[^2]));
+        Assert.Equal("31 Aug to 6 September 2026", weeks.Span(weeks.Buckets[^1]));
+        Assert.Contains("29 Dec 2025 to 4 January 2026", weeks.Buckets.Select(weeks.Span));
+        Assert.Equal("Gil each week", weeks.Title);
+
+        var months = Build([Fc(1, (1, Now.AddDays(-500), 100))], null);
+        Assert.Equal(("Aug 2026", "This month"), (months.Label(months.Buckets[^2]), months.Label(months.Buckets[^1])));
+        Assert.Equal("Gil each month", months.Title);
     }
 
     [Fact]
@@ -303,7 +269,7 @@ public sealed class IncomeChartTests
         Assert.Equal(new DateOnly(2026, 8, 31), last.StartDate);
         Assert.Equal(300, last.GrossGil);
         Assert.Equal(2, last.DaysWithReturns);
-        Assert.Equal(5, last.DaysWithoutReturns);
+        Assert.Equal(7, last.DaysInRange);
         Assert.True(last.IsPartial);
     }
 
@@ -317,7 +283,7 @@ public sealed class IncomeChartTests
         Assert.Equal(IncomeChartGrouping.Monthly, chart.Grouping);
         var february = chart.Buckets.Single(bucket => bucket.StartDate == new DateOnly(2024, 2, 1));
         Assert.Equal(29, february.DaysInRange);
-        Assert.Equal(28, february.DaysWithoutReturns);
+        Assert.Equal(1, february.DaysWithReturns);
         Assert.Equal(200, february.GrossGil);
         Assert.Equal(300, chart.Buckets.Single(bucket => bucket.StartDate == new DateOnly(2024, 3, 1)).GrossGil);
         Assert.Equal(600, chart.GrossGil);
@@ -329,34 +295,29 @@ public sealed class IncomeChartTests
         var chart = Build([Fc(1, (1, new(1900, 1, 1, 0, 0, 0, TimeSpan.Zero), 100), (1, Now, 200))], null);
         Assert.InRange(chart.Buckets.Count, 1, 120);
         Assert.True(chart.MonthsPerBar > 1);
-        Assert.Contains("months per bar", chart.Title);
+        Assert.Equal($"Gil every {chart.MonthsPerBar} months", chart.Title);
+        Assert.NotEqual("This month", chart.Label(chart.Buckets[^1]));
         Assert.Equal(300, chart.GrossGil);
         Assert.Equal(2, chart.Days.Count); // No huge dense daily array for long empty histories.
     }
 
     [Fact]
-    public void ZeroAndLargeValuesHaveFiniteNonzeroAxisRanges()
+    public void ReturnsWithoutGilStillMakeAChartWithoutLines()
     {
         var zero = Build([Fc(1, (1, Now, 0))], TimeSpan.FromDays(7));
         Assert.True(zero.HasRecordedReturns);
-        Assert.Equal(1d, zero.AxisMaximum);
-        var large = Build([Fc(1, (1, Now, 12_345_678_901))], TimeSpan.FromDays(7));
-        Assert.True(double.IsFinite(large.AxisMaximum));
-        Assert.True(large.AxisMaximum > large.GrossGil);
+        Assert.Equal(0, zero.Highest);
+        Assert.Empty(IncomeAxis.Lines(zero.Highest));
     }
 
     [Fact]
-    public void CacheReusesAcrossScopeOrderingAndDoesNoWorkWhenCollapsed()
+    public void CacheReusesAcrossScopeOrdering()
     {
         FcState[] source = [Fc(1, (1, Now, 100)), Fc(2, (1, Now, 200))];
         var cache = new IncomeChartCache();
-        Assert.Null(cache.Get(false, source, source.Select(fc => fc.FcIdKey), null, Now, TimeZoneInfo.Utc));
-        Assert.Equal(0, cache.BuildCount);
-        var first = cache.Get(true, source, source.Select(fc => fc.FcIdKey), null, Now, TimeZoneInfo.Utc);
-        var reordered = cache.Get(true, source, source.Reverse().Select(fc => fc.FcIdKey), null, Now.AddSeconds(10), TimeZoneInfo.Utc);
+        var first = cache.Get(source, source.Select(fc => fc.FcIdKey), null, Now, TimeZoneInfo.Utc);
+        var reordered = cache.Get(source, source.Reverse().Select(fc => fc.FcIdKey), null, Now.AddSeconds(10), TimeZoneInfo.Utc);
         Assert.Same(first, reordered); // Favorite and sorting order are not cache inputs.
-        Assert.Equal(1, cache.BuildCount);
-        Assert.Null(cache.Get(false, source, [], null, Now.AddMinutes(3), TimeZoneInfo.Utc));
         Assert.Equal(1, cache.BuildCount);
     }
 
@@ -367,8 +328,8 @@ public sealed class IncomeChartTests
         FcState[] changed = [Fc(1, (1, Now, 500))];
         Assert.Equal(FcDataFingerprint.Create(original[0]), FcDataFingerprint.Create(changed[0]));
         var cache = new IncomeChartCache();
-        var before = cache.Get(true, original, [original[0].FcIdKey], null, Now, TimeZoneInfo.Utc)!;
-        var after = cache.Get(true, changed, [changed[0].FcIdKey], null, Now, TimeZoneInfo.Utc)!;
+        var before = cache.Get(original, [original[0].FcIdKey], null, Now, TimeZoneInfo.Utc);
+        var after = cache.Get(changed, [changed[0].FcIdKey], null, Now, TimeZoneInfo.Utc);
         Assert.NotSame(before, after);
         Assert.Equal(500, after.GrossGil);
     }
@@ -378,16 +339,16 @@ public sealed class IncomeChartTests
     {
         FcState[] source = [Fc(1, (1, Now, 100)), Fc(2, (1, Now, 200))];
         var cache = new IncomeChartCache();
-        var first = cache.Get(true, source, [source[0].FcIdKey], null, Now, TimeZoneInfo.Utc);
-        var scoped = cache.Get(true, source, [source[1].FcIdKey], null, Now, TimeZoneInfo.Utc);
-        var windowed = cache.Get(true, source, [source[1].FcIdKey], TimeSpan.FromDays(7), Now, TimeZoneInfo.Utc);
-        var zoned = cache.Get(true, source, [source[1].FcIdKey], TimeSpan.FromDays(7), Now,
+        var first = cache.Get(source, [source[0].FcIdKey], null, Now, TimeZoneInfo.Utc);
+        var scoped = cache.Get(source, [source[1].FcIdKey], null, Now, TimeZoneInfo.Utc);
+        var windowed = cache.Get(source, [source[1].FcIdKey], TimeSpan.FromDays(7), Now, TimeZoneInfo.Utc);
+        var zoned = cache.Get(source, [source[1].FcIdKey], TimeSpan.FromDays(7), Now,
             TimeZoneInfo.CreateCustomTimeZone("UTC", TimeSpan.FromHours(2), "Changed UTC", "Changed UTC"));
         Assert.NotSame(first, scoped);
         Assert.NotSame(scoped, windowed);
         Assert.NotSame(windowed, zoned);
-        var expired = cache.Get(true, source, [source[1].FcIdKey], TimeSpan.FromDays(7), Now.AddMinutes(1), TimeZoneInfo.Utc);
-        var again = cache.Get(true, source, [source[1].FcIdKey], TimeSpan.FromDays(7), Now.AddMinutes(2), TimeZoneInfo.Utc);
+        var expired = cache.Get(source, [source[1].FcIdKey], TimeSpan.FromDays(7), Now.AddMinutes(1), TimeZoneInfo.Utc);
+        var again = cache.Get(source, [source[1].FcIdKey], TimeSpan.FromDays(7), Now.AddMinutes(2), TimeZoneInfo.Utc);
         Assert.NotSame(expired, again);
         Assert.Equal(6, cache.BuildCount);
     }
@@ -399,10 +360,10 @@ public sealed class IncomeChartTests
         var midnight = IncomeChartSeriesBuilder.StartOfDayUtc(new(2026, 9, 7), zone);
         FcState[] source = [Fc(1, (1, midnight.AddHours(-1), 100))];
         var cache = new IncomeChartCache();
-        var before = cache.Get(true, source, [source[0].FcIdKey], TimeSpan.FromDays(7), midnight.AddSeconds(-20), zone)!;
+        var before = cache.Get(source, [source[0].FcIdKey], TimeSpan.FromDays(7), midnight.AddSeconds(-20), zone);
         Assert.Equal(midnight, before.NextRefreshAtUtc);
-        Assert.Same(before, cache.Get(true, source, [source[0].FcIdKey], TimeSpan.FromDays(7), midnight.AddTicks(-1), zone));
-        var after = cache.Get(true, source, [source[0].FcIdKey], TimeSpan.FromDays(7), midnight, zone)!;
+        Assert.Same(before, cache.Get(source, [source[0].FcIdKey], TimeSpan.FromDays(7), midnight.AddTicks(-1), zone));
+        var after = cache.Get(source, [source[0].FcIdKey], TimeSpan.FromDays(7), midnight, zone);
         Assert.NotSame(before, after);
         Assert.Equal(new DateOnly(2026, 9, 7), after.Buckets[^1].EndDate);
     }
@@ -414,10 +375,10 @@ public sealed class IncomeChartTests
         var expiry = Now.AddSeconds(20);
         FcState[] source = [Fc(1, (1, expiry - period, 100))];
         var cache = new IncomeChartCache();
-        var before = cache.Get(true, source, [source[0].FcIdKey], period, Now, TimeZoneInfo.Utc)!;
+        var before = cache.Get(source, [source[0].FcIdKey], period, Now, TimeZoneInfo.Utc);
         Assert.Equal(expiry.AddTicks(1), before.NextRefreshAtUtc);
-        Assert.Same(before, cache.Get(true, source, [source[0].FcIdKey], period, expiry, TimeZoneInfo.Utc));
-        var after = cache.Get(true, source, [source[0].FcIdKey], period, expiry.AddTicks(1), TimeZoneInfo.Utc)!;
+        Assert.Same(before, cache.Get(source, [source[0].FcIdKey], period, expiry, TimeZoneInfo.Utc));
+        var after = cache.Get(source, [source[0].FcIdKey], period, expiry.AddTicks(1), TimeZoneInfo.Utc);
         Assert.False(after.HasRecordedReturns);
     }
 
@@ -427,10 +388,10 @@ public sealed class IncomeChartTests
         var returnTime = Now.AddSeconds(20);
         FcState[] source = [Fc(1, (1, returnTime, 100))];
         var cache = new IncomeChartCache();
-        var before = cache.Get(true, source, [source[0].FcIdKey], null, Now, TimeZoneInfo.Utc)!;
+        var before = cache.Get(source, [source[0].FcIdKey], null, Now, TimeZoneInfo.Utc);
         Assert.False(before.HasRecordedReturns);
         Assert.Equal(returnTime, before.NextRefreshAtUtc);
-        var after = cache.Get(true, source, [source[0].FcIdKey], null, returnTime, TimeZoneInfo.Utc)!;
+        var after = cache.Get(source, [source[0].FcIdKey], null, returnTime, TimeZoneInfo.Utc);
         Assert.Equal(100, after.GrossGil);
     }
 
@@ -439,8 +400,8 @@ public sealed class IncomeChartTests
     {
         FcState[] source = [Fc(1, (1, Now, 100))];
         var cache = new IncomeChartCache();
-        var before = cache.Get(true, source, [source[0].FcIdKey], null, Now, TimeZoneInfo.Utc)!;
-        var after = cache.Get(true, source, [source[0].FcIdKey], null, Now.AddTicks(-1), TimeZoneInfo.Utc)!;
+        var before = cache.Get(source, [source[0].FcIdKey], null, Now, TimeZoneInfo.Utc);
+        var after = cache.Get(source, [source[0].FcIdKey], null, Now.AddTicks(-1), TimeZoneInfo.Utc);
         Assert.NotSame(before, after);
         Assert.False(after.HasRecordedReturns);
     }

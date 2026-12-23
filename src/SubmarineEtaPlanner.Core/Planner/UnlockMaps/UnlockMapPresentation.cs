@@ -23,7 +23,8 @@ public enum UnlockDestinationBlockReason
 public sealed record UnlockMapActiveAttempt(
     long SubmarineId,
     string SubmarineName,
-    DateTimeOffset ReturnAtUtc);
+    DateTimeOffset ReturnAtUtc,
+    bool IsBack = false);
 
 public sealed record UnlockMapDestinationPresentation(
     RouteDestination Destination,
@@ -34,8 +35,6 @@ public sealed record UnlockMapDestinationPresentation(
     UnlockDestinationBlockReason BlockReason = UnlockDestinationBlockReason.None,
     uint? BlockingPoint = null)
 {
-    public bool HasActiveAttempt => ActiveAttempts.Count > 0;
-
     public bool IsRemaining => State is UnlockDestinationState.Discoverable or UnlockDestinationState.Locked;
 }
 
@@ -66,7 +65,13 @@ public sealed record FcUnlockMapsPresentation(
     int TotalDestinations,
     int? UnlockedDestinations,
     int? ExploredDestinations,
-    int? RemainingDestinations);
+    int? RemainingDestinations)
+{
+    public DateTimeOffset GeneratedAtUtc { get; init; }
+
+    /// <summary>Submarines that are back and wait to be collected. Only then does SubmarineTracker learn what they found.</summary>
+    public IReadOnlySet<long> ToCollect { get; init; } = new HashSet<long>();
+}
 
 public static class UnlockMapPresentationBuilder
 {
@@ -74,8 +79,10 @@ public static class UnlockMapPresentationBuilder
         FcState freeCompany,
         IReadOnlyList<RouteDestination> destinations,
         IReadOnlyList<UnlockRule> unlockRules,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        IReadOnlySet<long>? toCollect = null)
     {
+        toCollect ??= new HashSet<long>();
         ArgumentNullException.ThrowIfNull(freeCompany);
         ArgumentNullException.ThrowIfNull(destinations);
         ArgumentNullException.ThrowIfNull(unlockRules);
@@ -95,7 +102,7 @@ public static class UnlockMapPresentationBuilder
             .ToDictionary(
                 group => group.Key,
                 group => group.OrderBy(rule => rule.UnlocksPoint).ToArray());
-        var activeAttempts = BuildActiveAttempts(freeCompany, rulesBySource, now);
+        var activeAttempts = BuildActiveAttempts(freeCompany, rulesBySource, now, toCollect);
 
         var presentations = orderedDestinations.ToDictionary(
             destination => destination.SectorId,
@@ -160,8 +167,31 @@ public static class UnlockMapPresentationBuilder
             orderedDestinations.Length,
             SumKnown(freeCompany, maps.Select(map => map.UnlockedDestinations)),
             SumKnown(freeCompany, maps.Select(map => map.ExploredDestinations)),
-            SumKnown(freeCompany, maps.Select(map => map.RemainingDestinations)));
+            SumKnown(freeCompany, maps.Select(map => map.RemainingDestinations)))
+        {
+            GeneratedAtUtc = now,
+            ToCollect = toCollect,
+        };
     }
+
+    internal static IReadOnlyList<UnlockMapActiveAttempt> Visits(FcState freeCompany, uint sector, DateTimeOffset now, IReadOnlySet<long> toCollect)
+        => Ordered(freeCompany.Submarines.Where(submarine => IsTrying(submarine, now, toCollect) && CurrentRoute(submarine).Contains(sector))
+            .Select(submarine => Attempt(submarine, now)));
+
+    private static bool IsTrying(SubmarineState submarine, DateTimeOffset now, IReadOnlySet<long> toCollect)
+        => submarine.CurrentVoyageKnown && (submarine.ReturnAtUtc > now || toCollect.Contains(submarine.SubmarineId));
+
+    private static IReadOnlyList<uint> CurrentRoute(SubmarineState submarine)
+        => submarine.ManualCurrentRouteOverride.Count > 0 ? submarine.ManualCurrentRouteOverride : submarine.CurrentRoute;
+
+    private static UnlockMapActiveAttempt Attempt(SubmarineState submarine, DateTimeOffset now)
+        => new(submarine.SubmarineId, submarine.Name, submarine.ReturnAtUtc, submarine.ReturnAtUtc <= now);
+
+    private static UnlockMapActiveAttempt[] Ordered(IEnumerable<UnlockMapActiveAttempt> attempts)
+        => attempts.DistinctBy(attempt => attempt.SubmarineId)
+            .OrderBy(attempt => attempt.ReturnAtUtc)
+            .ThenBy(attempt => attempt.SubmarineName, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
 
     private static DestinationClassification Classify(
         FcState freeCompany,
@@ -206,40 +236,27 @@ public static class UnlockMapPresentationBuilder
     private static IReadOnlyDictionary<uint, IReadOnlyList<UnlockMapActiveAttempt>> BuildActiveAttempts(
         FcState freeCompany,
         IReadOnlyDictionary<uint, UnlockRule[]> rulesBySource,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        IReadOnlySet<long> toCollect)
     {
         if (!freeCompany.UnlockDataKnown)
             return new Dictionary<uint, IReadOnlyList<UnlockMapActiveAttempt>>();
 
         return freeCompany.Submarines
-            .Where(submarine => submarine.ReturnAtUtc > now && submarine.CurrentVoyageKnown)
-            .SelectMany(submarine =>
-            {
-                var route = submarine.ManualCurrentRouteOverride.Count > 0
-                    ? submarine.ManualCurrentRouteOverride
-                    : submarine.CurrentRoute;
-                return route
-                    .Distinct()
-                    .Select(source => GetNextLockedRule(
-                        source,
-                        freeCompany.UnlockedPoints,
-                        rulesBySource,
-                        submarine.Rank))
-                    .Where(rule => rule is not null)
-                    .Select(rule => (Rule: rule!, Attempt: new UnlockMapActiveAttempt(
-                        submarine.SubmarineId,
-                        submarine.Name,
-                        submarine.ReturnAtUtc)));
-            })
+            .Where(submarine => IsTrying(submarine, now, toCollect))
+            .SelectMany(submarine => CurrentRoute(submarine)
+                .Distinct()
+                .Select(source => GetNextLockedRule(
+                    source,
+                    freeCompany.UnlockedPoints,
+                    rulesBySource,
+                    submarine.Rank))
+                .Where(rule => rule is not null)
+                .Select(rule => (Rule: rule!, Attempt: Attempt(submarine, now))))
             .GroupBy(item => item.Rule.UnlocksPoint)
             .ToDictionary(
                 group => group.Key,
-                group => (IReadOnlyList<UnlockMapActiveAttempt>)group
-                    .Select(item => item.Attempt)
-                    .DistinctBy(attempt => attempt.SubmarineId)
-                    .OrderBy(attempt => attempt.ReturnAtUtc)
-                    .ThenBy(attempt => attempt.SubmarineName, StringComparer.OrdinalIgnoreCase)
-                    .ToArray());
+                group => (IReadOnlyList<UnlockMapActiveAttempt>)Ordered(group.Select(item => item.Attempt)));
     }
 
     private static UnlockRule? GetNextLockedRule(

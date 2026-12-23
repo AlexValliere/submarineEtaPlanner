@@ -110,7 +110,7 @@ public sealed class EtaPlannerIncrementalTests
         Assert.NotNull(notice);
         Assert.Equal("Timed out", notice.Label);
         Assert.Contains("last complete forecast", notice.Detail);
-        Assert.Contains(now.LocalDateTime.ToString("g"), notice.Detail);
+        Assert.Contains(PlannerTime.Stamp(now), notice.Detail);
         var partial = ForecastSnapshotPolicy.Merge(timeout, initial, TimeoutResultBehavior.ShowPartial);
         var partialNotice = ForecastNotice.Create(progress, partial.Results[0], readFailed: false);
         Assert.NotNull(partialNotice);

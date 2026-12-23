@@ -151,8 +151,9 @@ public static class FarmingRoutePlanResolver
         TimeSpan? duration)
     {
         var warnings = new List<string>(5);
+        // Without a route there is nothing else to check, and one thing to do.
         if (route.Count == 0)
-            warnings.Add("Farming route is empty.");
+            return ["No farming route yet."];
         if (!build.IsAvailable)
             warnings.Add("Current build could not be resolved.");
         if (fuel.UnknownSectors.Count > 0)

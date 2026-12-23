@@ -423,9 +423,7 @@ public sealed class SubmarineTrackerStateReaderIntegrationTests
         var metric = IncomeMetricsCalculator.Calculate(fc, now, null);
         var summary = IncomeMetricsCalculator.Summarize([metric], now, null);
         Assert.True(summary.HistoryUnavailable);
-        Assert.Equal("—", IncomeHistoryPresentation.SummaryGross(summary));
-        Assert.Equal(fc.IncomeHistory.Reason, IncomeHistoryPresentation.FleetNotice(metric));
-        Assert.Equal("Unavailable", IncomeHistoryValues.ForFleet(metric).SalvageReturns);
+        Assert.Equal($"This FC's history could not be read. {fc.IncomeHistory.Reason}", IncomeText.EarnedBy(metric, now));
     }
 
     [Fact]
@@ -472,7 +470,7 @@ public sealed class SubmarineTrackerStateReaderIntegrationTests
             Assert.Equal(IncomeHistoryReadStatus.Available, fc.IncomeHistory.Status);
             Assert.Empty(Assert.Single(fc.Submarines).VoyageHistory);
             var metric = IncomeMetricsCalculator.Calculate(fc, DateTimeOffset.UtcNow, null);
-            Assert.Equal("No returns", IncomeHistoryValues.ForFleet(metric).SalvageReturns);
+            Assert.Equal("No returns in this period.", IncomeText.EarnedBy(metric, DateTimeOffset.UtcNow));
             Assert.Empty(warnings);
         }
         finally { directory.Delete(recursive: true); }

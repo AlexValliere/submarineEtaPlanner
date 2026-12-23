@@ -43,17 +43,17 @@ public sealed class FleetReworkTests
     }
 
     [Theory]
-    [InlineData(50, true, true, RecommendedAction.CollectThenWaitForTracker, "To collect")]
-    [InlineData(50, false, false, RecommendedAction.SendLevelingRouteNow, "Idle")]
-    [InlineData(50, false, true, RecommendedAction.SendLevelingRouteAfterCollection, "Underway · 2h 0m")]
-    [InlineData(100, true, true, RecommendedAction.CollectAndResendFarmingRouteNow, "To collect")]
-    [InlineData(100, false, true, RecommendedAction.ResendFarmingRouteAfterCollection, "Underway · 2h 0m")]
+    [InlineData(50, true, true, RecommendedAction.CollectThenWaitForTracker, "Ready")]
+    [InlineData(50, false, false, RecommendedAction.SendLevelingRouteNow, "Send")]
+    [InlineData(50, false, true, RecommendedAction.SendLevelingRouteAfterCollection, "Underway")]
+    [InlineData(100, true, true, RecommendedAction.CollectAndResendFarmingRouteNow, "Ready")]
+    [InlineData(100, false, true, RecommendedAction.ResendFarmingRouteAfterCollection, "Underway")]
     public void ActionProjectionUsesRankAndVoyageState(
         int rank,
         bool returned,
         bool hasRoute,
         RecommendedAction expectedAction,
-        string expectedCompactState)
+        string expectedSlot)
     {
         var now = DateTimeOffset.UnixEpoch.AddDays(1);
         var route = hasRoute ? new uint[] { 1 } : [];
@@ -64,9 +64,7 @@ public sealed class FleetReworkTests
 
         var submarine = Assert.Single(projection.Submarines);
         Assert.Equal(expectedAction, submarine.Action);
-        var compactState = CompactOperationalStatePresentation.Create(submarine, now);
-        Assert.Equal(expectedCompactState, compactState.Label);
-        Assert.Contains(RecommendedActionFormatter.Format(expectedAction), compactState.Tooltip);
+        Assert.Equal(expectedSlot, VisitSlot.Create(fc, submarine, null, now).Kind.ToString());
         Assert.Equal(rank >= 90 ? FleetMode.Farming : FleetMode.Leveling, projection.Mode);
     }
 
@@ -85,13 +83,12 @@ public sealed class FleetReworkTests
 
         Assert.Equal(OperationalState.Syncing, submarine.State);
         Assert.Equal(RecommendedAction.WaitForTracker, submarine.Action);
-        var compactState = CompactOperationalStatePresentation.Create(submarine, now);
-        Assert.Equal("Syncing · 2h 0m", compactState.Label);
-        Assert.Contains(RecommendedActionFormatter.Format(submarine.Action), compactState.Tooltip);
+        Assert.Equal("2h 0m", submarine.CurrentVoyage?.Countdown);
+        Assert.Equal(VisitSlotKind.Underway, VisitSlot.Create(fc, submarine, null, now).Kind);
     }
 
     [Fact]
-    public void OperationsStateShowsEachSubmarineOwnReturnCountdown()
+    public void EachSubmarineHasItsOwnReturnCountdown()
     {
         var now = DateTimeOffset.UnixEpoch.AddDays(1);
         var original = CreateFc(50, now.AddHours(2), [1], currentKnown: true);
@@ -114,10 +111,10 @@ public sealed class FleetReworkTests
 
         var labels = projection.Submarines.ToDictionary(
             submarine => submarine.Name,
-            submarine => CompactOperationalStatePresentation.Create(submarine, now).Label);
+            submarine => submarine.CurrentVoyage?.Countdown);
 
-        Assert.Equal("Underway · 2h 0m", labels["Early"]);
-        Assert.Equal("Underway · 5h 30m", labels["Late"]);
+        Assert.Equal("2h 0m", labels["Early"]);
+        Assert.Equal("5h 30m", labels["Late"]);
     }
 
     [Fact]
@@ -164,46 +161,22 @@ public sealed class FleetReworkTests
 
         Assert.Equal(RecommendedAction.ChooseFarmingRoute, submarine.Action);
         Assert.Empty(submarine.DisplayedRoute);
-        Assert.Equal("Idle", CompactOperationalStatePresentation.Create(submarine, now).Label);
-    }
-
-    [Theory]
-    [InlineData(64, 64, "R64")]
-    [InlineData(66, 67, "R66 → R67")]
-    public void OperationsRankCombinesCurrentAndProjectedRank(int rank, int projectedRank, string expected)
-    {
-        var now = DateTimeOffset.UnixEpoch.AddDays(1);
-        var fc = CreateFc(rank, now.AddHours(1), [1], currentKnown: true);
-        var submarine = Assert.Single(FleetPresentationBuilder.Create(
-            fc,
-            CreateResult(fc, 90, now) with
-            {
-                PerSubResults = [CreateResult(fc, 90, now).PerSubResults[0] with { FinalRank = projectedRank }],
-            },
-            EtaSettings.CreateDefault() with { TargetRank = 90 },
-            new StubCatalog(),
-            now).Submarines);
-        submarine = submarine with { ProjectedRank = projectedRank };
-
-        Assert.Equal(expected, OperationsRankPresentation.Create(submarine).Label);
+        Assert.Equal(VisitSlotKind.ChooseRoute, VisitSlot.Create(fc, submarine, null, now).Kind);
     }
 
     [Fact]
-    public void OperationsRankMarksUnavailableProjection()
+    public void AnUnavailableForecastLeavesTheNextRankUnknown()
     {
         var now = DateTimeOffset.UnixEpoch.AddDays(1);
         var fc = CreateFc(64, DateTimeOffset.MinValue, [], currentKnown: true);
         var submarine = Assert.Single(FleetPresentationBuilder.Create(
             fc, null, EtaSettings.CreateDefault() with { TargetRank = 90 }, new StubCatalog(), now).Submarines);
 
-        var rank = OperationsRankPresentation.Create(submarine);
-
-        Assert.Equal("R64 → ?", rank.Label);
-        Assert.NotNull(rank.Tooltip);
+        Assert.Null(submarine.ProjectedRank);
     }
 
     [Fact]
-    public void OperationsCompletionUsesPlainLanguageInsteadOfPercentileNames()
+    public void ForecastExplanationUsesPlainLanguageInsteadOfPercentileNames()
     {
         var now = DateTimeOffset.UnixEpoch.AddDays(10);
         var fc = CreateFc(50, DateTimeOffset.MinValue, [], currentKnown: true);
@@ -215,12 +188,11 @@ public sealed class FleetReworkTests
             CompletionP90AtUtc = now.AddDays(7),
         };
 
-        var completion = OperationsCompletionPresentation.Create(projection);
+        var explanation = ForecastExplanation.Of(projection);
 
-        Assert.Contains("Expected ready around", completion.Label);
-        Assert.Contains("Likely between", completion.Label);
-        Assert.DoesNotContain("P10", completion.Label);
-        Assert.DoesNotContain("P90", completion.Label);
+        Assert.Contains("middle 80%", explanation);
+        Assert.DoesNotContain("P10", explanation);
+        Assert.DoesNotContain("P90", explanation);
     }
 
     [Fact]
@@ -241,39 +213,6 @@ public sealed class FleetReworkTests
     }
 
     [Fact]
-    public void OperationsHeaderUsesAlignedValuesAndRankOnlyRoster()
-    {
-        var now = DateTimeOffset.UnixEpoch.AddDays(10);
-        var original = CreateFc(142, now.AddHours(2), [1], currentKnown: true);
-        var submarines = new[] { 142, 143, 141, 140 }
-            .Select((rank, index) => original.Submarines[0] with
-            {
-                SubmarineId = index + 1,
-                Name = $"Named submarine {index + 1}",
-                Rank = rank,
-            })
-            .ToArray();
-        var fc = original with { FreeCompanyTag = "TEST", World = "Cerberus", Submarines = submarines };
-        var projection = FleetPresentationBuilder.Create(
-            fc,
-            null,
-            EtaSettings.CreateDefault() with { TargetRank = 114 },
-            new StubCatalog { SupportedMaximumRank = 150 },
-            now);
-
-        var header = OperationsFcHeaderPresentation.Create(projection, now);
-
-        Assert.Equal("TEST", header.FreeCompany);
-        Assert.Equal("Cerberus", header.World);
-        Assert.Equal("4 farming", header.Mode);
-        Assert.Equal("In 2h 0m", header.Attention);
-        Assert.Equal("Ready", header.FarmReady);
-        Assert.Equal("[R142·143·141·140]", header.Ranks);
-        Assert.DoesNotContain("Named submarine", header.Ranks);
-        Assert.True(header.IsFarming);
-    }
-
-    [Fact]
     public void RowsAndFleetSummaryNeverApplyTheOldDateToANewTarget()
     {
         var now = DateTimeOffset.UnixEpoch.AddDays(1);
@@ -283,8 +222,7 @@ public sealed class FleetReworkTests
         Assert.Null(projection.Result);
         Assert.Null(projection.CompletionP50AtUtc);
         Assert.Null(Assert.Single(projection.Submarines).TargetEtaAtUtc);
-        Assert.Contains("Target R100", OperationsCompletionPresentation.Create(projection).Label);
-        Assert.Contains("unavailable", OperationsCompletionPresentation.Create(projection).Label);
+        Assert.Equal("No date for rank 100 yet.", LevelingFleet.Create(CompactInterfaceTests.Visit(projection, now: now))?.Summary());
     }
 
     [Fact]
@@ -295,14 +233,12 @@ public sealed class FleetReworkTests
         var projection = FleetPresentationBuilder.Create(fc, CreateResult(fc, 90, now),
             EtaSettings.CreateDefault(), new StubCatalog(), now,
             new Dictionary<long, SubmarineAssignment> { [1] = SubmarineAssignment.Paused });
-        var header = OperationsFcHeaderPresentation.Create(projection, now);
-        Assert.Equal(0, projection.ImmediateActionCount);
+        Assert.False(Assert.Single(projection.Submarines).NeedsImmediateAction);
         Assert.Null(Assert.Single(projection.Submarines).NextActionAtUtc);
         Assert.Null(Assert.Single(projection.Submarines).TargetEtaAtUtc);
         Assert.Equal(0, Assert.Single(projection.Submarines).VoyagesRemaining);
-        Assert.False(header.HasImmediateActions);
         Assert.Null(projection.CompletionP50AtUtc);
-        Assert.Contains("No leveling voyages scheduled", OperationsCompletionPresentation.Create(projection).Label);
+        Assert.Null(LevelingFleet.Create(CompactInterfaceTests.Visit(projection, now: now)));
     }
 
     [Theory]
@@ -316,29 +252,9 @@ public sealed class FleetReworkTests
             new StubCatalog(), now, new Dictionary<long, SubmarineAssignment> { [1] = SubmarineAssignment.Paused });
         var sub = Assert.Single(projection.Submarines);
         Assert.Equal(hours < 0, sub.NeedsImmediateAction);
-        Assert.True(OperationsAttentionSummary.MatchesSubmarine(sub, fc, hours < 0
-            ? OperationsAttentionFilter.Collect : OperationsAttentionFilter.ReturningSoon, now, TimeSpan.FromHours(4)));
-    }
-
-    [Fact]
-    public void OperationsHeaderShowsImmediateActionsAndFarmReadyEta()
-    {
-        var now = DateTimeOffset.UnixEpoch.AddDays(10);
-        var fc = CreateFc(50, DateTimeOffset.MinValue, [], currentKnown: true);
-        var projection = FleetPresentationBuilder.Create(
-            fc,
-            CreateResult(fc, 90, now),
-            EtaSettings.CreateDefault() with { TargetRank = 90 },
-            new StubCatalog(),
-            now);
-
-        var header = OperationsFcHeaderPresentation.Create(projection, now);
-
-        Assert.Equal("1 action now", header.Attention);
-        Assert.Equal("1h 0m", header.FarmReady);
-        Assert.Equal("[R50]", header.Ranks);
-        Assert.True(header.HasImmediateActions);
-        Assert.False(header.IsFarming);
+        var slot = VisitSlot.Create(fc, sub, null, now);
+        Assert.Equal(hours < 0 ? VisitSlotKind.Ready : VisitSlotKind.Underway, slot.Kind);
+        Assert.False(slot.Resends);
     }
 
     [Fact]
@@ -417,89 +333,11 @@ public sealed class FleetReworkTests
         Assert.Equal(now.AddDays(-2), metrics.FirstReturnAtUtc);
     }
 
-    [Fact]
-    public void OperationsOrderingKeepsFavoritesFirstThenActionsAndReturns()
-    {
-        var now = DateTimeOffset.UnixEpoch.AddDays(10);
-        var catalog = new StubCatalog();
-        var settings = EtaSettings.CreateDefault() with { TargetRank = 90 };
-        FcOperationalProjection Projection(string tag, DateTimeOffset returnAt, IReadOnlyList<uint> route)
-        {
-            var fc = CreateFc(50, returnAt, route, currentKnown: true) with { FreeCompanyTag = tag };
-            return FleetPresentationBuilder.Create(fc, CreateResult(fc, 90, now), settings, catalog, now);
-        }
-        var futureLate = Projection("Future late", now.AddHours(5), [1]);
-        var immediate = Projection("Immediate", DateTimeOffset.MinValue, []);
-        var futureEarly = Projection("Future early", now.AddHours(1), [1]);
-        var favoriteLate = Projection("Favorite", now.AddHours(10), [1]);
-
-        var ordered = FleetPresentationOrdering.ActionsFirst(
-            [futureLate, immediate, favoriteLate, futureEarly],
-            projection => projection.State.FreeCompanyTag == "Favorite");
-
-        Assert.Equal(["Favorite", "Immediate", "Future early", "Future late"],
-            ordered.Select(projection => projection.State.FreeCompanyTag).ToArray());
-    }
-
-    [Fact]
-    public void FarmReadyOrderingIgnoresImmediateActions()
-    {
-        var now = DateTimeOffset.UnixEpoch.AddDays(10);
-        var settings = EtaSettings.CreateDefault() with { TargetRank = 90 };
-        var catalog = new StubCatalog();
-        FcOperationalProjection Projection(string tag, int rank, DateTimeOffset completion, bool immediate)
-        {
-            var fc = CreateFc(rank, immediate ? DateTimeOffset.MinValue : now.AddHours(2), immediate ? [] : [1], currentKnown: true) with
-            {
-                FreeCompanyTag = tag,
-            };
-            return FleetPresentationBuilder.Create(fc, CreateResult(fc, 90, now), settings, catalog, now) with
-            {
-                CompletionP50AtUtc = completion,
-            };
-        }
-
-        var actionLate = Projection("Action late", 50, now.AddDays(8), immediate: true);
-        var early = Projection("Early", 50, now.AddDays(2), immediate: false);
-        var unavailable = Projection("Unavailable", 50, DateTimeOffset.MaxValue, immediate: false) with { CompletionP50AtUtc = null };
-        var ready = Projection("Ready", 100, now, immediate: false);
-
-        var ordered = FleetPresentationOrdering.FarmReadyEta(
-            [actionLate, unavailable, early, ready],
-            _ => false);
-
-        Assert.Equal(["Ready", "Early", "Action late", "Unavailable"],
-            ordered.Select(projection => projection.State.FreeCompanyTag).ToArray());
-    }
-
-    [Fact]
-    public void NameOrderingIgnoresImmediateActionsAndKeepsFavoritesFirst()
-    {
-        var now = DateTimeOffset.UnixEpoch.AddDays(10);
-        var settings = EtaSettings.CreateDefault() with { TargetRank = 90 };
-        var catalog = new StubCatalog();
-        FcOperationalProjection Projection(string tag, bool immediate)
-        {
-            var fc = CreateFc(50, immediate ? DateTimeOffset.MinValue : now.AddHours(2), immediate ? [] : [1], currentKnown: true) with
-            {
-                FreeCompanyTag = tag,
-            };
-            return FleetPresentationBuilder.Create(fc, CreateResult(fc, 90, now), settings, catalog, now);
-        }
-
-        var ordered = FleetPresentationOrdering.ByName(
-            [Projection("Zulu action", true), Projection("Alpha", false), Projection("Middle favorite", false)],
-            projection => projection.State.FreeCompanyTag == "Middle favorite");
-
-        Assert.Equal(["Middle favorite", "Alpha", "Zulu action"],
-            ordered.Select(projection => projection.State.FreeCompanyTag).ToArray());
-    }
-
     [Theory]
-    [InlineData(null, "Best available EXP/hour")]
-    [InlineData(UnlockObjectiveKind.SectorUnlock, "Unlock Point 3")]
-    [InlineData(UnlockObjectiveKind.ExploreSubmarineSlot, "Unlock submarine slot")]
-    [InlineData(UnlockObjectiveKind.MainProgression, "Continue map progression")]
+    [InlineData(null, "Best EXP per hour")]
+    [InlineData(UnlockObjectiveKind.SectorUnlock, "To unlock Point 3")]
+    [InlineData(UnlockObjectiveKind.ExploreSubmarineSlot, "Toward a submarine slot")]
+    [InlineData(UnlockObjectiveKind.MainProgression, "To unlock Point 3")]
     public void VoyagePurposeExplainsWhyRouteWasSelected(UnlockObjectiveKind? kind, string expected)
     {
         var plan = new VoyagePlan(
@@ -509,10 +347,10 @@ public sealed class FleetReworkTests
             UnlockObjective = kind is null ? null : new UnlockObjective(2, 3, kind.Value),
         };
 
-        var purpose = VoyageRoutePurposePresentation.Create(plan, point => $"Point {point}");
+        var stretch = new VoyageStretch([plan], false, []);
 
-        Assert.Equal(expected, purpose.Label);
-        Assert.NotEmpty(purpose.Tooltip);
+        Assert.Equal(expected, stretch.Purpose(point => $"Point {point}"));
+        Assert.NotEmpty(stretch.Reason(point => $"Point {point}"));
     }
 
     [Theory]
@@ -527,47 +365,15 @@ public sealed class FleetReworkTests
             UnlockObjective = new UnlockObjective((uint)required, (uint)target, UnlockObjectiveKind.ExploreSubmarineSlot),
         };
 
-        var purpose = VoyageRoutePurposePresentation.Create(plan, point => $"Point {point}");
+        var reason = new VoyageStretch([plan], false, []).Reason(point => $"Point {point}");
 
-        if (required == target)
-        {
-            Assert.Contains($"Explore Point {required}", purpose.Tooltip);
-        }
-        else
-        {
-            Assert.Contains($"Visit Point {required}", purpose.Tooltip);
-            Assert.Contains($"chance to discover Point {target}", purpose.Tooltip);
-            Assert.DoesNotContain($"Explore Point {target}", purpose.Tooltip);
-        }
+        Assert.Contains($"Visit Point {required}", reason);
+        Assert.Equal(required != target, reason.Contains($"chance to discover Point {target}", StringComparison.Ordinal));
+        Assert.Contains("submarine slot", reason);
     }
 
     [Fact]
-    public void IncomeHeaderKeepsStableIdWhenLiveMetricsChange()
-    {
-        var now = DateTimeOffset.UnixEpoch.AddDays(10);
-        var fc = CreateFc(50, now.AddHours(2), [1], currentKnown: true) with
-        {
-            FreeCompanyTag = "INCOME",
-            World = "Cerberus",
-        };
-        IncomeFcMetrics Metrics(double recordedAverage) => new(
-            fc.FcIdKey, fc.DisplayName, 10_000, 4, 2_500, 10, recordedAverage,
-            now.AddDays(-10), now, []);
-
-        var before = IncomeFcHeaderPresentation.Create(fc, Metrics(1_000));
-        var after = IncomeFcHeaderPresentation.Create(fc, Metrics(999));
-
-        Assert.Equal($"income-{fc.FcIdKey}", before.WidgetId);
-        Assert.Equal(before.WidgetId, after.WidgetId);
-        Assert.Equal("INCOME", before.FreeCompany);
-        Assert.Equal("Cerberus", before.World);
-        Assert.Equal(10_000.ToString("N0"), before.GrossGil);
-        Assert.Equal("4", before.Voyages);
-        Assert.NotEqual(before.RecordedAverageGilPerDay, after.RecordedAverageGilPerDay);
-    }
-
-    [Fact]
-    public void OperationsRanksStayInSubmarineIdOrderWhenEarlierReturnsMoveToTheTop()
+    public void EarlierReturnsMoveToTheTop()
     {
         var now = DateTimeOffset.UnixEpoch.AddDays(10);
         var original = CreateFc(115, now.AddHours(4), [1], currentKnown: true);
@@ -583,7 +389,6 @@ public sealed class FleetReworkTests
         var projection = FleetPresentationBuilder.Create(fc, null, EtaSettings.CreateDefault(), new StubCatalog(), now);
 
         Assert.Equal([4L, 3L, 2L, 1L], projection.Submarines.Select(sub => sub.SubmarineId));
-        Assert.Equal("[R115·115·116·114]", OperationsFcHeaderPresentation.Create(projection, now).Ranks);
     }
 
     [Fact]
@@ -621,24 +426,8 @@ public sealed class FleetReworkTests
         Assert.NotNull(submarine.CurrentBuild.UnavailableReason);
     }
 
-    [Theory]
-    [InlineData(IncomeView.AllFleets, null)]
-    [InlineData(IncomeView.Leveling, FleetMode.Leveling)]
-    [InlineData(IncomeView.Farming, FleetMode.Farming)]
-    public void IncomeViewMapsToCurrentFleetMode(IncomeView view, FleetMode? expectedMode)
-    {
-        Assert.Equal(expectedMode, IncomeViewPreferences.RequiredMode(view));
-        Assert.Equal(IncomeView.Farming, IncomeViewPreferences.Default);
-    }
-
     [Fact]
-    public void InvalidIncomeViewNormalizesToFarming()
-    {
-        Assert.Equal(IncomeView.Farming, IncomeViewPreferences.Normalize((IncomeView)999));
-    }
-
-    [Fact]
-    public void IncomeViewUsesEffectivePerFcTarget()
+    public void RoleFilterUsesEffectivePerFcTarget()
     {
         var now = DateTimeOffset.UnixEpoch.AddDays(10);
         var fc = CreateFc(100, now.AddHours(2), [1], currentKnown: true);
@@ -657,9 +446,9 @@ public sealed class FleetReworkTests
             now);
 
         Assert.Equal(FleetMode.Farming, globalReady.Mode);
-        Assert.True(FleetPresentationFiltering.Includes(globalReady, IncomeViewPreferences.RequiredMode(IncomeView.Farming)));
+        Assert.True(FleetPresentationFiltering.Includes(globalReady, FleetMode.Farming));
         Assert.Equal(FleetMode.Leveling, overriddenLeveling.Mode);
-        Assert.True(FleetPresentationFiltering.Includes(overriddenLeveling, IncomeViewPreferences.RequiredMode(IncomeView.Leveling)));
+        Assert.True(FleetPresentationFiltering.Includes(overriddenLeveling, FleetMode.Leveling));
     }
 
     [Fact]

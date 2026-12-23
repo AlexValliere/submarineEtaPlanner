@@ -1,12 +1,11 @@
 using Dalamud.Bindings.ImGui;
-using Dalamud.Interface;
-using Dalamud.Interface.Utility;
 using Dalamud.Interface.Windowing;
 using SubmarineEtaPlanner.Parts;
 using SubmarineEtaPlanner.Planner;
 using SubmarineEtaPlanner.TrackerData;
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Globalization;
 using System.Numerics;
 
 namespace SubmarineEtaPlanner.Ui;
@@ -23,17 +22,6 @@ public sealed partial class PlannerWindow : Window
         "Advanced · Slots first, then immediate EXP",
         "Advanced · Unlock everything, then level",
     ];
-    private static readonly string[] RouteGoalLabels =
-    [
-        "Fastest leveling only",
-        "Unlock sub slots then level",
-        "Unlock everything then level",
-        "Unlock main leveling routes",
-    ];
-    private static readonly string[] UnknownVoyageLabels = ["Warn and ignore", "Block simulation", "Manual override"];
-    private static readonly string[] TimeoutBehaviorLabels = ["Keep last complete", "Show partial"];
-    private static readonly string[] PracticalDurationLabels = ["No cap", "24 hours", "36 hours", "48 hours", "Custom"];
-    private static readonly int[] PracticalDurations = [0, 24, 36, 48, -1];
 
     private readonly Configuration configuration;
     private readonly PlannerTypography typography;
@@ -68,10 +56,6 @@ public sealed partial class PlannerWindow : Window
     private string lastError = string.Empty;
     private string fcSearch = string.Empty;
     private PlannerPage currentPage = PlannerPage.Operations;
-    private SettingsSection settingsSection = SettingsSection.Simulation;
-    private EtaSettings draftSettings;
-    private bool draftDirty;
-    private bool resetDefaultsPreviewActive;
 
     internal PlannerWindow(
         PlannerTypography typography,
@@ -112,7 +96,7 @@ public sealed partial class PlannerWindow : Window
         this.partInventory = partInventory;
         this.getSubmarineTrackerState = getSubmarineTrackerState;
         this.openSubmarineTrackerInstaller = openSubmarineTrackerInstaller;
-        this.draftSettings = CloneSettings(configuration.Settings);
+        LoadSettingsDraft(configuration.Settings);
         IsOpen = configuration.WindowOpen;
         Size = new Vector2(1040, 700);
         SizeCondition = ImGuiCond.FirstUseEver;
@@ -151,11 +135,7 @@ public sealed partial class PlannerWindow : Window
 
     public void OpenSettings()
     {
-        if (!this.draftDirty)
-        {
-            this.draftSettings = CloneSettings(this.configuration.Settings);
-            this.resetDefaultsPreviewActive = false;
-        }
+        if (!SettingsDirty) LoadSettingsDraft(this.configuration.Settings);
         this.currentPage = PlannerPage.Settings;
         SetOpen(true);
     }
@@ -197,6 +177,14 @@ public sealed partial class PlannerWindow : Window
 
     public override void Draw()
     {
+        var culture = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = ReadableNumbers.For(culture);
+        try { DrawWindow(); }
+        finally { CultureInfo.CurrentCulture = culture; }
+    }
+
+    private void DrawWindow()
+    {
 #if PLANNER_DEV
         var drawStart = Stopwatch.GetTimestamp();
         var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
@@ -206,87 +194,53 @@ public sealed partial class PlannerWindow : Window
         SyncPartWatchlist();
         RefreshWhenTrackerDataSettles();
 
-        var available = ImGui.GetContentRegionAvail();
-        var compact = available.X < 920f * ImGuiHelpers.GlobalScale;
-        var sidebarWidth = (compact ? 52f : 176f) * ImGuiHelpers.GlobalScale;
+        GetHeaderBalanceOverview();
+        UpdateFleetVisits();
 
-        ImGui.PushStyleColor(ImGuiCol.ChildBg, PlannerUi.SidebarBackground);
-        ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, 8f * ImGuiHelpers.GlobalScale);
-        if (ImGui.BeginChild("planner-sidebar", new Vector2(sidebarWidth, -1), true))
-            DrawSidebar(compact);
+        var rail = ImGui.GetContentRegionAvail().X < 860f * Kit.S;
+        ImGui.PushStyleColor(ImGuiCol.ChildBg, PlannerTheme.Sidebar);
+        if (ImGui.BeginChild("planner-sidebar", new Vector2((rail ? RailWidth : SidebarWidth) * Kit.S, -1), false, ImGuiWindowFlags.NoScrollbar))
+            DrawSidebar(rail);
         ImGui.EndChild();
-        ImGui.PopStyleVar();
         ImGui.PopStyleColor();
 
-        ImGui.SameLine();
+        ImGui.SameLine(0, 14f * Kit.S);
         if (!ImGui.BeginChild("planner-main", new Vector2(-1, -1), false, ImGuiWindowFlags.NoScrollbar))
         {
             ImGui.EndChild();
             return;
         }
 
-        var headerBalances = GetHeaderBalanceOverview();
-        var refreshing = this.refreshTask is { IsCompleted: false };
-        var showingBalances = this.currentPage == PlannerPage.Income
-            && this.configuration.IncomeDisplayMode == IncomeDisplayMode.Balances;
-        if (PlannerUi.DrawHeader(
-                this.typography,
-                GetPageTitle(), showingBalances ? "Locally observed balances · updates while logged in"
-                    : this.currentPage == PlannerPage.Inventory ? InventoryHeaderStatus() : GetForecastStatus(),
-                !showingBalances && (this.currentPage is PlannerPage.Operations or PlannerPage.Leveling or PlannerPage.Unlocks
-                    or PlannerPage.Income || this.currentPage == PlannerPage.Inventory && this.getSubmarineTrackerState().IsAvailable),
-                refreshing, headerBalances, out var balancesClicked))
-        {
-            if (refreshing)
-            {
-                this.pendingRefreshMode = null;
-                this.refreshCancellation?.Cancel();
-            }
-            else
-            {
-                QueueRefresh();
-            }
-        }
-        if (balancesClicked) OpenGlobalBalances();
-
-        ImGui.Spacing();
-        DrawFleetReturn();
+        // FC setup puts the name of the edited FC on the header row.
+        if (this.currentPage != PlannerPage.FcSetup) DrawPageHeader();
         if (this.currentPage == PlannerPage.Settings)
         {
-            var displayPage = this.settingsSection == SettingsSection.Display;
-            var showActionBar = !displayPage || this.resetDefaultsPreviewActive;
-            var actionBarHeight = showActionBar ? GetSaveBarHeight(false) : 0f;
-            if (ImGui.BeginChild("settings-scroll", new Vector2(-1, -actionBarHeight), false))
-                DrawSettingsPage();
-            ImGui.EndChild();
-
-            if (showActionBar)
-                DrawSettingsActionBar();
+            DrawSettingsPage();
+        }
+        else if (this.currentPage == PlannerPage.Operations)
+        {
+            // Keeps its controls in place and scrolls only the list below them.
+            DrawFleetPage();
+        }
+        else if (this.currentPage == PlannerPage.Leveling)
+        {
+            DrawLevelingPage();
         }
         else if (this.currentPage == PlannerPage.FcSetup)
         {
-            var actionBarHeight = GetSaveBarHeight(true);
-            if (ImGui.BeginChild("fc-setup-scroll", new Vector2(-1, -actionBarHeight), false))
-                DrawFcSetupPage();
-            ImGui.EndChild();
-
-            DrawFcSetupActionBar();
+            DrawFcSetupPage();
         }
-        else
+        else if (this.currentPage == PlannerPage.Unlocks)
         {
-            // Each page owns its scroll offset and expanded ImGui controls.
-            if (ImGui.BeginChild($"fleet-screen-scroll-{this.currentPage}", new Vector2(-1, -1), false))
-            {
-                switch (this.currentPage)
-                {
-                    case PlannerPage.Operations: DrawOperationsPage(); break;
-                    case PlannerPage.Leveling: DrawLevelingPage(); break;
-                    case PlannerPage.Unlocks: DrawUnlocksPage(); break;
-                    case PlannerPage.Income: DrawIncomePage(); break;
-                    case PlannerPage.Inventory: DrawInventoryPage(); break;
-                }
-            }
-            ImGui.EndChild();
+            DrawUnlocksPage();
+        }
+        else if (this.currentPage == PlannerPage.Income)
+        {
+            DrawIncomePage();
+        }
+        else if (this.currentPage == PlannerPage.Parts)
+        {
+            DrawPartsPage();
         }
 
         ImGui.EndChild();
@@ -296,94 +250,11 @@ public sealed partial class PlannerWindow : Window
         DrawNavigationDialog();
     }
 
-    private void DrawSidebar(bool compact)
-    {
-        PlannerUi.DrawBrandMark(compact);
-        ImGui.Spacing();
-        ImGui.Separator();
-        ImGui.Spacing();
-
-        DrawNavigationItem(PlannerPage.Operations, FontAwesomeIcon.Tasks, "Operations", compact);
-        DrawNavigationItem(PlannerPage.Leveling, FontAwesomeIcon.ChartLine, "Leveling", compact);
-        DrawNavigationItem(PlannerPage.Unlocks, FontAwesomeIcon.Map, "Unlocks", compact);
-        DrawNavigationItem(PlannerPage.Income, FontAwesomeIcon.Coins, "Income", compact);
-        DrawNavigationItem(PlannerPage.Inventory, FontAwesomeIcon.Boxes, "Inventory", compact);
-        DrawNavigationItem(PlannerPage.FcSetup, FontAwesomeIcon.Building, "FC Setup", compact);
-        ImGui.Spacing();
-        DrawNavigationItem(PlannerPage.Settings, FontAwesomeIcon.Cogs, "Settings", compact);
-
-        if (this.draftDirty || this.setupDraftDirty)
-        {
-            ImGui.Spacing();
-            if (compact)
-            {
-                PlannerUi.DrawStatusPill("!", PlannerUi.Amber);
-                PlannerUi.Tooltip("Global or FC settings have unsaved changes.");
-            }
-            else
-            {
-                PlannerUi.WrappedText("Unsaved changes", PlannerUi.Amber);
-            }
-        }
-
-        DrawSidebarVersion(compact);
-    }
-
-    // Pinned to the bottom of the sidebar when there is room; the compact sidebar shows it in the brand tooltip.
-    private static void DrawSidebarVersion(bool compact)
-    {
-        if (compact)
-            return;
-        var label = $"v{Plugin.DisplayVersion}";
-        var bottom = ImGui.GetWindowHeight() - ImGui.GetStyle().WindowPadding.Y - ImGui.GetTextLineHeight();
-        if (ImGui.GetCursorPosY() + ImGui.GetStyle().ItemSpacing.Y > bottom)
-            return;
-        ImGui.SetCursorPosY(bottom);
-        ImGui.TextColored(PlannerUi.Muted, label);
-        PlannerUi.Tooltip($"Submarine ETA Planner version {Plugin.DisplayVersion}");
-    }
-
-    private void DrawNavigationItem(PlannerPage page, FontAwesomeIcon icon, string label, bool compact)
-    {
-        if (PlannerUi.NavigationButton($"nav-{page}", icon, label, compact, this.currentPage == page))
-        {
-            this.fleetReturn = null;
-            this.currentPage = page;
-        }
-    }
-
     private void SetOpen(bool isOpen)
     {
         IsOpen = isOpen;
         this.configuration.WindowOpen = isOpen;
         this.saveConfiguration();
-    }
-
-    private string GetPageTitle() => this.currentPage switch
-    {
-        PlannerPage.Operations => "Fleet operations",
-        PlannerPage.Leveling => "Leveling fleets",
-        PlannerPage.Unlocks => "Sector unlocks",
-        PlannerPage.Inventory => "Submarine parts",
-        PlannerPage.Income => this.configuration.IncomeDisplayMode switch
-        {
-            IncomeDisplayMode.Projection => "Projected income",
-            IncomeDisplayMode.Balances => "Gil balances",
-            _ => "Recorded income",
-        },
-        PlannerPage.FcSetup => "Free company setup",
-        PlannerPage.Settings => "Settings",
-        _ => "Submarine ETA Planner",
-    };
-
-    private void ApplyDraftSettings()
-    {
-        this.configuration.Settings = CloneSettings(this.draftSettings);
-        this.draftSettings = CloneSettings(this.configuration.Settings);
-        this.draftDirty = false;
-        this.resetDefaultsPreviewActive = false;
-        this.saveConfiguration();
-        RefreshForSavedSettings(ForecastRefreshMode.Full);
     }
 
     private void RefreshForSavedSettings(ForecastRefreshMode mode)
@@ -434,7 +305,7 @@ public sealed partial class PlannerWindow : Window
         while (this.refreshProgress.TryDequeue(out _))
         {
         }
-        var settings = CloneSettings(this.configuration.Settings);
+        var settings = this.configuration.Settings.DeepClone();
         var calculationRequest = new PlannerCalculationRequest(settings, this.configuration.GetSimulationOverrides())
         {
             HiddenFreeCompanyIds = this.configuration.GetHiddenFreeCompanyIds(),
@@ -609,29 +480,6 @@ public sealed partial class PlannerWindow : Window
         }
     }
 
-    private static EtaSettings CloneSettings(EtaSettings settings) => settings.DeepClone();
-
-    private static string NormalizeBuildCode(string value)
-    {
-        var normalized = new string((value ?? string.Empty).ToUpperInvariant().Where(char.IsLetter).Take(4).ToArray());
-        return string.IsNullOrWhiteSpace(normalized) ? "SSSS" : normalized;
-    }
-
-    private static string FormatRelative(DateTimeOffset date, DateTimeOffset now)
-    {
-        var remaining = date - now;
-        if (remaining <= TimeSpan.Zero)
-            return "now";
-        return remaining.TotalDays >= 1
-            ? $"{(int)remaining.TotalDays}d {remaining.Hours}h"
-            : $"{remaining.Hours}h {remaining.Minutes}m";
-    }
-
-    private static string FormatDuration(TimeSpan duration)
-        => duration.TotalDays >= 1
-            ? $"{(int)duration.TotalDays}d {duration.Hours}h {duration.Minutes}m"
-            : $"{(int)duration.TotalHours}h {duration.Minutes}m";
-
     private string FormatRoute(IReadOnlyList<uint> route)
         => route.Count == 0 ? "-" : string.Join(" → ", route.Select(this.catalog.PointName));
 
@@ -640,55 +488,14 @@ public sealed partial class PlannerWindow : Window
 
     private string FormatPoint(uint point) => this.catalog.PointName(point);
 
-    private void DrawCompactRoute(IReadOnlyList<uint> route, Vector4? color = null)
-    {
-        var routeColor = route.Count == 0 ? PlannerUi.Muted : color ?? PlannerUi.Cyan;
-        ImGui.TextColored(routeColor, FormatCompactRoute(route));
-        if (route.Count == 0 || !ImGui.IsItemHovered())
-            return;
-
-        PlannerUi.BeginTooltip();
-        ImGui.TextColored(PlannerUi.Teal, "Full route");
-        ImGui.Separator();
-        for (var index = 0; index < route.Count; index++)
-            ImGui.TextUnformatted($"{index + 1}. {FormatPoint(route[index])}");
-        PlannerUi.EndTooltip();
-    }
-
-    private static string FormatMilestoneKind(UnlockMilestoneKind kind) => kind switch
-    {
-        UnlockMilestoneKind.SectorUnlocked => "Sector unlocked",
-        UnlockMilestoneKind.SectorExplored => "Sector explored",
-        UnlockMilestoneKind.SubmarineSlotUnlocked => "Submarine slot",
-        UnlockMilestoneKind.MapUnlocked => "Map unlocked",
-        _ => kind.ToString(),
-    };
-
-    private static void DrawBulletText(string text)
-    {
-        ImGui.Bullet();
-        ImGui.SameLine();
-        ImGui.TextWrapped(text);
-    }
-
     private enum PlannerPage
     {
         Operations,
         Leveling,
         Unlocks,
         Income,
-        Inventory,
+        Parts,
         FcSetup,
         Settings,
-    }
-
-    private enum SettingsSection
-    {
-        Simulation,
-        Routes,
-        Limits,
-        DataSource,
-        BuildProfile,
-        Display,
     }
 }

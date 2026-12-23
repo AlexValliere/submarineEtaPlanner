@@ -1,6 +1,6 @@
 namespace SubmarineEtaPlanner.Planner;
 
-/// <summary>One saved forecast per fleet and one isolated preview for the active FC Setup draft.</summary>
+/// <summary>One saved forecast per fleet and one isolated preview for the active FC setup draft.</summary>
 internal sealed class FleetFuelCache(ISubmarineCatalog catalog, IRouteOperationalCatalog operationalCatalog)
 {
     private readonly PresentationCache<FleetFuelPresentation> saved = new();
@@ -58,7 +58,7 @@ internal sealed class FleetFuelCache(ISubmarineCatalog catalog, IRouteOperationa
         if (routePlans.Any(plan => plan.Source == FarmingRouteSource.Pinned && !plan.IsUsable))
         {
             var reasons = routePlans.Where(plan => plan.Source == FarmingRouteSource.Pinned && !plan.IsUsable)
-                .Select(plan => $"{plan.SubmarineName} · Review pin in FC Setup. {string.Join(" ", plan.Warnings)}");
+                .Select(plan => $"{plan.SubmarineName} · Review pin in FC setup. {string.Join(" ", plan.Warnings)}");
             forecast = forecast with { Warnings = [.. reasons, .. forecast.Warnings] };
         }
         return new FleetFuelPresentation(stock, routePlans, cycles, forecast);

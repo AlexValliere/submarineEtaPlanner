@@ -11,34 +11,28 @@ public sealed partial class PlannerWindow
     private void DrawFuelShoppingList(IReadOnlyList<FcOperationalProjection> fleets,
         IReadOnlyDictionary<string, FleetFuelPresentation> fuel, DateTimeOffset now)
     {
-        ImGui.Spacing();
         ImGui.AlignTextToFramePadding();
         ImGui.TextColored(PlannerUi.Muted, "Buy enough for");
-        foreach (var months in FuelShoppingList.Periods)
-        {
-            var label = months == 1 ? "1 month" : $"{months} months";
-            PlannerUi.SameLineIfFits(label);
-            if (PlannerUi.SegmentedButton($"shop-{months}", label, this.shoppingMonths == months))
-                this.shoppingMonths = months;
-        }
+        ImGui.SameLine();
+        var periods = FuelShoppingList.Periods;
+        this.shoppingMonths = periods[Kit.Segments("shop-months", periods.IndexOf(this.shoppingMonths), "1 month", "3 months", "6 months", "12 months")];
 
         var list = FuelShoppingList.Create(fleets, fuel, now, this.shoppingMonths);
         var count = list.Rows.Count + list.Omitted.Count;
         if (count == 0)
         {
-            PlannerUi.WrappedText("No farming submarines match this view. Try All fleets or clear the search.", PlannerUi.Muted);
+            PlannerUi.WrappedText("No farming submarines match this view. Show every FC in view options or clear the search.", PlannerUi.Muted);
             return;
         }
 
         ImGui.Spacing();
-        DrawFuelStorageNotice();
         using (this.typography.Heading())
         {
             PlannerUi.WrappedText(list.Rows.Count == 0 ? "Purchase estimate unavailable" : $"{list.Total:N0} tanks to buy",
-                list.Rows.Count == 0 ? PlannerUi.Amber : PlannerUi.Teal);
+                list.Rows.Count == 0 ? PlannerUi.Amber : PlannerTheme.Text);
         }
         var cutoff = now.ToUniversalTime().AddMonths(this.shoppingMonths);
-        PlannerUi.WrappedText($"{list.Rows.Count} of {count} matching farming FCs included · Departures before {cutoff.LocalDateTime:g}",
+        PlannerUi.WrappedText($"For {(list.Omitted.Count > 0 ? $"{list.Rows.Count} of {Kit.Count(count, "farming FC")}" : Kit.Count(count, "farming FC"))}, every departure until {PlannerTime.Day(cutoff, now)}.",
             list.Omitted.Count > 0 ? PlannerUi.Amber : PlannerUi.Muted);
         PlannerUi.WrappedText("Each FC keeps its own safety stock. Extra tanks stay with that FC.", PlannerUi.Muted);
         if (list.Rows.Count > 0)
@@ -49,9 +43,9 @@ public sealed partial class PlannerWindow
                 foreach (var row in list.Rows)
                 {
                     ImGui.Separator();
-                    PlannerUi.WrappedText($"{row.Fleet.DisplayName} · {row.TanksToBuy:N0} to buy", PlannerUi.Teal);
-                    PlannerUi.WrappedText($"{row.Fuel.HolderLabel} · {row.Fuel.Forecast.Reserve:N0} reserved");
-                    PlannerUi.WrappedText($"Refill before {ShoppingDeadline(row, now)}", FuelStatusColor(row.Fuel));
+                    PlannerUi.WrappedText($"{row.Fleet.DisplayName} · {row.TanksToBuy:N0} to buy");
+                    PlannerUi.WrappedText($"{row.Fuel.HolderLabel} · {row.Fuel.Forecast.Reserve:N0} safety stock", PlannerUi.Muted);
+                    PlannerUi.WrappedText($"Refill by: {ShoppingDeadline(row, now)}", FuelStatusColor(row.Fuel));
                 }
             }
             else DrawShoppingTable(list.Rows, now);
@@ -60,12 +54,12 @@ public sealed partial class PlannerWindow
         if (list.Omitted.Count == 0) return;
         ImGui.Spacing();
         ImGui.Separator();
-        ImGui.TextColored(PlannerUi.Amber, $"Excluded from total ({list.Omitted.Count})");
+        ImGui.TextColored(PlannerUi.Amber, $"Not in this total: {Kit.Count(list.Omitted.Count, "FC")}");
         foreach (var omitted in list.Omitted)
         {
             ImGui.Spacing();
             PlannerUi.WrappedText(omitted.Fleet.DisplayName);
-            var label = omitted.CheckStock ? "Update stock" : "FC Setup";
+            var label = omitted.CheckStock ? "Enter count" : "Fuel setup";
             PlannerUi.SameLineIfFits(label);
             if (ImGui.SmallButton($"{label}##shop-setup-{omitted.Fleet.FcIdKey}"))
                 RequestFcNavigation(omitted.Fleet.FcIdKey, PlannerPage.FcSetup, fuel: true);
@@ -75,19 +69,24 @@ public sealed partial class PlannerWindow
 
     private static string ShoppingDeadline(FuelShoppingRow row, DateTimeOffset now)
         => row.Fuel.Forecast.RefillBeforeUtc is { } time
-            ? time <= now ? "Now" : time.LocalDateTime.ToString("g")
-            : "Beyond forecast";
+            ? time <= now ? "Now" : PlannerTime.When(time, now)
+            : "Not soon";
 
     private static void DrawShoppingTable(IReadOnlyList<FuelShoppingRow> rows, DateTimeOffset now)
     {
         if (!ImGui.BeginTable("shop-purchases", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerV |
-                ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.NoSavedSettings)) return;
-        ImGui.TableSetupColumn("Refill before", ImGuiTableColumnFlags.WidthStretch, 1.15f);
-        ImGui.TableSetupColumn("FC · World", ImGuiTableColumnFlags.WidthStretch, 1.1f);
-        ImGui.TableSetupColumn("Fuel holder", ImGuiTableColumnFlags.WidthStretch, 1.6f);
-        ImGui.TableSetupColumn("Reserve", ImGuiTableColumnFlags.WidthStretch, .72f);
+                ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.PadOuterX | ImGuiTableFlags.NoSavedSettings)) return;
+        ImGui.TableSetupColumn("Refill by", ImGuiTableColumnFlags.WidthStretch, 1.15f);
+        ImGui.TableSetupColumn("FC", ImGuiTableColumnFlags.WidthStretch, 1.1f);
+        ImGui.TableSetupColumn("Carried by", ImGuiTableColumnFlags.WidthStretch, 1.6f);
+        ImGui.TableSetupColumn("Safety stock", ImGuiTableColumnFlags.WidthStretch, .72f);
         ImGui.TableSetupColumn("To buy", ImGuiTableColumnFlags.WidthStretch, .8f);
-        ImGui.TableHeadersRow();
+        ImGui.TableNextRow(ImGuiTableRowFlags.Headers);
+        DrawTableText("Refill by");
+        DrawTableText("FC");
+        DrawTableText("Carried by");
+        DrawTableText("Safety stock", rightAligned: true);
+        DrawTableText("To buy", rightAligned: true);
         foreach (var row in rows)
         {
             ImGui.TableNextRow();

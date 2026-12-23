@@ -36,8 +36,7 @@ public sealed partial class PlannerWindow
 
     private void OpenGlobalBalances()
     {
-        this.incomeFcScope = null;
-        this.expandIncomeFc = null;
+        this.incomeSearch = string.Empty;
         this.currentPage = PlannerPage.Income;
         if (this.configuration.IncomeDisplayMode == IncomeDisplayMode.Balances) return;
         this.configuration.IncomeDisplayMode = IncomeDisplayMode.Balances;

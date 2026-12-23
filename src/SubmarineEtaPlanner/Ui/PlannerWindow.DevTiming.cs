@@ -10,22 +10,27 @@ public sealed partial class PlannerWindow
     private const int DrawSamples = 200;
     private readonly double[] drawMilliseconds = new double[DrawSamples];
     private readonly long[] drawBytes = new long[DrawSamples];
-    private readonly HashSet<(PlannerPage, OperationsLayout, int)> reportedViews = [];
-    private (PlannerPage, OperationsLayout, int) sampledView;
+    private readonly HashSet<(PlannerPage, string, int)> reportedViews = [];
+    private (PlannerPage, string, int) sampledView;
     private int drawSample;
     private int drawFleetCount;
 
     private void RecordDevDraw(long start, long allocatedBefore)
     {
-        if (this.snapshot is not { IsRunning: false } || this.refreshTask is not null ||
-            this.currentPage is PlannerPage.Unlocks or PlannerPage.Settings ||
-            this.currentPage == PlannerPage.Income && this.configuration.IncomeDisplayMode != IncomeDisplayMode.History)
+        if (this.snapshot is not { IsRunning: false } || this.refreshTask is not null)
             return;
 
         var bytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
         var elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-        var count = this.currentPage == PlannerPage.FcSetup ? 1 : this.drawFleetCount;
-        var layout = this.currentPage == PlannerPage.Operations ? this.operationsLayout : default;
+        var count = this.currentPage is PlannerPage.FcSetup or PlannerPage.Unlocks ? 1 : this.drawFleetCount;
+        var layout = this.currentPage switch
+        {
+            PlannerPage.Operations => $"/{this.operationsLayout}",
+            PlannerPage.Income => $"/{this.configuration.IncomeDisplayMode}",
+            PlannerPage.Parts => $"/{this.partsView}",
+            PlannerPage.Settings => $"/{this.settingsView}",
+            _ => "",
+        };
         var key = (this.currentPage, layout, count);
         if (count == 0 || this.reportedViews.Contains(key)) return;
         if (key != this.sampledView)
@@ -40,7 +45,7 @@ public sealed partial class PlannerWindow
         Array.Sort(this.drawMilliseconds);
         Array.Sort(this.drawBytes);
         const int index = DrawSamples * 95 / 100 - 1;
-        var view = this.currentPage == PlannerPage.Operations ? $"Operations/{layout}" : this.currentPage.ToString();
+        var view = $"{this.currentPage}{layout}";
         Plugin.Log.Information("Dev draw {View}, {Count} visible FCs, {Samples} frames. P95 {Duration:F3} ms, {Allocation} managed bytes.",
             view, count, DrawSamples, this.drawMilliseconds[index], this.drawBytes[index]);
     }

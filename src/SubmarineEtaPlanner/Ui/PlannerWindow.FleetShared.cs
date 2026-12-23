@@ -8,8 +8,6 @@ namespace SubmarineEtaPlanner.Ui;
 
 public sealed partial class PlannerWindow
 {
-    private string fcPickerSearch = string.Empty;
-
     private EtaPlannerSnapshot? EnsureFleetSnapshot()
     {
         var dependency = this.getSubmarineTrackerState();
@@ -20,7 +18,7 @@ public sealed partial class PlannerWindow
                 "Install or enable Submarine Tracker to refresh fleet data. Existing results remain visible.", PlannerUi.Amber);
             if (ImGui.Button(dependency.IsInstalled ? "Open installed plugins" : "Find Submarine Tracker"))
                 this.openSubmarineTrackerInstaller(dependency.IsInstalled);
-            if (this.currentPage == PlannerPage.Operations && this.snapshot is null) DrawWatchlistShortcut();
+            if (this.currentPage is PlannerPage.Operations or PlannerPage.FcSetup && this.snapshot is null) DrawWatchlistShortcut();
             return this.snapshot;
         }
         if (this.snapshot is { Status: CalculationStatus.Failed } failed && this.refreshTask is null)
@@ -36,7 +34,7 @@ public sealed partial class PlannerWindow
             DrawDataSourceShortcut();
             if (!retained)
             {
-                if (this.currentPage == PlannerPage.Operations) DrawWatchlistShortcut();
+                if (this.currentPage is PlannerPage.Operations or PlannerPage.FcSetup) DrawWatchlistShortcut();
                 return null;
             }
         }
@@ -100,7 +98,7 @@ public sealed partial class PlannerWindow
             "all-fcs-hidden",
             FontAwesomeIcon.EyeSlash,
             "All free companies are hidden",
-            "Choose which tracked free companies should appear in the planner from FC Setup.",
+            "Choose which tracked free companies should appear in the planner from FC setup.",
             PlannerUi.Muted);
         if (ImGui.Button("Manage FC visibility"))
             this.currentPage = PlannerPage.FcSetup;
@@ -121,7 +119,7 @@ public sealed partial class PlannerWindow
             PlannerUi.Muted);
         foreach (var warning in currentSnapshot.Warnings.Distinct())
             PlannerUi.WrappedText(warning, PlannerUi.Amber);
-        if (this.currentPage is not (PlannerPage.FcSetup or PlannerPage.Inventory)) DrawWatchlistShortcut();
+        if (this.currentPage != PlannerPage.Parts) DrawWatchlistShortcut();
         PlannerUi.WrappedText("If SubmarineTracker already lists your submarines, check the database location in Settings.", PlannerUi.Muted);
         DrawDataSourceShortcut();
         return true;
@@ -130,60 +128,7 @@ public sealed partial class PlannerWindow
     private void DrawDataSourceShortcut()
     {
         if (ImGui.Button("Open data source settings"))
-        {
-            this.settingsSection = SettingsSection.DataSource;
-            OpenSettings();
-        }
-    }
-
-    private FcState? DrawFreeCompanyCombo(string id, IReadOnlyList<FcState> freeCompanies, FcState selected)
-    {
-        ImGui.SetNextItemWidth(Math.Min(420f * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X));
-        var preview = this.configuration.IsFcVisible(selected.FcIdKey)
-            ? selected.DisplayName : $"{selected.DisplayName} · Hidden";
-        if (!ImGui.BeginCombo($"Free company##{id}", preview, ImGuiComboFlags.HeightLarge))
-            return null;
-
-        var opening = ImGui.IsWindowAppearing();
-        if (opening)
-        {
-            this.fcPickerSearch = string.Empty;
-            ImGui.SetKeyboardFocusHere();
-        }
-        ImGui.SetNextItemWidth(-1);
-        var changed = ImGui.InputTextWithHint($"##{id}-search", "Search FC, world, or submarine…", ref this.fcPickerSearch, 100);
-        var search = this.fcPickerSearch.Trim();
-        FcState? requested = null;
-        // Scroll the options independently so the filter remains accessible in large fleets.
-        var height = ImGui.GetTextLineHeightWithSpacing() * Math.Min(8, freeCompanies.Count);
-        if (ImGui.BeginChild($"##{id}-choices", new Vector2(-1, height), false))
-        {
-            if (opening || changed) ImGui.SetScrollY(0);
-            var any = false;
-            foreach (var fc in freeCompanies)
-            {
-                if (!FleetPresentationFiltering.MatchesSearch(fc, search)) continue;
-                any = true;
-                var preferences = this.configuration.GetFcPreferences(fc.FcIdKey);
-                var prefix = preferences.Favorite ? "★ " : string.Empty;
-                var suffix = preferences.Hidden ? " · Hidden" : string.Empty;
-                if (ImGui.Selectable($"{prefix}{fc.DisplayName}{suffix}##select-{fc.FcIdKey}", fc.FcIdKey == selected.FcIdKey))
-                    requested = fc;
-            }
-            if (!any) ImGui.TextColored(PlannerUi.Muted, "No matching free companies.");
-        }
-        ImGui.EndChild();
-        if (requested is not null) ImGui.CloseCurrentPopup();
-        ImGui.EndCombo();
-        return requested;
-    }
-
-    private void DrawSearch(string hint) => DrawSearch("##fleet-search", hint, ref this.fcSearch);
-
-    private static void DrawSearch(string id, string hint, ref string search)
-    {
-        ImGui.SetNextItemWidth(Math.Min(290f * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X * 0.38f));
-        ImGui.InputTextWithHint(id, hint, ref search, 100);
+            OpenSettings(SettingsView.Advanced);
     }
 
     private bool IsFavorite(FcOperationalProjection projection)
@@ -200,14 +145,4 @@ public sealed partial class PlannerWindow
         }
         ImGui.TextUnformatted(text);
     }
-
-    private static void DrawCurrentBuild(CurrentBuildPresentation build)
-    {
-        ImGui.TextUnformatted(build.Code);
-        if (build.UnavailableReason is not null)
-            PlannerUi.Tooltip(build.UnavailableReason);
-    }
-
-    private static string FormatIncomeDate(DateTimeOffset? value)
-        => value is null ? "—" : value.Value.LocalDateTime.ToString("g");
 }

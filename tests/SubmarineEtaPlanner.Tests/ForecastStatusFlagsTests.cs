@@ -167,7 +167,7 @@ public sealed class ForecastStatusFlagsTests
         Assert.NotNull(result.Coverage.ConditionalRange);
         Assert.Null(result.CompletionForecast);
         Assert.Null(projection.CompletionP50AtUtc);
-        Assert.DoesNotContain("Likely", OperationsCompletionPresentation.Create(projection).Label);
+        Assert.DoesNotContain("range", ForecastExplanation.Of(projection));
         var sub = Assert.Single(result.PerSubResults);
         Assert.Equal(192, sub.Coverage?.Attempted);
         Assert.Equal(64, sub.Coverage?.Completed);
@@ -194,7 +194,7 @@ public sealed class ForecastStatusFlagsTests
         Assert.Null(result.Coverage.ConditionalRange);
         Assert.NotNull(result.CompletionForecast);
         Assert.NotNull(Assert.Single(result.PerSubResults).EtaForecast);
-        Assert.Contains("64 of 64", OperationsCompletionPresentation.Create(projection).Tooltip);
+        Assert.Contains("64 of 64", ForecastExplanation.Of(projection));
         Assert.Null(snapshot.IncompleteReason);
     }
 

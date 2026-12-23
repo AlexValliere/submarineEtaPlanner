@@ -81,7 +81,7 @@ public sealed class SubmarineTrackerStateReader(ISalvageValueCatalog? salvageVal
     public static string FormatMissingUnlockDataWarning(string freeCompanyTag)
         => $"Unlock data is missing for {freeCompanyTag}; its leveling ETA is incomplete.";
 
-    public string ResolveDatabasePath(EtaSettings settings)
+    public static string ResolveDatabasePath(EtaSettings settings)
     {
         if (!string.IsNullOrWhiteSpace(settings.SubmarineTrackerDatabasePathOverride))
             return Environment.ExpandEnvironmentVariables(settings.SubmarineTrackerDatabasePathOverride);

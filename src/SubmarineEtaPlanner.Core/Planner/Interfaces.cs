@@ -73,6 +73,9 @@ public interface IRouteSelectionCatalog
         IReadOnlyList<uint> route,
         SubmarineBuild build,
         IReadOnlySet<uint> unlockedPoints);
+
+    /// <summary>The order these stops are visited in, for a player who only picked the stops.</summary>
+    IReadOnlyList<uint> OrderStops(IReadOnlyList<uint> stops) => stops;
 }
 
 public interface IRouteSearchDiagnostics

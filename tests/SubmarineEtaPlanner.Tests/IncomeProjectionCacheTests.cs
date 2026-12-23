@@ -28,24 +28,18 @@ public sealed class IncomeProjectionCacheTests
     public void HistoryPromotesApproximationToExactEvenWhenRateDoesNotChange()
     {
         var cache = new IncomeProjectionCache();
-        var chartCache = new IncomeProjectionChartCache();
         var catalog = RankCatalog();
         var prefs = new Dictionary<string, FcPreferences>();
         var oldFc = Fc(1, Farmer(1, exact: 9, previous: 10, exactGil: 120_000));
         var newFc = Fc(1, Farmer(1, exact: 10, previous: 10, exactGil: 120_000));
         Assert.Equal(FcDataFingerprint.Create(oldFc), FcDataFingerprint.Create(newFc));
         var first = cache.Get([oldFc], prefs, Settings, catalog, catalog, Now).FreeCompanies[0];
-        var firstChart = chartCache.Get(true, first.Totals, IncomeProjectionHorizon.Days365, Now, TimeZoneInfo.Utc)!;
         var second = cache.Get([newFc], prefs, Settings, catalog, catalog, Now).FreeCompanies[0];
-        var secondChart = chartCache.Get(true, second.Totals, IncomeProjectionHorizon.Days365, Now, TimeZoneInfo.Utc)!;
         Assert.Equal(first.Totals.GilPerDay, second.Totals.GilPerDay);
-        Assert.True(first.Totals.IncludesApproximations);
-        Assert.False(second.Totals.IncludesApproximations);
+        Assert.Equal(1, first.Totals.ApproximateSubmarines);
+        Assert.Equal(0, second.Totals.ApproximateSubmarines);
         Assert.Equal(IncomeProjectionMatchKind.ExactStats, second.Submarines[0].Sample.MatchKind);
         Assert.Null(second.Submarines[0].Sample.ReferenceRank);
-        Assert.NotSame(firstChart, secondChart);
-        Assert.Equal(firstChart.EstimatedGil, secondChart.EstimatedGil);
-        Assert.False(secondChart.Totals.IncludesApproximations);
     }
 
     [Fact]
@@ -83,7 +77,7 @@ public sealed class IncomeProjectionCacheTests
         {
             var current = cache.Get(snapshot, prefs, Settings, catalog, catalog, Now.AddSeconds(1));
             Assert.Same(first, current);
-            var scoped = IncomeProjectionPresentation.Select(current, scope, id => id == "02");
+            var scoped = IncomeProjectionPresentation.Select(current, id => scope is null || id == scope, id => id == "02");
             Assert.All(scoped.SelectMany(fc => fc.Submarines), sub => Assert.Equal(10, sub.Sample.ReturnCount));
         }
         Assert.Equal(1, cache.BuildCount);
@@ -106,7 +100,7 @@ public sealed class IncomeProjectionCacheTests
         {
             var cached = cache.Get(source, preferences, Settings, catalog, catalog, Now.AddSeconds(10));
             Assert.Same(result, cached);
-            _ = IncomeProjectionPresentation.Select(cached, scope, id => id == "01");
+            _ = IncomeProjectionPresentation.Select(cached, id => scope is null || id == scope, id => id == "01");
         }
         Assert.Equal(1, cache.BuildCount);
         Assert.Equal(2, catalog.AnalysisCalls);

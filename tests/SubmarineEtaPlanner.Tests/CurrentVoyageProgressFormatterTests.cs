@@ -124,19 +124,6 @@ public sealed class CurrentVoyageProgressFormatterTests
     }
 
     [Fact]
-    public void MixedReturnsCountChecksSeparatelyFromConfirmedCollections()
-    {
-        var known = CreateSubmarine("Known", Now, [1], currentVoyageKnown: true);
-        var unconfirmed = CreateSubmarine("Unknown", Now.AddMinutes(-1), [], currentVoyageKnown: false, id: 2);
-        var summary = CurrentVoyageProgressFormatter.CreateForFc([known, unconfirmed], new TestCatalog(), Now);
-
-        Assert.Equal(2, summary.ReadyCount);
-        Assert.Equal(1, summary.CheckWorkshopCount);
-        Assert.Equal("1 ready to collect · 1 to check", summary.HeaderLabel);
-        Assert.Equal("Unknown", summary.Primary?.SubmarineName);
-    }
-
-    [Fact]
     public void MissingBuildKeepsKnownVoyageCountdownWithoutPercentage()
     {
         var submarine = CreateSubmarine(
@@ -164,12 +151,11 @@ public sealed class CurrentVoyageProgressFormatterTests
         var progress = CurrentVoyageProgressFormatter.Create(submarine, new TestCatalog(), Now);
 
         Assert.Equal(CurrentVoyageProgressState.Idle, progress.State);
-        Assert.False(progress.IsActive);
         Assert.Equal("—", progress.Countdown);
     }
 
     [Fact]
-    public void MissingReturnSentinelWithStaleRouteIsIdleAndExcludedFromFcSummary()
+    public void MissingReturnSentinelWithStaleRouteIsIdle()
     {
         var submarine = CreateSubmarine(
             "Nautilus",
@@ -178,13 +164,9 @@ public sealed class CurrentVoyageProgressFormatterTests
             currentVoyageKnown: true);
 
         var progress = CurrentVoyageProgressFormatter.Create(submarine, new TestCatalog(), Now);
-        var summary = CurrentVoyageProgressFormatter.CreateForFc([submarine], new TestCatalog(), Now);
 
         Assert.Equal(CurrentVoyageProgressState.Idle, progress.State);
-        Assert.False(progress.IsActive);
         Assert.Null(progress.ReturnAtUtc);
-        Assert.Empty(summary.Voyages);
-        Assert.Null(summary.Primary);
     }
 
     [Fact]
@@ -200,41 +182,6 @@ public sealed class CurrentVoyageProgressFormatterTests
         var progress = CurrentVoyageProgressFormatter.Create(submarine, new TestCatalog(), Now);
 
         Assert.Equal(CurrentVoyageProgressState.Underway, progress.State);
-        Assert.True(progress.IsActive);
-    }
-
-    [Fact]
-    public void FcSummaryPrioritizesReadyVoyagesOverFutureReturns()
-    {
-        var submarines = new[]
-        {
-            CreateSubmarine("Future", Now.AddMinutes(5), [1], currentVoyageKnown: true, id: 1),
-            CreateSubmarine("Ready B", Now.AddMinutes(-1), [1], currentVoyageKnown: true, id: 2),
-            CreateSubmarine("Ready A", Now.AddMinutes(-2), [1], currentVoyageKnown: true, id: 3),
-        };
-
-        var summary = CurrentVoyageProgressFormatter.CreateForFc(submarines, new TestCatalog(), Now);
-
-        Assert.Equal(2, summary.ReadyCount);
-        Assert.Equal("2 ready to collect", summary.HeaderLabel);
-        Assert.Equal("Ready A", summary.Primary?.SubmarineName);
-    }
-
-    [Fact]
-    public void FcSummaryChoosesEarliestReturnThenNameDeterministically()
-    {
-        var returnAt = Now.AddHours(4);
-        var submarines = new[]
-        {
-            CreateSubmarine("Zulu", returnAt, [1], currentVoyageKnown: true, id: 1),
-            CreateSubmarine("Alpha", returnAt, [1], currentVoyageKnown: true, id: 2),
-            CreateSubmarine("Later", returnAt.AddMinutes(1), [1], currentVoyageKnown: true, id: 3),
-        };
-
-        var summary = CurrentVoyageProgressFormatter.CreateForFc(submarines, new TestCatalog(), Now);
-
-        Assert.Equal("Alpha", summary.Primary?.SubmarineName);
-        Assert.Equal("Next return in 4h 0m", summary.HeaderLabel);
     }
 
     [Theory]

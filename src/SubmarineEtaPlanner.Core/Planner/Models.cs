@@ -312,8 +312,8 @@ public sealed record SimulationCoverage(
                 detail += $" {stop.Count} × {stop.Reason}";
             if (ConditionalRange is { } range)
                 detail += range.P10AtUtc == range.P90AtUtc
-                    ? $" Conditional estimate (completed simulations only) {range.P50AtUtc.LocalDateTime:g}."
-                    : $" Conditional range (completed simulations only) {range.P10AtUtc.LocalDateTime:g} – {range.P90AtUtc.LocalDateTime:g}.";
+                    ? $" Conditional estimate (completed simulations only) {PlannerTime.Stamp(range.P50AtUtc)}."
+                    : $" Conditional range (completed simulations only) {PlannerTime.Stamp(range.P10AtUtc)} – {PlannerTime.Stamp(range.P90AtUtc)}.";
             return detail;
         }
     }
@@ -462,8 +462,6 @@ public sealed record EtaSettings
 
     public bool ShowRouteDiagnostics { get; set; } = true;
 
-    public bool CompactOperationsRows { get; set; }
-
     public bool OptimizeExpPerHour { get; set; } = true;
 
     public UnknownCurrentVoyagePolicy UnknownCurrentVoyagePolicy { get; set; } = UnknownCurrentVoyagePolicy.WarnAndIgnore;
@@ -513,7 +511,6 @@ public sealed record EtaSettings
         PracticalMaxVoyageHours = PracticalMaxVoyageHours,
         TimeoutResultBehavior = TimeoutResultBehavior,
         ShowRouteDiagnostics = ShowRouteDiagnostics,
-        CompactOperationsRows = CompactOperationsRows,
         OptimizeExpPerHour = OptimizeExpPerHour,
         UnknownCurrentVoyagePolicy = UnknownCurrentVoyagePolicy,
         ManualCurrentRouteOverrides = ManualCurrentRouteOverrides.ToDictionary(pair => pair.Key, pair => pair.Value.ToList()),

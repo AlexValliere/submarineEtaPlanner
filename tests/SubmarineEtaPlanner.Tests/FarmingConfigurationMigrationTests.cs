@@ -12,14 +12,13 @@ public sealed class FarmingConfigurationMigrationTests
     [InlineData(2, IncomePeriod.Days90)]
     [InlineData(3, IncomePeriod.Lifetime)]
     [InlineData(4, IncomePeriod.Days365)]
-    public void SavedIncomePeriodSurvivesMigrationAndMissingViewDefaultsToFarming(int value, IncomePeriod expected)
+    public void SavedIncomePeriodSurvivesMigration(int value, IncomePeriod expected)
     {
         var config = JsonSerializer.Deserialize<Configuration>($$"""{ "IncomePeriod": {{value}} }""");
         Assert.NotNull(config);
         config.Migrate();
 
         Assert.Equal(expected, config.IncomePeriod);
-        Assert.Equal(IncomeView.Farming, config.IncomeView);
     }
 
     [Theory]

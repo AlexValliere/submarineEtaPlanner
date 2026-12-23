@@ -16,30 +16,32 @@
 - [ ] Cancel during route search, close the window, unload, and reload the plugin.
 - [ ] Test missing, disabled, and newly updated SubmarineTracker installations.
 - [ ] Test a stale database, active voyages, unknown routes, incomplete unlock data, per-FC timeout, and no-deadline mode.
-- [ ] Verify a timed-out FC shows the original forecast time only when inputs match. Change the target, cancel the refresh and check that no date from the previous target is shown.
+- [ ] Verify a timed-out FC keeps its date in Leveling, with the original forecast time in the opened row, only when inputs match. Change the target, cancel the refresh and check that no date from the previous target is shown.
 - [ ] Check that an idle paused submarine contributes no immediate action, and a paused voyage still appears in return and collection counts.
 - [ ] Verify 100% and 150% UI scaling at the minimum window size.
 - [ ] Confirm the displayed percentile and unlock assumptions remain understandable without reading the README.
-- [ ] Check Income History and Projection, including mixed roles, insufficient samples, partial totals, FC scope and saved display preferences. With no saved chart settings, History starts expanded and Projection starts collapsed.
-- [ ] At both scales, check the three Income views for aligned amounts and readable card captions. Expand similar and mixed fleets, open **Salvage dates**, and check that **Approx.** and **Partial** remain distinct in the same FC. Compare the summary counts to the FC and chart tooltips.
-- [ ] Check Income Balances with several characters in one FC, an FC change, an unobserved and an empty chest, chest closure, logout/reload persistence, partial coverage, and the aligned FC chest row. Verify a closed chest does not acquire a new observation timestamp.
-- [ ] In **Income → Balances**, include a logged-in character under **Unassigned wallets**. The header and overall total should increase by its gil once, with no change to individual FC totals. Hide all FCs and check that the wallet remains accessible. Restore visibility, exclude an FC wallet, and verify that the chest still counts and both choices survive a reload.
+- [ ] Check **Income → Earned** and **Forecast** with mixed roles, too few returns and FCs without farmers. The FC amounts should add up to the amount at the top, also while searching. Reload and check that the view, period, sort order and **Use returns from one rank lower** are kept.
+- [ ] At both scales and in the smallest window, check the three Income views for aligned amounts and readable chart dates. Point at FCs and bars, open an FC near the end of the list and check that its details scroll into view. Repeat with a gamepad or keyboard.
+- [ ] Check **Income → Balances** with several characters in one FC, an FC change, an unopened and an empty chest, chest closure, logout and reload. The amber line should name exactly what is missing. A closed chest must not get a new time under **Seen**.
+- [ ] In **Income → Balances**, tick **Count** for a logged-in character under **Characters without an FC**. The amount beside Income and the overall total should increase by its gil once, with no change to individual FC totals. Hide all FCs and check that the character remains accessible. Restore visibility, clear **Count** for a character in an FC, and verify that the chest still counts and both choices survive a reload.
 - [ ] Run `/seta balance-debug` on an associated and an unassigned character. Verify the character and observation time, failed association check, and world/FC values are printed in chat and the plugin log; logout should clear the current diagnostic sample.
 - [ ] Verify an empty FC name does not block association when the character is on its home world with an FC tag and nonzero FC ID. Confirm a previously unassigned wallet moves into the FC total without resetting balances.
 - [ ] With the window open, collect or send a submarine and verify the affected FC updates automatically about 10 seconds after SubmarineTracker saves, without a full recalculation. Confirm a cancelled refresh pauses automatic updates until the next manual refresh.
-- [ ] Forget an offline wallet in Income → Balances (FC and unassigned tables): confirm the modal, verify it leaves the totals and `gil-balances.json`, and that the logged-in character shows **Logged in** instead of **Forget**.
-- [ ] Confirm the sidebar shows `v1.2.21` and that the compact sidebar's ship-icon tooltip includes it.
-- [ ] Run the [Inventory checks](DEV_TESTING.md#inventory-checks-in-game) for bag and storage transfers, offline FC tags, starter fleets, farming builds and craft totals.
-- [ ] In **Unlocks**, hover and pin a sector, then switch between **Tree** and **Map**. Verify the selection stays pinned. Check **Remaining only** keeps departure sectors visible and the tree stays readable at narrow widths.
-- [ ] Compare staggered and simultaneous arrivals across two FCs. Check that **Returning within** matches upcoming returns in **Agenda**, including paused voyages, and that due arrivals move to **Ready now**.
-- [ ] Switch between **Time left** and **Local return** for voyages spanning midnight and trips over 24 hours. Check the expanded rows and Agenda show the preferred reading first. Verify consistent spacing and aligned columns at 150% scaling and check the preference survives a restart.
-- [ ] Toggle **Compact rows** in Operations and Settings → Display. Verify both controls agree, the choice survives a restart, and both time readings remain visible in expanded rows at 100% and 150% scaling.
-- [ ] Compare **Tanks to buy** in Operations and FC Setup for 1, 3, 6 and 12 months with the same saved settings. Verify stale stock or an incomplete farming route hides the estimates.
-- [ ] Check that **Shopping list** totals only eligible FCs for the selected period, lists exclusions and updates when you change the search or role filter. Check the **Check stock** shortcut and per-farmer collection delays.
-- [ ] Search for a fleet in Operations, open its setup, then go back. Verify the search and scroll position survive and that Leveling keeps a separate search.
+- [ ] Forget an offline character in **Income → Balances**, in an FC and without one: confirm the dialog, verify it leaves the totals and `gil-balances.json`, and that the button is unavailable for the logged-in character.
+- [ ] Confirm the sidebar shows `v1.2.21` and that the refresh button's tooltip includes it when the sidebar shows only icons.
+- [ ] Run the [Parts checks](DEV_TESTING.md#parts-checks-in-game) for bag and storage transfers, offline FC tags, starter fleets, farming builds and craft totals.
+- [ ] In **Unlocks**, compare the first lines with what the game shows for that FC. Click a sector, then switch between **Tree**, **Map** and **List** and verify it stays selected. Check that **Remaining only** keeps the sectors to visit and that the tree stays readable at narrow widths.
+- [ ] Compare staggered and simultaneous arrivals across two FCs. Check that both show at the right time in **Timeline**, including paused voyages, and that a due arrival joins the number under **Now**.
+- [ ] In **Fleet**, check that every number above the list matches the rows it leaves, that favorites stay inside their group, and that a collected or resent FC changes group after the update.
+- [ ] Check voyages spanning midnight and trips over 24 hours at 100% and 150% scaling. The list, expanded row and Timeline should give the same time.
+- [ ] Load a configuration saved by 1.2.21 with **Local return**, **Compact rows** and another sort order. The planner should open normally and keep the role filter and return window.
+- [ ] Compare the purchases in **Fuel to buy** and FC setup for 1, 3, 6 and 12 months with the same saved settings. Verify stale stock or an incomplete farming route hides the estimates.
+- [ ] Check that **Fuel to buy** totals only eligible FCs for the selected period, lists exclusions and updates when you change the search or role filter. Check the **Enter count** shortcut and per-farmer collection delays.
+- [ ] In **FC setup**, follow every line of an unfinished FC until its amber dot clears. Pin, change and unpin a route. Switch FC with unsaved edits and try all three choices. Forget an offline tank count.
+- [ ] Search for an FC in Fleet, open its setup, then go back. Verify the search and open row survive and that Leveling keeps a separate search.
 - [ ] A readable, empty SubmarineTracker database shows **No submarines tracked yet**. A missing or unreadable database shows **Fleet refresh failed** and keeps previously loaded fleets. Check **Retry refresh** after restoring the database.
 - [ ] Unload the plugin during a long multi-FC calculation and verify it unloads within about 2 seconds without errors in the plugin log.
-- [ ] Check the **Balance** shortcut at minimum window size and 150% scaling. Verify Operations filters do not change its total, hidden FCs are excluded, and clicking it clears an individual Income FC scope before opening Balances. Confirm wallet/chest tooltip values and unknown/zero/partial states agree with the Balances view.
+- [ ] Check the amount beside **Income** at 100% and 150% scaling. Verify Fleet filters do not change its total, hidden FCs are excluded, and clicking it opens Balances with an empty search. Confirm the tooltip values and the zero and partial (**+**) states agree with the Balances view, and that no amount appears before anything is recorded.
 
 ## Publishing
 

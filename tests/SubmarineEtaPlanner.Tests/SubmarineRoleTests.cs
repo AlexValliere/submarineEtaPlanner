@@ -66,15 +66,13 @@ public sealed class SubmarineRoleTests
         Assert.Equal(EffectiveSubmarineRole.Leveling, submarine.EffectiveRole);
         Assert.True(submarine.IsTargetComplete);
         Assert.Equal(RecommendedAction.TargetReached, submarine.Action);
-        Assert.Equal(0, fleet.ImmediateActionCount);
+        Assert.False(submarine.NeedsImmediateAction);
         Assert.Null(submarine.NextActionAtUtc);
-        Assert.Equal($"R{rank}", OperationsRankPresentation.Create(submarine).Label);
         Assert.Equal("—", submarine.ExpectedExpLabel);
         var row = CompactSubmarinePresentation.Create(submarine, fleet.State.Submarines[0], null);
         Assert.Equal("Target reached", row.ActionLabel);
         Assert.Null(row.Reason);
         Assert.Empty(row.NextRoute);
-        Assert.Contains("Target reached", CompactOperationalStatePresentation.Create(submarine, DateTimeOffset.UnixEpoch).Tooltip);
     }
 
     [Fact]
@@ -104,26 +102,11 @@ public sealed class SubmarineRoleTests
         Assert.All(projection.Submarines, submarine =>
         {
             Assert.Equal(RecommendedAction.Paused, submarine.Action);
-            Assert.Equal($"R{submarine.Rank}", OperationsRankPresentation.Create(submarine).Label);
             Assert.Equal("—", submarine.ExpectedExpLabel);
         });
         Assert.False(FleetPresentationFiltering.Includes(projection, FleetMode.Leveling));
         Assert.False(FleetPresentationFiltering.Includes(projection, FleetMode.Farming));
         Assert.True(FleetPresentationFiltering.Includes(projection, null));
-    }
-
-    [Theory]
-    [InlineData(1, 3, 0, "3 farming · 1 leveling")]
-    [InlineData(0, 2, 1, "2 farming · 1 paused")]
-    [InlineData(0, 4, 0, "4 farming")]
-    [InlineData(2, 0, 1, "2 leveling · 1 paused")]
-    public void RoleSummaryFormattingUsesDeterministicOrder(
-        int leveling,
-        int farming,
-        int paused,
-        string expected)
-    {
-        Assert.Equal(expected, FcRoleSummaryFormatter.Format(new FcRoleSummary(leveling, farming, paused)));
     }
 
     private static FcOperationalProjection CreateProjection(

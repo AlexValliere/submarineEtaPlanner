@@ -24,7 +24,7 @@ public sealed class IncomeProjectionConfigurationTests
     }
 
     [Fact]
-    public void VersionTwelveIncomeSettingsUpgradeWithIndependentChartDefaults()
+    public void VersionTwelveIncomeSettingsUpgrade()
     {
         var config = JsonSerializer.Deserialize<Configuration>("""
             {
@@ -40,62 +40,39 @@ public sealed class IncomeProjectionConfigurationTests
         Assert.Equal(EtaSettingsMigration.CurrentVersion, config.Version);
         Assert.Equal(IncomePeriod.Lifetime, config.IncomePeriod);
         Assert.Equal(IncomeSort.RecordedAverageGilPerDay, config.IncomeSort);
-        Assert.Equal(IncomeView.Leveling, config.IncomeView);
-        Assert.True(config.ShowIncomeChart);
-        Assert.False(config.ShowIncomeProjectionChart);
         Assert.False(config.Migrate());
     }
 
     [Fact]
-    public void ExistingConfigurationDefaultsToHistoryAndPreservesHistoryPreferences()
+    public void RemovedSettingsAreIgnoredAndTheOthersKept()
     {
         var config = JsonSerializer.Deserialize<Configuration>("""
-            { "Version": 13, "IncomePeriod": 2, "IncomeSort": 3, "IncomeView": 0, "ShowIncomeChart": false }
+            { "Version": 13, "IncomePeriod": 2, "IncomeSort": 3, "IncomeView": 0, "ShowIncomeChart": false,
+              "IncomeProjectionHorizon": 90, "ShowIncomeProjectionChart": true }
             """)!;
         config.Migrate();
         Assert.Equal(IncomeDisplayMode.History, config.IncomeDisplayMode);
-        Assert.Equal(IncomeProjectionHorizon.Days365, config.IncomeProjectionHorizon);
-        Assert.False(config.ShowIncomeProjectionChart);
         Assert.True(config.AllowPreviousRankIncomeApproximations);
         Assert.Equal(IncomePeriod.Days90, config.IncomePeriod);
         Assert.Equal(IncomeSort.FcName, config.IncomeSort);
-        Assert.Equal(IncomeView.AllFleets, config.IncomeView);
-        Assert.False(config.ShowIncomeChart);
+        var saved = JsonSerializer.Serialize(config);
+        foreach (var removed in new[] { "IncomeView", "ShowIncomeChart", "IncomeProjectionHorizon", "ShowIncomeProjectionChart" })
+            Assert.DoesNotContain(removed, saved);
     }
 
     [Fact]
     public void InvalidValuesNormalizeAndSavedProjectionPreferencesRoundTrip()
     {
-        var config = new Configuration { IncomeDisplayMode = (IncomeDisplayMode)99, IncomeProjectionHorizon = (IncomeProjectionHorizon)12 };
+        var config = new Configuration { IncomeDisplayMode = (IncomeDisplayMode)99 };
         Assert.True(config.Migrate());
         Assert.Equal(IncomeDisplayMode.History, config.IncomeDisplayMode);
-        Assert.Equal(IncomeProjectionHorizon.Days365, config.IncomeProjectionHorizon);
         config.IncomeDisplayMode = IncomeDisplayMode.Projection;
-        config.IncomeProjectionHorizon = IncomeProjectionHorizon.Days90;
-        config.ShowIncomeProjectionChart = true;
         config.AllowPreviousRankIncomeApproximations = false;
         var restored = JsonSerializer.Deserialize<Configuration>(JsonSerializer.Serialize(config))!;
         restored.Migrate(); // Deserialization restores the default dictionary comparer; migration normalizes it.
         Assert.False(restored.Migrate());
         Assert.Equal(IncomeDisplayMode.Projection, restored.IncomeDisplayMode);
-        Assert.Equal(IncomeProjectionHorizon.Days90, restored.IncomeProjectionHorizon);
-        Assert.True(restored.ShowIncomeProjectionChart);
         Assert.False(restored.AllowPreviousRankIncomeApproximations);
-        Assert.True(restored.ShowIncomeChart);
-    }
-
-    [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    [InlineData(false, false)]
-    public void ChartPreferencesRoundTripIndependently(bool history, bool projection)
-    {
-        var saved = new Configuration { ShowIncomeChart = history, ShowIncomeProjectionChart = projection };
-        var restored = JsonSerializer.Deserialize<Configuration>(JsonSerializer.Serialize(saved))!;
-        restored.Migrate();
-        Assert.Equal(history, restored.ShowIncomeChart);
-        Assert.Equal(projection, restored.ShowIncomeProjectionChart);
     }
 
     [Theory]

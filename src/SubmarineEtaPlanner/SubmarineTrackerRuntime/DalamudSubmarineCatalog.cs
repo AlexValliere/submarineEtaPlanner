@@ -525,6 +525,9 @@ public sealed class DalamudSubmarineCatalog :
         IReadOnlySet<uint> unlockedPoints)
         => this.routeValidator.ValidateOrdered(route, build, unlockedPoints, this.routeIndex.OrderedDistances, this);
 
+    public IReadOnlyList<uint> OrderStops(IReadOnlyList<uint> stops)
+        => this.routeIndex.OrderedDistances.FindOrder(stops) ?? stops;
+
     private CalculatedRouteData LoadCalculatedRoutes(string pluginDirectory)
     {
         var path = Path.Combine(pluginDirectory, "CalculatedData.msgpack");

@@ -1,12 +1,5 @@
 namespace SubmarineEtaPlanner.Planner;
 
-public enum IncomeView
-{
-    AllFleets,
-    Leveling,
-    Farming,
-}
-
 public enum IncomeSort
 {
     GrossGil = 0,
@@ -80,6 +73,5 @@ public sealed record IncomeSummaryMetrics(
     public int RecordedReturnCount { get; init; } = VoyageCount;
     public int AvailableFcCount { get; init; }
     public bool HistoryUnavailable => FcCount > 0 && AvailableFcCount == 0 && RecordedReturnCount == 0;
-    public bool HistoryPartial => !HistoryUnavailable && AvailableFcCount < FcCount;
     public double GilPerDay => RecordedAverageGilPerDay;
 }

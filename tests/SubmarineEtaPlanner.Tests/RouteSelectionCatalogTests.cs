@@ -32,13 +32,37 @@ public sealed class RouteSelectionCatalogTests
         Assert.Equal([1u, 2u], exact.Route);
         Assert.Equal(11, exact.CeruleumTanks);
         Assert.Equal(TimeSpan.FromHours(18), exact.Duration);
-        Assert.Equal("This ordered route is not available in the current voyage data.", Assert.Single(reverse.Errors));
+        Assert.Equal("Only the shortest order of these stops can be planned. Pin the route again in FC setup.", Assert.Single(reverse.Errors));
         Assert.Equal([2u, 1u], reverse.Route);
         Assert.Equal(11, reverse.CeruleumTanks);
         Assert.Equal(TimeSpan.FromHours(20), reverse.Duration);
         Assert.Equal("This route needs 150 range; the current build has 149.", Assert.Single(shortRange.Errors));
         Assert.Equal(11, shortRange.CeruleumTanks);
         Assert.Equal(TimeSpan.FromHours(18), shortRange.Duration);
+    }
+
+    [Fact]
+    public void StopsAreFoundInTheOnlyOrderTheDataHolds()
+    {
+        var distances = new OrderedRouteDistances([([4, 1, 5, 2, 3], 150u), ([1, 2], 40u)]);
+
+        Assert.Equal([4u, 1u, 5u, 2u, 3u], distances.FindOrder([1, 2, 3, 4, 5]));
+        Assert.Equal([4u, 1u, 5u, 2u, 3u], distances.FindOrder([4, 1, 5, 2, 3]));
+        Assert.Equal([1u, 2u], distances.FindOrder([2, 1]));
+        Assert.Null(distances.FindOrder([1, 3]));
+        Assert.Null(distances.FindOrder([]));
+        Assert.Null(distances.FindOrder([1, 2, 3, 4, 5, 6]));
+    }
+
+    [Fact]
+    public void RouteMissingInEveryOrderSaysSo()
+    {
+        var build = this.catalog.ResolveBuild("SSSS", 10);
+        var operations = new RouteOperationalCalculator(new Dictionary<uint, int>(), (_, _) => TimeSpan.FromHours(1));
+
+        var result = this.validator.ValidateOrdered([1, 2], build, new HashSet<uint> { 1, 2 }, new OrderedRouteDistances([]), operations);
+
+        Assert.Equal("This route is not in the voyage data.", Assert.Single(result.Errors));
     }
 
     [Fact]

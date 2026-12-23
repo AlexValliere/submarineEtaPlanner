@@ -6,7 +6,7 @@
 
 Plan your Free Company submarine fleets from one place. See what is ready to collect, what returns next, when leveling fleets should reach their target, how much your current farmers could earn, and how long your farming fuel will last.
 
-The **Balance** shortcut shows the last observed gil in selected character wallets and visible FC chests. Click it to open **Income → Balances**. If your main has no FC, log in once and check **Include** under **Unassigned wallets**. Operations filters do not change the total.
+The amount beside **Income** in the sidebar is the last observed gil in selected character wallets and visible FC chests. Click it to open **Income → Balances**. If your main has no FC, log in once and tick **Count** under **Characters without an FC**. Fleet filters do not change the total.
 
 **1.0.0 is the first stable release**, shaped by player use and in-game validation. The planner brings daily operations, progression, income, inventory, and fleet setup into a compact graphite-and-teal interface that adapts to your window size. Existing users keep their saved settings and fleet preferences when updating.
 
@@ -16,19 +16,19 @@ The planner uses local [Submarine Tracker](https://github.com/Infiziert90/Submar
 
 | View | What you can do |
 | --- | --- |
-| **Operations** | Check **Fleet rows** for actions, use **Agenda** to see returns in order, and plan tank purchases across FCs in **Shopping list**. |
-| **Leveling** | Forecast progress toward each FC's target rank, with routes, EXP, expected completion dates, and likely ranges. |
-| **Unlocks** | Trace discovery paths in the unlock tree, check which sectors to visit next, or switch to the geographical map. |
-| **Income** | Compare recorded salvage value, project 30/90/365-day earnings, and inspect separately recorded character wallets and FC chest gil. |
-| **Inventory** | Plan parts before buying an FC house. Get a combined craft list with each watched FC’s share after counting fitted parts, character bags, chest tabs and retainers. |
-| **FC Setup** | Choose visible FCs and favorites. Set targets, strategies, submarine roles, farming builds and routes, collection delays, and fuel reserves. |
-| **Settings** | Adjust global simulation, route, data-source, build-profile, calculation-limit, and display preferences. |
+| **Fleet** | See which character to visit next, what to do there and when everyone is back. Use **Timeline** to choose when the next round is worth it and **Fuel to buy** to plan tank purchases across FCs. |
+| **Leveling** | See how far each submarine is from its target rank and when each FC can start farming. Open one for every voyage on the way: route, unlocks, parts to change and EXP. |
+| **Unlocks** | See which sector to visit next, what that can discover and what it leads to. Follow the paths as a tree, on the sea map or in a list. |
+| **Income** | See what your returns earned and which FC brought it in, what your farmers should earn from here, and the gil on your characters and in your FC chests. |
+| **Parts** | See every part to craft on one board, each FC’s share of it, and which submarines can be refitted with what you already have in bags, FC chests and retainers. Plan parts before buying an FC house. |
+| **FC setup** | See which FCs still need something, and set each one’s submarine roles, farming routes, fuel, target, strategy and farming build. Choose favorites and hide FCs. |
+| **Settings** | Drag the target rank and see which submarines it moves, choose how routes are picked, and set which parts to fit at which rank. |
 
 Forecasts appear progressively as each FC finishes calculating. Unchanged fleets reuse their results, while missing data and uncertain unlocks remain clearly identified.
 
 ## Installation
 
-Requires **XIVLauncher with Dalamud**. Install and enable **Submarine Tracker** for fleet forecasts, ranks and fitted parts. Inventory plans work before Tracker has recorded any submarines.
+Requires **XIVLauncher with Dalamud**. Install and enable **Submarine Tracker** for fleet forecasts, ranks and fitted parts. Parts plans work before Tracker has recorded any submarines.
 
 1. Type `/xlsettings` in the FFXIV chat box.
 2. Open **Experimental** and scroll to **Custom Plugin Repositories**.
@@ -42,47 +42,49 @@ Requires **XIVLauncher with Dalamud**. Install and enable **Submarine Tracker** 
 https://alexvalliere.github.io/submarineEtaPlanner/repo.json
 ```
 
-If Submarine Tracker is unavailable, the planner keeps existing results visible, blocks fleet refreshes, and provides a shortcut to its installer page. The inventory watchlist and local part scans still work.
+If Submarine Tracker is unavailable, the planner keeps existing results visible, blocks fleet refreshes, and provides a shortcut to its installer page. **Parts** still works with the FCs you planned and the storage it has seen.
 
 ## Quick start
 
-**Starting a new FC?** Open `/seta` and go to **Inventory → Watchlist → Add current FC** on your home world. New FCs default to four submarines. Adjust the fleet size if needed, then choose **View parts**. You can also **Plan an FC by name** and link it to the real FC later. See [Planning a new fleet](docs/USER_GUIDE.md#planning-a-new-fleet).
+**Starting a new FC?** Open `/seta` and go to **Parts → Planned FCs → Add an FC** on your home world. New FCs default to four submarines. Click the places in its row to plan fewer, then see **To craft**. An FC that does not exist yet can be planned by name and linked to the real one later. See [Planning a new fleet](docs/USER_GUIDE.md#planning-a-new-fleet).
 
-1. Open `/seta` and review **Operations**. **Fleet rows** highlights returns, low fuel, stale stock and setup issues. **Agenda** shows ready submarines and the next 1, 2, 4, 8 or 24 hours of arrivals. Expand a row to check its routes.
-2. Open **FC Setup** and choose the FCs you want to see. Set each fleet's target and assign submarine roles. Visibility and favorites save automatically; target, strategy, and assignment edits use **Save changes**.
-3. For farming submarines, optionally pin a route, adjust each collection delay, choose a fuel source and set safety stock. Open **Operations → Shopping list** and choose 1, 3, 6 or 12 months to total purchases across matching FCs.
-4. Check **Leveling** for readiness forecasts, **Unlocks** for discovery paths, and **Income** for recorded salvage returns and current-farming income projections.
-5. Use **Settings** for global preferences. Select **Save changes** to apply staged edits or **Discard changes** to abandon them.
-6. Log in on each character on their home world to record their regular bags automatically. Open each FC chest tab and each retainer's inventory for a couple of seconds. Check **Inventory → Stored parts** for the counts. Choose **Next change → Missing only** to see which replacements you still need.
-7. Open **Inventory → Craft list** for combined quantities. Choose **Next change only** or **Full profile**, then **Copy list**. For an FC with a special farming build, choose **Farming build** in **FC Setup** or **Inventory → Watchlist** and select **Apply build**.
+1. Open `/seta` and start at the top of **Fleet**. **Ready now** lists the FCs worth a visit and who to log in as, followed by the ones due in your next 1, 2, 4, 8 or 24 hours. Click a row for the steps, routes, leveling date and fuel.
+2. Open **FC setup**. Pick an FC with an amber dot and follow the lines at its top. Set submarine roles and the target rank, then **Save**. The star and the eye, which choose your favorites and the FCs you see, save immediately.
+3. For farming submarines, click a route to pin another one, and check where the tank count comes from. Open **Fleet → Fuel to buy** and choose 1, 3, 6 or 12 months to total purchases across matching FCs.
+4. Check **Leveling** for when each FC can start farming, **Unlocks** for the sectors to visit next, and **Income** for what your returns earned and what your farmers should earn.
+5. Use **Settings** for what applies to every FC: the target rank, the strategy and the builds. Nothing changes until you choose **Save**, and **Discard** takes your edits back.
+6. Log in on each character on their home world to record their regular bags automatically. Open each FC chest tab and each retainer's inventory for a couple of seconds. Check **Parts → In storage** for the counts.
+7. Open **Parts → To craft** for what is still missing. Choose **Next change** or **Every change**, then **Copy list**. For an FC with a special farming build, pick its parts in **FC setup** or by opening its row in **Parts → Planned FCs**.
 
-New installations start with target rank **90**, **Recommended** leveling, FC-wide simulation, a **120-minute** collection delay, and a **20-second per-FC** calculation limit. Updates preserve existing settings. **Reset defaults** opens a confirmed, staged preview that you can review before saving.
+New installations start with target rank **90**, **Recommended** leveling, FC-wide simulation, a **120-minute** collection delay, and a **20-second per-FC** calculation limit. Updates preserve existing settings. **Reset everything** in **Settings** brings the defaults back, and you can look them over before saving.
 
 ### Reading the unlock tree
 
-**Unlocks** opens in **Tree** view. Follow the arrows from left to right, or from top to bottom in narrow windows. Amber arrows show discoveries you can attempt now. A cyan ring marks an attempt underway. **Remaining only** keeps the unfinished branches and the sectors you can visit to start them.
+The list at the top of **Unlocks** says where to go next. Each line gives the sector to visit, the one it can discover, what that leads to and whether a submarine is already on its way.
 
-Hover over a sector to trace its prerequisites. Click to pin the path, then click the sector again or click empty space to clear it. Switch to **Map** to see geographical positions with the same selection.
+Below it, follow the arrows from left to right, or from top to bottom in narrow windows. A solid teal sector can be discovered now and no submarine is trying yet. A small ship marks one that a submarine is trying to discover. **Remaining only** keeps the unfinished branches and the sectors you can visit to start them.
 
-When two sectors share a source, the remaining path repeats that source. On Map 5, **L → N, L → Q** means discover N from L first, then revisit L for a chance to discover Q.
+Point at a sector to see what it takes and trace the path to it. Click to keep it, then click it again or click empty space to clear it. **Map** shows the same sectors at their place in the sea, and **List** by name.
+
+When two sectors share a source, the remaining path repeats that source. On Map 5, **L → N, then L → Q** means discover N from L first, then revisit L for a chance to discover Q.
 
 ## Understanding the numbers
 
 - **Forecasts are estimates.** Unlocks use a configurable 33% discovery chance per eligible visit by default. Expected dates and likely ranges describe modeled outcomes; locked sectors are never guaranteed.
 - **Income is recorded gross salvage value.** It uses Submarine Tracker's local loot history and NPC sale prices. It is not net profit or proof of a sale, and missing history cannot be reconstructed.
-- **Income projections assume your current farming pace continues.** They use the last 90 days of matching history, require 10 returns, and can borrow matching samples from your other visible FCs. When exact history is insufficient, a saved toggle allows labelled approximations from the immediately previous rank. Partial coverage and approximations are identified separately; future leveling and expenses are excluded.
+- **The income forecast assumes your current farming pace continues.** It uses the last 90 days of matching history, requires 10 returns, and can borrow matching returns from your other visible FCs. **Use returns from one rank lower** keeps an estimate right after a rank up. Submarines without an estimate are named and not counted. Future leveling and expenses are excluded.
 - **Fuel runway is a projection.** It depends on your farming routes, collection delays, reserves, and last known stock. Fuel observations come from the character currently being played and remain available locally after switching characters.
-- **Balances are last observed snapshots.** Log in on each character and open each FC chest to record them. Use **Include** to choose which wallets count. Selected unassigned wallets contribute only to the overall balance. After transferring gil, update both sides of the transfer for an accurate total. Retainers are excluded.
+- **Balances are last observed snapshots.** Log in on each character and open each FC chest to record them. Use **Count** to choose which characters are part of the total. A character without an FC adds to the overall total only. After transferring gil, update both sides of the transfer for an accurate total. Retainers are excluded.
 
-See the [user guide](docs/USER_GUIDE.md) for detailed filters and save behavior, income-chart coverage, calculation limits, unlock probabilities, fuel observations, and data handling.
+See the [user guide](docs/USER_GUIDE.md) for detailed filters and save behavior, income history, calculation limits, unlock probabilities, fuel observations, and data handling.
 
 ## Chat commands
 
 | Command | Action |
 | --- | --- |
-| `/seta` | Toggle the planner on Operations. |
+| `/seta` | Toggle the planner on Fleet. |
 | `/seta settings` | Open Settings. |
-| `/seta refresh` | Open Operations and fully recalculate forecasts. |
+| `/seta refresh` | Open Fleet and fully recalculate forecasts. |
 | `/seta balance-debug` | Show the latest wallet-to-FC association diagnostic in chat and the plugin log. |
 | `/seta help` | List available commands. |
 
@@ -94,7 +96,7 @@ The planner reads Submarine Tracker's database from the standard XIVLauncher con
 pluginConfigs\SubmarineTracker\submarine-sqlite.db
 ```
 
-You can override the database path in **Settings → Data Source**.
+You can override the database path in **Settings → Advanced**.
 
 Report bugs or request features through [GitHub Issues](https://github.com/AlexValliere/submarineEtaPlanner/issues). Include the plugin version, any warning shown by the planner, and whether Submarine Tracker is installed and enabled.
 

@@ -18,29 +18,13 @@ public sealed class Configuration : IPluginConfiguration
 
     public OperationsView OperationsView { get; set; } = OperationsView.AllFleets;
 
-    public OperationsSort OperationsSort { get; set; } = OperationsSort.NextReturnActionsFirst;
-
-    public OperationsTimeMode OperationsTimeMode { get; set; } = OperationsTimeMode.TimeLeft;
-
     public int OperationsReturnWindowHours { get; set; } = OperationsReturnWindowPreferences.DefaultHours;
-
-    public LevelingSort LevelingSort { get; set; } = LevelingSort.FarmReadyEta;
-
-    public LevelingFilter LevelingFilter { get; set; } = LevelingFilter.All;
 
     public IncomePeriod IncomePeriod { get; set; } = IncomePeriod.Days30;
 
     public IncomeSort IncomeSort { get; set; } = IncomeSort.GrossGil;
 
-    public IncomeView IncomeView { get; set; } = IncomeViewPreferences.Default;
-
-    public bool ShowIncomeChart { get; set; } = true;
-
     public IncomeDisplayMode IncomeDisplayMode { get; set; } = IncomeDisplayMode.History;
-
-    public IncomeProjectionHorizon IncomeProjectionHorizon { get; set; } = IncomeProjectionHorizon.Days365;
-
-    public bool ShowIncomeProjectionChart { get; set; }
 
     public bool AllowPreviousRankIncomeApproximations { get; set; } = true;
 
@@ -137,21 +121,13 @@ public sealed class Configuration : IPluginConfiguration
     {
         var changed = false;
         if (!Enum.IsDefined(OperationsView) || OperationsView == global::SubmarineEtaPlanner.OperationsView.ReturningSoon) { OperationsView = global::SubmarineEtaPlanner.OperationsView.AllFleets; changed = true; }
-        if (!Enum.IsDefined(OperationsSort)) { OperationsSort = global::SubmarineEtaPlanner.OperationsSort.NextReturnActionsFirst; changed = true; }
-        if (!Enum.IsDefined(OperationsTimeMode)) { OperationsTimeMode = global::SubmarineEtaPlanner.OperationsTimeMode.TimeLeft; changed = true; }
         var normalizedReturnWindow = OperationsReturnWindowPreferences.Normalize(OperationsReturnWindowHours);
         if (OperationsReturnWindowHours != normalizedReturnWindow) { OperationsReturnWindowHours = normalizedReturnWindow; changed = true; }
-        if (!Enum.IsDefined(LevelingSort)) { LevelingSort = global::SubmarineEtaPlanner.LevelingSort.FarmReadyEta; changed = true; }
-        if (!Enum.IsDefined(LevelingFilter)) { LevelingFilter = global::SubmarineEtaPlanner.LevelingFilter.All; changed = true; }
         if (!Enum.IsDefined(IncomePeriod)) { IncomePeriod = global::SubmarineEtaPlanner.IncomePeriod.Days30; changed = true; }
         var normalizedIncomeSort = IncomeSortPreferences.Normalize(IncomeSort);
         if (IncomeSort != normalizedIncomeSort) { IncomeSort = normalizedIncomeSort; changed = true; }
-        var normalizedIncomeView = IncomeViewPreferences.Normalize(IncomeView);
-        if (IncomeView != normalizedIncomeView) { IncomeView = normalizedIncomeView; changed = true; }
         var normalizedIncomeMode = IncomeProjectionPreferences.Normalize(IncomeDisplayMode);
         if (IncomeDisplayMode != normalizedIncomeMode) { IncomeDisplayMode = normalizedIncomeMode; changed = true; }
-        var normalizedProjectionHorizon = IncomeProjectionPreferences.Normalize(IncomeProjectionHorizon);
-        if (IncomeProjectionHorizon != normalizedProjectionHorizon) { IncomeProjectionHorizon = normalizedProjectionHorizon; changed = true; }
         foreach (var key in FreeCompanyPreferences.Keys.ToArray())
         {
             var preferences = FreeCompanyPreferences[key];
@@ -179,7 +155,4 @@ public sealed class Configuration : IPluginConfiguration
 }
 
 public enum OperationsView { ReturningSoon = 0, AllFleets = 1, Leveling = 2, Farming = 3 }
-public enum OperationsSort { NextReturnActionsFirst, FarmReadyEta, FcName }
-public enum LevelingSort { FarmReadyEta, LowestRank, NextAction, FcName }
-public enum LevelingFilter { All, Actionable, Favorites }
 public enum IncomePeriod { Days7 = 0, Days30 = 1, Days90 = 2, Lifetime = 3, Days365 = 4 }

@@ -35,9 +35,8 @@ public sealed class FleetProjectionCacheTests
             Assert.Equal(expected.Submarines.ToArray(), projection.Submarines.ToArray());
             Assert.Equal(expected.EarliestFutureReturnAtUtc, projection.EarliestFutureReturnAtUtc);
             Assert.Equal(time < due ? 1 : 2, cache.BuildCount);
-            var summary = CurrentVoyageProgressFormatter.CreateForFc(projection.Submarines);
-            Assert.Equal(time < due ? 0 : 2, summary.ReadyCount);
-            Assert.Equal(time < due ? 0 : 1, summary.CheckWorkshopCount);
+            Assert.Equal(time < due ? 0 : 1, projection.Submarines.Count(sub => sub.State == OperationalState.ReadyToCollect));
+            Assert.Equal(time < due ? 0 : 1, projection.Submarines.Count(sub => sub.State == OperationalState.ReturnDue));
         }
         Assert.DoesNotContain(original.Submarines, sub => sub.IsReturnDue);
         Assert.DoesNotContain(Get(source, Now).Submarines, sub => sub.IsReturnDue);
@@ -49,10 +48,9 @@ public sealed class FleetProjectionCacheTests
     {
         var source = Snapshot(Sub(1, 0) with { ReturnAtUtc = Now.AddHours(2) });
         var window = TimeSpan.FromHours(1);
-        Assert.Empty(OperationsReturn.Agenda([Get(source, Now)], Now, window).Upcoming);
+        Assert.Equal(0, CompactInterfaceTests.Visit(Get(source, Now), now: Now).ReturningWithin(Now, window));
         var later = Now.AddHours(1);
-        var slot = Assert.Single(OperationsReturn.Agenda([Get(source, later)], later, window).Upcoming);
-        Assert.Equal("1h 0m", slot.TimeLeftLabel(later));
+        Assert.Equal(1, CompactInterfaceTests.Visit(Get(source, later), now: later).ReturningWithin(later, window));
         Assert.Equal(1, cache.BuildCount);
     }
 

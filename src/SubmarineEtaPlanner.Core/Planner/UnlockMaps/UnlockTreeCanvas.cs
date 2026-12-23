@@ -10,7 +10,7 @@ internal readonly record struct UnlockTreeCanvas(
         => Start + Step * (Vertical ? new Vector2(point.Row, point.Column) : new Vector2(point.Column, point.Row));
 
     public static UnlockTreeCanvas Fit(
-        UnlockTreeLayout layout, float width, float scale, Vector2 codeSize, Vector2 entrySize, Vector2 exitSize)
+        UnlockTreeLayout layout, float width, float height, float scale, Vector2 codeSize, Vector2 entrySize, Vector2 exitSize)
     {
         var radius = Math.Max(17f * scale, codeSize.Length() / 2 + 3f * scale);
         var padding = radius + 12f * scale;
@@ -23,16 +23,20 @@ internal readonly record struct UnlockTreeCanvas(
             // Leave room for the previous/next map label even on an outside branch.
             var side = Math.Max(padding, Math.Max(entrySize.X, exitSize.X) / 2 + 5f * scale);
             width = Math.Max(width, side * 2 + branches * (radius * 2 + 12f * scale));
-            var height = padding * 2 + entrySize.Y + exitSize.Y + depth * pitch;
-            return new(new(width, height), true, radius,
+            return new(new(width, padding * 2 + entrySize.Y + exitSize.Y + depth * pitch), true, radius,
                 new(branches == 0 ? width / 2 : side, padding + entrySize.Y),
                 new((width - side * 2) / Math.Max(1, branches), pitch));
         }
 
         var span = width - padding * 2 - entrySize.X - exitSize.X;
-        var rowSpacing = Math.Max(pitch, (branches < 4 ? 62f : 54f) * scale);
-        return new(new(width, padding * 2 + branches * rowSpacing), false, radius,
-            new(padding + entrySize.X + (depth == 0 ? span / 2 : 0), padding),
-            new(span / Math.Max(1, depth), rowSpacing));
+        // Rows move closer together before the tree needs to scroll, and sit in the middle when there is room to spare.
+        var roomy = Math.Max(pitch, 62f * scale);
+        var rowSpacing = branches == 0 ? roomy : Math.Clamp((height - padding * 2) / branches, radius * 2 + 11f * scale, roomy);
+        var used = padding * 2 + branches * rowSpacing;
+        // Few steps stay close together too. Across a whole window their arrows would be hard to follow.
+        var step = Math.Min(span / Math.Max(1, depth), 150f * scale);
+        return new(new(width, Math.Max(height, used)), false, radius,
+            new(padding + entrySize.X + (span - step * depth) / 2, padding + Math.Max(0, height - used) / 2),
+            new(step, rowSpacing));
     }
 }
