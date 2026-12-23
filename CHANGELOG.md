@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.3.0
+
+Every page is reworked around what to do next. Your settings, plans, favorites and recorded stock are kept.
 
 - **Fleet** replaces **Operations**. FCs are grouped by what happens next: **Ready now**, your return window, then **Later**. Each takes one line with its submarines in return order, when everyone is back, who to log in as and how many sends the fuel covers. Favorites stay at the top of their group.
 - Click an FC for what to do on that visit, each submarine's route, the leveling date and the fuel left. Hover for builds, exact times and purchase amounts.
