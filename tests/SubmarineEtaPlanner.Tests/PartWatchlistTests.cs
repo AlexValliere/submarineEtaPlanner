@@ -39,6 +39,26 @@ public sealed class PartWatchlistTests
     }
 
     [Fact]
+    public void ForecastsGetThePlannedNumberOfEveryTrackedFc()
+    {
+        var list = new PartWatchlist();
+        Assert.Equal(PartWatchlist.DefaultFleetSize, list.FleetSizeOfNewFcs);
+        list.Sync([Tracker(42, 1), Tracker(43, 2)]);
+        list.AddPlan("Manual", "World", 2);
+        var (kept, removed) = (Tracker(42, 1).FcIdKey, Tracker(43, 2).FcIdKey);
+        list.Watch(list.Companies.Single(company => company.FcIdKey == kept), 3);
+        list.Remove(list.Companies.Single(company => company.FcIdKey == removed));
+
+        // An FC off the list has no plan, so nothing is added to it. A name without an FC has no forecast.
+        var sizes = list.PlannedFleetSizes();
+        Assert.Equal([(kept, 3), (removed, 0)], sizes.Select(item => (item.Key, item.Value)).OrderByDescending(item => item.Value));
+        Assert.Equal(3, sizes[kept.ToLowerInvariant()]);
+
+        list.AutoWatchNewFcs = false;
+        Assert.Equal(0, list.FleetSizeOfNewFcs);
+    }
+
+    [Fact]
     public void RemovedCompanyStaysRemovedAfterRestartRenameAndDifferentTrackerEncoding()
     {
         var config = new Configuration();

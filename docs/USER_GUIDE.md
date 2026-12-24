@@ -14,7 +14,7 @@ The sidebar opens every page and shows what needs you: the FCs ready for a visit
 
 The bottom of the sidebar shows how recent the forecasts are, with a button to recalculate or stop. Hover it for the full explanation. The installed version is below it, or in that tooltip when only icons are shown. Include this version in bug reports.
 
-Until SubmarineTracker has recorded at least one FC's submarines, fleet pages show **No submarines tracked yet** with any database warning. You can still [plan parts](#planning-a-new-fleet). If SubmarineTracker already lists your submarines, check **Settings → Advanced**.
+Until SubmarineTracker has recorded at least one FC's submarines, fleet pages show **No submarines tracked yet** with any database warning. You can still [plan parts](#planning-a-new-fleet). If SubmarineTracker already lists your submarines, check **Settings → Advanced**. It shows the file the planner reads: the one in SubmarineTracker's folder, next to the planner's own, on Windows, Linux, Steam Deck and Mac alike.
 
 The amount beside **Income** combines selected character wallets and FC chests across visible FCs with any unassigned wallets you include. A **+** means some amounts are missing. Hidden FCs stay excluded. Searches and filters leave this total unchanged. Click the amount to open **Income → Balances**, or hover it for separate wallet and chest amounts and the oldest count. It appears once something has been recorded and is hidden in the narrow sidebar. Recalculating forecasts does not make an offline wallet or closed chest current.
 
@@ -175,9 +175,11 @@ The changes below your target rank are about leveling, so farmers keep the parts
 
 ## Leveling
 
-Each FC has a line from rank 1 to its target, with a dot for every leveling submarine. The bar is solid up to the slowest one, because the FC is ready to farm when that one arrives. A teal dot can be collected or sent now, and an amber one needs a check in the workshop. Hover the dots for names, ranks and return times.
+Each FC has a line from rank 1 to its target, with a dot for every leveling submarine. The bar is solid up to the slowest one you have. The FC is ready to farm when the last one arrives, and that can be one you still have to build. A teal dot can be collected or sent now, and an amber one needs a check in the workshop. Hover the dots for names, ranks and return times.
 
 **Ready to farm** is the date by which half of the simulations have everyone at the target. The dates below it are the likely range. While a new forecast is calculated, the last date stays and the line below says so. FCs are listed by that date, with favorites on top. An FC with its own target rank shows it on the line, and opening the FC names its own strategy.
+
+The date also waits for submarines the FC does not have yet, up to the number in **Parts → Planned FCs**, which is four unless you changed it. They are the outlined dot marked **new** at rank 1. The word is left out while a submarine is still near that rank. Open the FC to see when each slot opens and when its submarine reaches the target. The forecast builds it on the visit that opens the slot, at rank 1, and sends it at once. If you keep an FC at three submarines, choose **Change how many are planned** and click its fourth place, which takes the planned one away. A slot that does not open before the others are done is left out of the date, and a line says so. Once every submarine the FC has is at the target it can start farming, and the date no longer waits for one you have not built. Fuel and the income forecast count a new submarine once SubmarineTracker sees it.
 
 Click an FC for its submarines, slowest first, with their next route, date and voyages left. Click a submarine for the voyages to its target:
 
@@ -193,7 +195,11 @@ In **FC setup → Submarines**, the **Automatic** role levels a submarine below 
 
 A submarine set to **Leveling** that is at or above the target has no action in port, like a paused one. A known voyage still appears in the return list and shows **Collect only** when ready.
 
-**Settings → Longest voyage** applies to every strategy, also to an FC with its own. Earlier versions kept one limit for **Recommended** and one for **Custom**. If yours differ, a line below the setting says so, and your next choice there changes both.
+**Settings → Longest voyage** is for leveling, with every strategy, also for an FC with its own. Farming routes are the ones you choose, at any length. A limit costs days: the routes with the most EXP per hour often take 30 to 45 hours. From rank 1 to 90, four submarines need about 100 days with any length or 48 hours, 110 with 36, 122 with 30 and 145 with 24.
+
+Some sectors are too far for a short limit. **Voyages that unlock → May take longer**, the default, lets a voyage go over the limit when no voyage within it reaches the sector it is sent to. It takes the best route in the next 12 hours, or the 12 after that if it has to. With 24 hours these voyages take up to 36, about 30 of the 540 voyages to rank 90. **Keep the limit** leaves those sectors closed until a submarine is fast enough for them. With 24 hours the fleet then stays on the first map and needs about 240 days. The settings page says how many sectors are too far when they open and until which rank. Point at the line for the list.
+
+Earlier versions kept one limit for **Recommended** and one for **Custom**. If yours differ, a line below the setting says so, and your next choice there changes both.
 
 Voyages left include a known voyage in progress until SubmarineTracker records collection.
 
@@ -350,7 +356,7 @@ With four planned submarines and an SSSS starting build, you need four Shark hul
 
 Open a row and choose **Remove from the list** to take an FC off it, across refreshes and restarts. Its storage counts and SubmarineTracker's data stay, and you can add it again. A plan by name is deleted instead.
 
-These choices save immediately. Planned submarines affect Parts only. FCs hidden in **FC setup** are not counted until you open their row and choose **Show it on every page**.
+These choices save immediately. Planned submarines count in **Parts** and in the date an FC is [ready to farm](#leveling). FCs hidden in **FC setup** are not counted until you open their row and choose **Show it on every page**.
 
 ### Keeping an FC's current builds
 

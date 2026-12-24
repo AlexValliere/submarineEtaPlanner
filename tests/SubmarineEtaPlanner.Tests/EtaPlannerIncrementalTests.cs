@@ -360,6 +360,39 @@ public sealed class EtaPlannerIncrementalTests
     }
 
     [Fact]
+    public void ChangingThePlannedNumberOnlyRecalculatesFcsThatMissSubmarines()
+    {
+        var now = DateTimeOffset.UnixEpoch.AddDays(100);
+        var reader = new MutableStateReader([CreateFc(1, 50, now.AddDays(1)), CreateFc(2, 60, now.AddDays(1))]);
+        var simulator = new RecordingSimulator();
+        var service = new EtaPlannerService(reader, simulator);
+        PlannerCalculationRequest Planned(int first, int second) => PlannerCalculationRequest.FromGlobalSettings(Settings()) with
+        {
+            PlannedFleetSizes = new Dictionary<string, int> { ["01"] = first, ["02"] = second },
+        };
+        var before = service.Calculate(Planned(1, 1), now, CancellationToken.None);
+        Assert.Equal([0, 0], simulator.NewSubmarines);
+        // Fewer than it has is the same as none missing.
+        Assert.True(ForecastSnapshotPolicy.Matches(before, Planned(0, 1), 149));
+        Assert.False(ForecastSnapshotPolicy.Matches(before, Planned(1, 4), 149));
+        // An FC that is not calculated does not ask for it over and over.
+        Assert.True(ForecastSnapshotPolicy.Matches(before, Planned(1, 4) with { HiddenFreeCompanyIds = new HashSet<string> { "02" } }, 149));
+        Assert.Equal("01", Convert.ToHexString(Assert.Single(ForecastSnapshotPolicy.ForSettings(before, Planned(1, 4), 149).Results).FcId));
+
+        // Changed back before the calculation got to it: the forecast that was hidden still has to come back.
+        var hidden = ForecastSnapshotPolicy.ForSettings(before, Planned(1, 4), 149);
+        Assert.False(ForecastSnapshotPolicy.Matches(hidden, Planned(1, 1), 149));
+        Assert.False(ForecastSnapshotPolicy.Matches(ForecastSnapshotPolicy.ForSettings(hidden, Planned(1, 4), 149), Planned(1, 1), 149));
+
+        simulator.Calls.Clear();
+        simulator.NewSubmarines.Clear();
+        var after = service.Calculate(Planned(1, 4), now.AddMinutes(5), CancellationToken.None, previousSnapshot: hidden, refreshMode: ForecastRefreshMode.Incremental);
+        Assert.Equal(["02"], simulator.Calls);
+        Assert.Equal([3], simulator.NewSubmarines);
+        Assert.True(ForecastSnapshotPolicy.Matches(after, Planned(1, 4), 149));
+    }
+
+    [Fact]
     public void AssignmentChangeInvalidatesPerFcCalculationFingerprint()
     {
         var now = DateTimeOffset.UnixEpoch.AddDays(100);
@@ -630,6 +663,8 @@ public sealed class EtaPlannerIncrementalTests
 
         public List<IReadOnlySet<long>> Scopes { get; } = [];
 
+        public List<int> NewSubmarines { get; } = [];
+
         public bool ReturnPartial { get; set; }
         public bool TimedOut { get; set; }
 
@@ -684,6 +719,7 @@ public sealed class EtaPlannerIncrementalTests
             CancellationToken cancellationToken)
         {
             Scopes.Add(scope.TargetSubmarineIds);
+            NewSubmarines.Add(scope.NewSubmarines);
             return Simulate(fc, settings, now, deadlineUtc, cancellationToken);
         }
     }

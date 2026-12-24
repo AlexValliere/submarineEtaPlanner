@@ -64,6 +64,10 @@ public sealed class EtaSimulator(
         if (targetIds.Count == 0)
             return CreateNoTargetResult(fc, settings, now);
 
+        var trialScope = new EtaSimulationScope(targetIds)
+        {
+            NewSubmarines = Math.Clamp(scope.NewSubmarines, 0, Math.Max(0, FcState.MaximumSubmarines - fc.Submarines.Count)),
+        };
         var probability = Math.Clamp(settings.UnlockSuccessProbability, 0.01, 1.0);
         var trials = new List<EtaResult>(TargetProbabilitySamples);
         var stoppedByDeadline = false;
@@ -80,7 +84,7 @@ public sealed class EtaSimulator(
             var trial = SimulateTrial(
                 fc,
                 settings,
-                new EtaSimulationScope(targetIds),
+                trialScope,
                 now,
                 deadlineUtc,
                 cancellationToken,
@@ -99,7 +103,7 @@ public sealed class EtaSimulator(
             }
         }
 
-        return AggregateProbabilityTrials(fc, settings, now, trials, stoppedByDeadline);
+        return AggregateProbabilityTrials(fc, settings, now, trials, stoppedByDeadline, trialScope.NewSubmarines);
     }
 
     private EtaResult SimulateOptimistic(
@@ -154,6 +158,45 @@ public sealed class EtaSimulator(
             trialTimedOut |= trial.TimedOut;
         }
 
+        // On its own as well: each one starts on the first visit on which any of the others opens a slot for it.
+        var newSubmarines = new List<NewSubmarineForecast>();
+        if (scope.NewSubmarines > 0)
+        {
+            var free = unlockGraph.CountOpenSlots(fc.ExploredPoints) - fc.Submarines.Count;
+            var opened = allMilestones
+                .Where(milestone => milestone.Kind == UnlockMilestoneKind.SubmarineSlotUnlocked)
+                .GroupBy(milestone => milestone.UnlockedPoint)
+                .Select(slot => slot.Min(milestone => milestone.ReturnAtUtc))
+                .Order()
+                // Fewer slots than submarines means that visits are missing from the data: these slots are in use.
+                .Skip(Math.Max(0, -free));
+            foreach (var builtAt in Enumerable.Repeat(now, Math.Max(0, free)).Concat(opened).Take(scope.NewSubmarines))
+            {
+                var submarine = CreateNewSubmarine(fc, fc.Submarines.Count + newSubmarines.Count + 1, settings);
+                // The slot is only open because of what the others found by then, so that is open to the new one as well.
+                var found = allMilestones.Where(milestone => milestone.ReturnAtUtc <= builtAt)
+                    .ToLookup(milestone => milestone.Kind, milestone => milestone.UnlockedPoint);
+                var trial = SimulateFleet(
+                    fc with
+                    {
+                        Submarines = [submarine],
+                        UnlockedPoints = fc.UnlockedPoints.Concat(found[UnlockMilestoneKind.SectorUnlocked]).ToHashSet(),
+                        ExploredPoints = fc.ExploredPoints.Concat(found[UnlockMilestoneKind.SectorExplored]).ToHashSet(),
+                    },
+                    settings,
+                    new EtaSimulationScope(new HashSet<long> { submarine.SubmarineId }),
+                    builtAt,
+                    deadlineUtc,
+                    cancellationToken,
+                    unlockSucceeded,
+                    fleetRouteSelection: false);
+                newSubmarines.Add(CreateNewSubmarineForecast(trial.PerSubResults.Single(), builtAt));
+                allPlans.AddRange(trial.PlannedRoutes);
+                warnings.AddRange(trial.Warnings);
+                trialTimedOut |= trial.TimedOut;
+            }
+        }
+
         var distinctMilestones = allMilestones.Distinct().ToArray();
         results.AddRange(fc.Submarines
             .Where(submarine => !targetIds.Contains(submarine.SubmarineId))
@@ -174,7 +217,8 @@ public sealed class EtaSimulator(
             distinctMilestones,
             warnings,
             timeLimitReason,
-            timedOut: timeLimitReason is not null || trialTimedOut);
+            timedOut: timeLimitReason is not null || trialTimedOut,
+            newSubmarines);
     }
 
     private EtaResult SimulateFleet(
@@ -210,6 +254,8 @@ public sealed class EtaSimulator(
         // Explicit reasons a submarine stopped before its target; warnings stay display-only.
         var perSubIncompleteReasons = new Dictionary<long, string>();
         string? timeLimitReason = null;
+        var newStates = new List<(MutableSubState State, DateTimeOffset BuiltAtUtc)>();
+        var awaited = targetIds.ToHashSet();
 
         foreach (var state in states.Values)
         {
@@ -257,7 +303,8 @@ public sealed class EtaSimulator(
             queue.Enqueue(state.Source.SubmarineId, state.NextAvailableAt);
         }
 
-        while (queue.Count > 0 && targetIds.Any(targetId => !finished.Contains(targetId)))
+        foreach (var submarineId in BuildInOpenSlots(now)) queue.Enqueue(submarineId, now);
+        while (queue.Count > 0 && awaited.Any(targetId => !finished.Contains(targetId)))
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (IsTimedOut(deadlineUtc))
@@ -323,6 +370,7 @@ public sealed class EtaSimulator(
                 readyToDispatch.Add(submarineId);
             }
 
+            readyToDispatch.AddRange(BuildInOpenSlots(eventAt));
             foreach (var submarineId in readyToDispatch)
             {
                 var mutable = states[submarineId];
@@ -349,7 +397,7 @@ public sealed class EtaSimulator(
                 {
                     var limit = settings.GetEffectiveDurationLimitHours();
                     var warning = limit > 0
-                        ? $"No valid route found for {mutable.Source.Name} within the {limit}-hour limit. Check the duration cap in Routes, the build and unlocked sectors."
+                        ? $"No valid route found for {mutable.Source.Name} within the {limit}-hour limit. Check the longest voyage in Settings, the build and unlocked sectors."
                         : $"No valid route found for {mutable.Source.Name}. Check the build and unlocked sectors.";
                     warnings.Add(warning);
                     perSubWarnings[submarineId].Add(warning);
@@ -382,7 +430,43 @@ public sealed class EtaSimulator(
             }
         }
 
-        var results = states.Values.Select(state =>
+        return CreateEtaResult(
+            fc,
+            settings,
+            targetIds,
+            now,
+            states.Values.Where(state => newStates.All(item => item.State != state)).Select(CreateResult).ToArray(),
+            plans,
+            unlockState.UnlockMilestones,
+            warnings,
+            timeLimitReason,
+            timedOut: timeLimitReason is not null,
+            newStates.Select(item => CreateNewSubmarineForecast(CreateResult(item.State), item.BuiltAtUtc)).ToArray());
+
+        // The slot is found when the voyage is collected, so the new submarine is built and sent on the same visit.
+        IReadOnlyList<long> BuildInOpenSlots(DateTimeOffset at)
+        {
+            if (newStates.Count >= scope.NewSubmarines) return [];
+            var built = new List<long>();
+            var open = unlockGraph.CountOpenSlots(unlockState.ExploredPoints);
+            while (newStates.Count < scope.NewSubmarines && states.Count < open)
+            {
+                var submarine = CreateNewSubmarine(fc, states.Count + 1, settings);
+                var state = new MutableSubState(submarine, at, submarine.Rank, submarine.CurrentExp, submarine.NextLevelExp, includedInLevelingTarget: true)
+                {
+                    CurrentVoyageApplied = true,
+                };
+                states.Add(submarine.SubmarineId, state);
+                perSubPlans.Add(submarine.SubmarineId, []);
+                perSubWarnings.Add(submarine.SubmarineId, []);
+                awaited.Add(submarine.SubmarineId);
+                newStates.Add((state, at));
+                built.Add(submarine.SubmarineId);
+            }
+            return built;
+        }
+
+        PerSubEtaResult CreateResult(MutableSubState state)
         {
             if (!state.IncludedInLevelingTarget)
             {
@@ -433,20 +517,28 @@ public sealed class EtaSimulator(
                 CurrentVoyageUnknown = state.Source.HasUnconfirmedVoyage,
                 IncludedInLevelingTarget = true,
             };
-        }).ToArray();
-
-        return CreateEtaResult(
-            fc,
-            settings,
-            targetIds,
-            now,
-            results,
-            plans,
-            unlockState.UnlockMilestones,
-            warnings,
-            timeLimitReason,
-            timedOut: timeLimitReason is not null);
+        }
     }
+
+    /// <summary>The next submarine of the FC as it leaves the workshop. Its number keeps it apart from recorded ones, which never have a negative ID.</summary>
+    private SubmarineState CreateNewSubmarine(FcState fc, int number, EtaSettings settings) => new(
+        fc.FcId,
+        -number,
+        $"Submarine {number}",
+        1,
+        0,
+        catalog.ApplyExp(1, 0, 0, settings.TargetRank).NextLevelExp,
+        SubmarineBuildParts.Empty,
+        DateTimeOffset.MinValue,
+        [],
+        false,
+        []);
+
+    private static NewSubmarineForecast CreateNewSubmarineForecast(PerSubEtaResult result, DateTimeOffset builtAt)
+        => new((int)-result.SubmarineId, builtAt, result.IsComplete ? result.EtaAtUtc : null, result.VoyageCount)
+        {
+            IncompleteReason = result.IncompleteReason,
+        };
 
     private PendingVoyage CreatePendingVoyage(
         RouteCandidate route,
@@ -468,7 +560,8 @@ public sealed class EtaSimulator(
             route.DurationCapApplied,
             IsCurrentVoyage: false,
             ReservedUnlockTargets: route.UnlockTargets,
-            UnlockObjective: route.UnlockObjective);
+            UnlockObjective: route.UnlockObjective,
+            LongerThanLimit: route.LongerThanLimit);
     }
 
     private VoyagePlan? CompletePendingVoyage(
@@ -527,6 +620,7 @@ public sealed class EtaSimulator(
             pending.PerVoyageDuration)
         {
             UnlockObjective = pending.UnlockObjective,
+            LongerThanLimit = pending.LongerThanLimit,
         };
     }
 
@@ -634,25 +728,38 @@ public sealed class EtaSimulator(
         EtaSettings settings,
         DateTimeOffset now,
         IReadOnlyList<EtaResult> trials,
-        bool stoppedByDeadline)
+        bool stoppedByDeadline,
+        int newSubmarines = 0)
     {
         if (trials.Count == 0)
             throw new InvalidOperationException($"No probability samples were produced for {fc.DisplayName}.");
 
+        // A slot that only a few of the simulations open says nothing about the usual course.
+        var shown = trials
+            .SelectMany(result => result.NewSubmarines)
+            .GroupBy(item => item.Number)
+            .Count(group => group.Count() * 2 >= trials.Count);
+        // The date of the FC is the one of the submarines that are shown. Simulations without all of them would make it
+        // earlier than the date of the last one, and submarines that are not shown would make it later.
+        trials = trials.Select(result => KeepNewSubmarines(result, shown)).ToArray();
         var completed = trials.Where(result => result.IsComplete).OrderBy(result => result.FcCompletionAtUtc).ToArray();
+        var sameFleet = completed.Where(result => result.NewSubmarines.Count == shown).ToArray();
+        if (sameFleet.Length == 0) sameFleet = completed;
         var completedRange = completed.Length == 0
             ? null
-            : CreatePercentiles(completed.Select(result => result.FcCompletionAtUtc), completed.Length);
+            : CreatePercentiles(sameFleet.Select(result => result.FcCompletionAtUtc), completed.Length);
         var timedOut = stoppedByDeadline || trials.Any(trial => trial.TimedOut);
         var coverage = DescribeCoverage(trials.Count, completedRange,
             trials.Where(trial => !trial.IsComplete).Select(trial => trial.IncompleteReason));
         var complete = !timedOut && completed.Length == trials.Count && completed.Length >= MinimumProbabilitySamples;
+        // Every date comes from the same simulations as the date of the FC, so that none of them can be later.
+        IReadOnlyList<EtaResult> dating = complete ? sameFleet : trials;
         // A stopped trial still has a useful route preview, but its stop time is not an ETA.
         var representative = completedRange is null
             ? trials.OrderByDescending(trial => trial.PerSubResults.Count(sub => sub.IncludedInLevelingTarget && sub.IsComplete))
                 .ThenByDescending(trial => trial.VoyageCount)
                 .First()
-            : completed.OrderBy(result => Math.Abs((result.FcCompletionAtUtc - completedRange.P50AtUtc).Ticks))
+            : sameFleet.OrderBy(result => Math.Abs((result.FcCompletionAtUtc - completedRange.P50AtUtc).Ticks))
                 .ThenBy(result => result.VoyageCount)
                 .First();
 
@@ -669,7 +776,11 @@ public sealed class EtaSimulator(
             var finished = sampled.Where(result => result.IsComplete).ToArray();
             var range = finished.Length == 0
                 ? null
-                : CreatePercentiles(finished.Select(result => result.EtaAtUtc), finished.Length);
+                : CreatePercentiles(
+                    dating.SelectMany(result => result.PerSubResults)
+                        .Where(result => result.SubmarineId == selected.SubmarineId && result.IsComplete)
+                        .Select(result => result.EtaAtUtc),
+                    finished.Length);
             // Optimistic simulation can time out before visiting every submarine in the last trial.
             var stops = sampled.Where(result => !result.IsComplete).Select(result => result.IncompleteReason);
             if (sampled.Length < trials.Count)
@@ -706,6 +817,24 @@ public sealed class EtaSimulator(
             };
         }).ToArray();
 
+        // Runs that were cut short are missing from the group, so without enough whole ones there is no date, as for the others.
+        var dated = trials.Count >= MinimumProbabilitySamples && trials.All(trial => !trial.TimedOut);
+        var toBuild = dating
+            .SelectMany(result => result.NewSubmarines)
+            .GroupBy(item => item.Number)
+            .OrderBy(group => group.Key)
+            .Select(group => new NewSubmarineForecast(
+                group.Key,
+                CreatePercentiles(group.Select(item => item.BuiltAtUtc), group.Count()).P50AtUtc,
+                dated && group.All(item => item.ReadyAtUtc is not null)
+                    ? CreatePercentiles(group.Select(item => item.ReadyAtUtc!.Value), group.Count()).P50AtUtc
+                    : null,
+                group.Select(item => item.VoyageCount).Order().ElementAt(group.Count() / 2))
+            {
+                IncompleteReason = group.Select(item => item.IncompleteReason).FirstOrDefault(item => item is not null),
+            })
+            .ToArray();
+
         var sampleWarning = completed.Length < MinimumProbabilitySamples
             ? $"{coverage.Summary} Fleet ETA requires {MinimumProbabilitySamples} minimum probability samples."
             : coverage.Completed < coverage.Attempted ? coverage.Detail : null;
@@ -731,6 +860,29 @@ public sealed class EtaSimulator(
             ActiveUnlockAttempts = GetActiveUnlockAttempts(fc, settings, now),
             Coverage = coverage,
             TimedOut = timedOut,
+            NewSubmarines = toBuild,
+            NewSubmarinesWithoutSlot = Math.Max(0, newSubmarines - toBuild.Length),
+        };
+    }
+
+    private static EtaResult KeepNewSubmarines(EtaResult result, int count)
+    {
+        if (result.NewSubmarines.Count <= count) return result;
+        var kept = result.NewSubmarines.Take(count).ToArray();
+        var left = result.NewSubmarines.Skip(count).ToArray();
+        var targets = result.PerSubResults.Where(item => item.IncludedInLevelingTarget).ToArray();
+        // One that does not count cannot be what the forecast is missing either.
+        var complete = result.IsComplete || !result.TimedOut && targets.All(item => item.IsComplete) && kept.All(item => item.ReadyAtUtc is not null);
+        return result with
+        {
+            NewSubmarines = kept,
+            Status = complete ? CalculationStatus.Complete : result.Status,
+            IncompleteReason = complete ? null : result.IncompleteReason,
+            Warnings = result.Warnings.Where(warning => left.All(item => item.IncompleteReason != warning)).ToArray(),
+            FcCompletionAtUtc = !complete ? result.FcCompletionAtUtc
+                : targets.Select(item => item.EtaAtUtc).Concat(kept.Select(item => item.ReadyAtUtc!.Value)).Max(),
+            VoyageCount = result.VoyageCount - left.Sum(item => item.VoyageCount),
+            PlannedRoutes = result.PlannedRoutes.Where(plan => left.All(item => plan.SubmarineId != -item.Number)).ToArray(),
         };
     }
 
@@ -881,20 +1033,27 @@ public sealed class EtaSimulator(
         IEnumerable<UnlockMilestone> milestones,
         IEnumerable<string> warnings,
         string? fcIncompleteReason = null,
-        bool timedOut = false)
+        bool timedOut = false,
+        IReadOnlyList<NewSubmarineForecast>? newSubmarines = null)
     {
+        newSubmarines ??= [];
         var resultArray = results.ToArray();
         var targetResults = resultArray.Where(result => result.IncludedInLevelingTarget).ToArray();
-        var completion = targetResults.Length == 0 ? now : targetResults.Max(result => result.EtaAtUtc);
+        var completion = targetResults.Select(result => result.EtaAtUtc)
+            .Concat(newSubmarines.Select(item => item.ReadyAtUtc ?? item.BuiltAtUtc))
+            .DefaultIfEmpty(now)
+            .Max();
         var planArray = plans.ToArray();
         var warningArray = warnings.Distinct().ToArray();
-        var status = targetResults.Length == targetSubmarineIds.Count && targetResults.All(result => result.IsComplete)
+        var status = targetResults.Length == targetSubmarineIds.Count && targetResults.All(result => result.IsComplete) &&
+                     newSubmarines.All(item => item.ReadyAtUtc is not null)
             ? CalculationStatus.Complete
             : CalculationStatus.Partial;
         var reason = status == CalculationStatus.Complete
             ? null
             : targetResults.FirstOrDefault(result => !result.IsComplete)?.IncompleteReason ??
               fcIncompleteReason ??
+              newSubmarines.FirstOrDefault(item => item.ReadyAtUtc is null)?.IncompleteReason ??
               "Calculation stopped before all leveling submarines reached the target rank.";
 
         return new EtaResult(
@@ -905,7 +1064,7 @@ public sealed class EtaSimulator(
             settings.SimulationMode,
             resultArray,
             completion,
-            targetResults.Sum(result => result.VoyageCount),
+            targetResults.Sum(result => result.VoyageCount) + newSubmarines.Sum(item => item.VoyageCount),
             planArray,
             milestones.ToArray(),
             warningArray,
@@ -913,6 +1072,7 @@ public sealed class EtaSimulator(
             reason)
         {
             TimedOut = timedOut && status != CalculationStatus.Complete,
+            NewSubmarines = newSubmarines,
         };
     }
 
@@ -1010,5 +1170,6 @@ public sealed class EtaSimulator(
         bool DurationCapApplied,
         bool IsCurrentVoyage,
         IReadOnlyList<uint> ReservedUnlockTargets,
-        UnlockObjective? UnlockObjective);
+        UnlockObjective? UnlockObjective,
+        bool LongerThanLimit = false);
 }

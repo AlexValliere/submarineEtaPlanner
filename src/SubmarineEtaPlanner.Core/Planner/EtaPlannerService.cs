@@ -12,6 +12,9 @@ public sealed class EtaPlannerService(
     public SubmarineTrackerDataFingerprint GetDataFingerprint(EtaSettings settings)
         => stateReader.GetDataFingerprint(settings);
 
+    /// <summary>The tracker file these settings read.</summary>
+    public string ResolveDatabasePath(EtaSettings settings) => stateReader.ResolveDatabasePath(settings);
+
     public IReadOnlyList<SubmarineState> ReadSubmarines(EtaSettings settings, string fcIdKey)
         => stateReader.ReadSubmarines(settings, fcIdKey);
 
@@ -106,13 +109,14 @@ public sealed class EtaPlannerService(
             fc => CreateSimulationScope(
                 fc,
                 effectiveSettings[fc.FcIdKey].TargetRank,
-                calculationOverrides[fc.FcIdKey].SubmarineAssignments),
+                calculationOverrides[fc.FcIdKey].SubmarineAssignments) with { NewSubmarines = request.NewSubmarines(fc) },
             StringComparer.OrdinalIgnoreCase);
         var effectiveSettingsFingerprints = effectiveSettings.ToDictionary(
             pair => pair.Key,
             pair => CalculationSettingsFingerprint.Create(
                 pair.Value,
-                calculationOverrides[pair.Key].SubmarineAssignments),
+                calculationOverrides[pair.Key].SubmarineAssignments,
+                simulationScopes[pair.Key].NewSubmarines),
             StringComparer.OrdinalIgnoreCase);
         var results = new Dictionary<string, EtaResult>();
         var progress = new Dictionary<string, FcCalculationProgress>();
@@ -387,7 +391,9 @@ public sealed class EtaPlannerService(
             submarine.Rank < targetRank &&
             submarine.ReturnAtUtc <= previousSnapshot.GeneratedAtUtc &&
             (scope.TargetSubmarineIds.Contains(submarine.SubmarineId) ||
-             submarine.CurrentRoute.Count > 0 || submarine.HasUnconfirmedVoyage));
+             submarine.CurrentRoute.Count > 0 || submarine.HasUnconfirmedVoyage)) ||
+            // One that should have been built by now starts later with every day it is not.
+            previousResult.NewSubmarines.Any(item => item.BuiltAtUtc <= now);
         if (needsNewStartTime)
         {
             previousResult = null;

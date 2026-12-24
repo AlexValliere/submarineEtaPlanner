@@ -69,6 +69,10 @@ public sealed class ReleaseContractTests
         Assert.Contains("Copyright (c) 2026 Alex Vallière", license);
         Assert.Contains("Permission is hereby granted", license);
         Assert.Contains("Copyright (c) 2023 Infi", notices);
+        Assert.Contains("Copyright (c) 2017 Yoshifumi Kawai and contributors", notices);
+        Assert.Contains("Copyright (c) .NET Foundation and contributors", notices);
+        foreach (var library in new[] { "MessagePack.dll", "MessagePack.Annotations.dll", "Microsoft.NET.StringTools.dll", "System.Data.SQLite.dll" })
+            Assert.Contains(library, notices);
         Assert.Contains("aa3b40ce3e7eb9c2db9b5ad4ce2cb489755d7a5a", notices);
         Assert.Contains("Copilot", aiDisclosure);
         Assert.Equal("24996254FAB3FFC4A74F1AFA2C9212732888A0C6387DAB026B75EA566B6D67FF", routeHash);

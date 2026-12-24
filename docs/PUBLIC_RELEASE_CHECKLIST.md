@@ -7,7 +7,8 @@
 - [ ] Source, packaged, and repository manifest versions match.
 - [ ] `repo.json` and the icon URLs resolve from GitHub Pages.
 - [ ] `tools/Verify-RouteData.ps1` passes.
-- [ ] After staging Pages, run `./tools/Verify-Release.ps1` to check the archive, manifest, assemblies, route data, and staged copies of the archive, repository listing and icon.
+- [ ] After staging Pages, run `./tools/Verify-Release.ps1` to check the archive, manifest, assemblies, license texts, route data, and staged copies of the archive, repository listing and icon.
+- [ ] After adding or updating a library, check its version and license in `THIRD_PARTY_NOTICES.md`. The script only looks for its name.
 
 ## In game
 
@@ -28,7 +29,7 @@
 - [ ] Verify an empty FC name does not block association when the character is on its home world with an FC tag and nonzero FC ID. Confirm a previously unassigned wallet moves into the FC total without resetting balances.
 - [ ] With the window open, collect or send a submarine and verify the affected FC updates automatically about 10 seconds after SubmarineTracker saves, without a full recalculation. Confirm a cancelled refresh pauses automatic updates until the next manual refresh.
 - [ ] Forget an offline character in **Income → Balances**, in an FC and without one: confirm the dialog, verify it leaves the totals and `gil-balances.json`, and that the button is unavailable for the logged-in character.
-- [ ] Confirm the sidebar shows `v1.3.1` and that the refresh button's tooltip includes it when the sidebar shows only icons.
+- [ ] Confirm the sidebar shows `v1.3.2` and that the refresh button's tooltip includes it when the sidebar shows only icons.
 - [ ] Run the [Parts checks](DEV_TESTING.md#parts-checks-in-game) for bag and storage transfers, offline FC tags, starter fleets, farming builds and craft totals.
 - [ ] In **Unlocks**, compare the first lines with what the game shows for that FC. Click a sector, then switch between **Tree**, **Map** and **List** and verify it stays selected. Check that **Remaining only** keeps the sectors to visit and that the tree stays readable at narrow widths.
 - [ ] Compare staggered and simultaneous arrivals across two FCs. Check that both show at the right time in **Timeline**, including paused voyages, and that a due arrival joins the number under **Now**.
@@ -40,6 +41,9 @@
 - [ ] In **FC setup**, follow every line of an unfinished FC until its amber dot clears. Pin, change and unpin a route. Switch FC with unsaved edits and try all three choices. Forget an offline tank count.
 - [ ] Search for an FC in Fleet, open its setup, then go back. Verify the search and open row survive and that Leveling keeps a separate search.
 - [ ] A readable, empty SubmarineTracker database shows **No submarines tracked yet**. A missing or unreadable database shows **Fleet refresh failed** and keeps previously loaded fleets. Check **Retry refresh** after restoring the database.
+- [ ] On Linux, Steam Deck or Mac, or with a launcher folder of your own, check that **Settings → Advanced** finds SubmarineTracker's database without a path entered by hand.
+- [ ] In **Parts → Planned FCs**, plan one submarine less and one more for an FC that levels with fewer than four. The date in **Leveling** should be calculated again for that FC only.
+- [ ] Set **Longest voyage** to 24h and switch **Voyages that unlock**. The save bar should name the change, and saving should move the dates of FCs that still unlock sectors.
 - [ ] Unload the plugin during a long multi-FC calculation and verify it unloads within about 2 seconds without errors in the plugin log.
 - [ ] Check the amount beside **Income** at 100% and 150% scaling. Verify Fleet filters do not change its total, hidden FCs are excluded, and clicking it opens Balances with an empty search. Confirm the tooltip values and the zero and partial (**+**) states agree with the Balances view, and that no amount appears before anything is recorded.
 

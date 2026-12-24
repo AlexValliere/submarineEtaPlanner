@@ -8,7 +8,7 @@ namespace SubmarineEtaPlanner.Ui;
 /// <summary>The FCs that parts are planned for, and how many submarines each of them will have.</summary>
 public sealed partial class PlannerWindow
 {
-    private const string PlannedHelp = "Submarines you do not have yet start at rank 1, so their first parts are on the list to craft. As soon as SubmarineTracker sees a new one, it takes a planned place.";
+    private const string PlannedHelp = "Submarines you do not have yet start at rank 1, so their first parts are on the list to craft, and the date an FC is ready to farm waits for them. As soon as SubmarineTracker sees a new one, it takes a planned place.";
     private const string AddCompanyPopupId = "add-planned-fc";
     private IReadOnlyList<FcState>? lastWatchlistSync;
     private IReadOnlyList<PartObservation>? lastWatchlistSources;
@@ -45,6 +45,9 @@ public sealed partial class PlannerWindow
     {
         this.partPlans = null;
         this.saveConfiguration();
+        // The date an FC can start farming counts the submarines that are still planned here.
+        if (this.snapshot is { } shown && !ForecastSnapshotPolicy.Matches(shown, CreateCalculationRequest(this.configuration.Settings), this.catalog.MaximumRank))
+            RefreshForSavedSettings(ForecastRefreshMode.Incremental);
     }
 
     /// <summary>The same choice in FC setup and on the Parts page.</summary>

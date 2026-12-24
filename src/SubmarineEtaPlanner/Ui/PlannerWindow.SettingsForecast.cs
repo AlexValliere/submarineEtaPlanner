@@ -135,7 +135,8 @@ public sealed partial class PlannerWindow
             SettingsEdited();
         }
 
-        SettingsField("Longest voyage", "Routes that take longer are never chosen for leveling.");
+        SettingsField("Longest voyage", "Leveling keeps to routes that are back within this time. A short limit costs levels, because the routes with the most EXP per hour often take 30 to 45 hours. " +
+            "Farming routes are the ones you choose, at any length.");
         var hours = draft.GetEffectiveDurationLimitHours();
         if (DrawPreset("voyage", ref hours, VoyagePresets, VoyagePresetLabels, 42, 1, 168, "hours")) SetVoyage(hours);
         if (DrawDefaultLink("voyage", SettingsText.Voyage(0), draft.DurationLimitHours != 0 || draft.PracticalMaxVoyageHours != 0))
@@ -149,11 +150,40 @@ public sealed partial class PlannerWindow
                 ? $"FCs on a custom strategy still use {SettingsText.Voyage(draft.DurationLimitHours)}. Another choice here changes both."
                 : $"FCs on the recommended strategy still use {SettingsText.Voyage(draft.PracticalMaxVoyageHours)}. Another choice here changes both.", PlannerTheme.Muted);
 
+        if (SettingsText.UsesUnlockVoyages(draft))
+        {
+            if (DrawChoice("unlock-voyages", "Voyages that unlock", "Some new sectors are too far for a short limit. May take longer lets a voyage that unlocks one of them go over it, and every other voyage keeps to the limit. " +
+                    "Keep the limit leaves them closed until a submarine is fast enough, and with them every sector and map behind them.",
+                    draft.AllowLongerUnlockVoyages ? 0 : 1, SettingsText.UnlockVoyages) is { } unlocking)
+            {
+                draft.AllowLongerUnlockVoyages = unlocking == 0;
+                SettingsEdited();
+            }
+            if (LimitCost(draft) is { Text: { } cost } far)
+            {
+                SettingsNote(cost, draft.AllowLongerUnlockVoyages ? PlannerTheme.Muted : PlannerTheme.Amber);
+                PlannerUi.Tooltip(far.Sectors);
+            }
+        }
+
         void SetVoyage(int limit)
         {
             draft.DurationLimitHours = draft.PracticalMaxVoyageHours = limit;
             SettingsEdited();
         }
+    }
+
+    private (string Asked, string? Text, string Sectors) limitCost = ("", null, "");
+
+    /// <summary>What the limit costs until the target rank, kept until a setting it depends on changes.</summary>
+    private (string Asked, string? Text, string Sectors) LimitCost(EtaSettings draft)
+    {
+        var limit = draft.GetEffectiveDurationLimitHours();
+        var builds = draft.EtaModel == EtaModel.PracticalLeveling ? "" : string.Join(' ', draft.BuildProfile.Select(step => $"{step.MinRank}-{step.MaxRank} {step.BuildCode}"));
+        var asked = $"{limit} {draft.TargetRank} {draft.EtaModel} {draft.GetEffectiveRouteGoal()} {draft.PrioritizeSubSlots} {draft.AllowLongerUnlockVoyages} {builds}";
+        if (this.limitCost.Asked == asked) return this.limitCost;
+        var over = LimitReach.Find(this.catalog, draft);
+        return this.limitCost = (asked, LimitReach.Text(over, draft), LimitReach.Details(over, draft, FormatPoint));
     }
 
     private void DrawCustomStrategy(EtaSettings draft)

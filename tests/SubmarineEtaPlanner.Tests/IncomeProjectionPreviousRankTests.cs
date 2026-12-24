@@ -239,7 +239,7 @@ public sealed class IncomeProjectionPreviousRankTests
     }
 
     [Fact]
-    public void MeowCuteTransitionRecoversCoverageWhileNewGlossRouteStaysUnavailable()
+    public void ReturnsFromTheRankBeforeCountButANewRouteWithFewReturnsStaysUnavailable()
     {
         var catalog = RankCatalog();
         catalog.KnownSectors = [10, 12, 13, 15, 18, 26];
@@ -248,11 +248,11 @@ public sealed class IncomeProjectionPreviousRankTests
             CurrentRoute = route,
             VoyageHistory = sub.VoyageHistory.Select(v => v with { SectorIds = route.Reverse().ToArray() }).ToArray(),
         };
-        var mrojz = new uint[] { 13, 18, 15, 10, 26 };
-        var growers = new[] { Fc(1, OnRoute(Farmer(1, previous: 19), mrojz)), Fc(2, OnRoute(Farmer(1, previous: 19), mrojz)) };
-        growers = growers.Select(fc => fc with { Submarines = fc.Submarines.Concat(Enumerable.Range(2, 3)
-            .Select(id => OnRoute(Farmer(id, previous: 18) with { FcId = fc.FcId, Rank = 143 }, mrojz))).ToArray() }).ToArray();
-        var gloss = Fc(3, Enumerable.Range(1, 4).Select(id =>
+        var oldRoute = new uint[] { 13, 18, 15, 10, 26 };
+        var rankedUp = new[] { Fc(1, OnRoute(Farmer(1, previous: 19), oldRoute)), Fc(2, OnRoute(Farmer(1, previous: 19), oldRoute)) };
+        rankedUp = rankedUp.Select(fc => fc with { Submarines = fc.Submarines.Concat(Enumerable.Range(2, 3)
+            .Select(id => OnRoute(Farmer(id, previous: 18) with { FcId = fc.FcId, Rank = 143 }, oldRoute))).ToArray() }).ToArray();
+        var changedRoute = Fc(3, Enumerable.Range(1, 4).Select(id =>
         {
             var sub = OnRoute(Farmer(id, exact: 1), [13, 18, 12, 15, 10]);
             return sub with
@@ -263,7 +263,7 @@ public sealed class IncomeProjectionPreviousRankTests
         }).ToArray());
         var resolve = catalog.Build!;
         catalog.Build = (parts, rank) => rank == 94 ? new("WSCC", 94, 133, 179, 139, 100, 98) : resolve(parts, rank);
-        var result = Calculate(growers.Append(gloss).ToArray(), catalog: catalog);
+        var result = Calculate(rankedUp.Append(changedRoute).ToArray(), catalog: catalog);
         Assert.All(result.FreeCompanies.Take(2), fc =>
         {
             Assert.Equal(4, fc.Totals.EstimatedSubmarines);

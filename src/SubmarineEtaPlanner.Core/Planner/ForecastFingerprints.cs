@@ -65,7 +65,8 @@ public readonly record struct CalculationSettingsFingerprint(string Value)
 
     public static CalculationSettingsFingerprint Create(
         EtaSettings settings,
-        IReadOnlyDictionary<long, SubmarineAssignment> submarineAssignments)
+        IReadOnlyDictionary<long, SubmarineAssignment> submarineAssignments,
+        int newSubmarines = 0)
         => new(FcDataFingerprint.Hash(writer =>
         {
             writer.Write(settings.TargetRank);
@@ -75,6 +76,8 @@ public readonly record struct CalculationSettingsFingerprint(string Value)
             writer.Write(settings.PrioritizeSubSlots);
             writer.Write((int)settings.RouteGoal);
             writer.Write(settings.GetEffectiveDurationLimitHours());
+            writer.Write(settings.GetEffectiveDurationLimitHours() > 0 && settings.AllowLongerUnlockVoyages);
+            writer.Write(newSubmarines);
             writer.Write((int)settings.EtaModel);
             writer.Write(settings.OptimizeExpPerHour);
             writer.Write((int)settings.UnknownCurrentVoyagePolicy);

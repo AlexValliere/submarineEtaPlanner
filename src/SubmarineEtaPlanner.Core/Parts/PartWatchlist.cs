@@ -35,6 +35,15 @@ public sealed class PartWatchlist
     public bool AutoWatchNewFcs { get; set; } = true;
     public List<PartCompany> Companies { get; set; } = [];
 
+    /// <summary>How many submarines each tracked FC is planned to have. An FC off the list has no plan, so it keeps the ones it has.</summary>
+    internal IReadOnlyDictionary<string, int> PlannedFleetSizes()
+        => Companies.Where(company => company.FromTracker)
+            .DistinctBy(company => company.FcIdKey, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(company => company.FcIdKey, company => company.Watching ? company.FleetSize : 0, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>What <see cref="Sync"/> is going to plan for an FC it has not seen.</summary>
+    internal int FleetSizeOfNewFcs => AutoWatchNewFcs ? DefaultFleetSize : 0;
+
     internal bool Normalize()
     {
         var clean = (Companies ?? []).Where(company => company is not null &&

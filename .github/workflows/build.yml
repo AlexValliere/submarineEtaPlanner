@@ -60,6 +60,7 @@ jobs:
             Copy-Item "$out/SubmarineEtaPlanner.deps.json" $packageDir
             Copy-Item "$out/SubmarineEtaPlanner.json" $packageDir
             Copy-Item "$out/CalculatedData.msgpack" $packageDir
+            Copy-Item "LICENSE", "THIRD_PARTY_NOTICES.md" $packageDir
             Compress-Archive -Path "$packageDir/*" -DestinationPath "artifacts/latest.zip" -Force
           }
 

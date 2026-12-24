@@ -20,10 +20,21 @@ public interface ISubmarineTrackerStateReader
     /// <exception cref="IOException">The tracker database could not be read.</exception>
     IReadOnlyList<SubmarineState> ReadSubmarines(EtaSettings settings, string fcIdKey)
         => Read(settings, []).FirstOrDefault(fc => fc.FcIdKey == fcIdKey)?.Submarines ?? [];
+
+    /// <summary>The file these settings read.</summary>
+    string ResolveDatabasePath(EtaSettings settings) => settings.SubmarineTrackerDatabasePathOverride ?? "";
 }
 
-public sealed class SubmarineTrackerStateReader(ISalvageValueCatalog? salvageValueCatalog = null) : ISubmarineTrackerStateReader
+/// <param name="standardDatabasePath">Where SubmarineTracker keeps its file here. Without one, the usual place on Windows.</param>
+public sealed class SubmarineTrackerStateReader(ISalvageValueCatalog? salvageValueCatalog = null, string? standardDatabasePath = null)
+    : ISubmarineTrackerStateReader
 {
+    private const string DatabaseFileName = "submarine-sqlite.db";
+
+    private readonly string standardDatabasePath = standardDatabasePath ?? Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+        "XIVLauncher", "pluginConfigs", "SubmarineTracker", DatabaseFileName);
+
     private readonly IReadOnlyList<SalvageItemValue> salvageItems =
         (salvageValueCatalog ?? KnownSalvageValueCatalog.Instance).Items;
 
@@ -106,14 +117,17 @@ public sealed class SubmarineTrackerStateReader(ISalvageValueCatalog? salvageVal
     public static string FormatMissingUnlockDataWarning(string freeCompanyTag)
         => $"Unlock data is missing for {freeCompanyTag}; its leveling ETA is incomplete.";
 
-    public static string ResolveDatabasePath(EtaSettings settings)
-    {
-        if (!string.IsNullOrWhiteSpace(settings.SubmarineTrackerDatabasePathOverride))
-            return Environment.ExpandEnvironmentVariables(settings.SubmarineTrackerDatabasePathOverride);
+    /// <summary>
+    /// SubmarineTracker's file, found from this plugin's own folder. Dalamud keeps the folders of all plugins side by side,
+    /// so this holds on Linux, Steam Deck, Mac and with a launcher folder of one's own, where %APPDATA% points elsewhere.
+    /// </summary>
+    public static string DatabaseBeside(string pluginConfigDirectory)
+        => Path.Combine(Path.GetFullPath(Path.Combine(pluginConfigDirectory, "..")), "SubmarineTracker", DatabaseFileName);
 
-        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-        return Path.Combine(appData, "XIVLauncher", "pluginConfigs", "SubmarineTracker", "submarine-sqlite.db");
-    }
+    public string ResolveDatabasePath(EtaSettings settings)
+        => string.IsNullOrWhiteSpace(settings.SubmarineTrackerDatabasePathOverride)
+            ? this.standardDatabasePath
+            : Environment.ExpandEnvironmentVariables(settings.SubmarineTrackerDatabasePathOverride);
 
     private static IReadOnlyList<FcState> ReadFreeCompanies(
         SQLiteConnection connection,

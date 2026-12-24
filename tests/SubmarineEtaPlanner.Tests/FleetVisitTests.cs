@@ -118,6 +118,8 @@ public sealed class FleetVisitTests
             CompletionP50AtUtc = Now.AddDays(30), CompletionP10AtUtc = Now.AddDays(28), CompletionP90AtUtc = Now.AddDays(35),
         };
         Assert.Equal("Rank 90 around 6 Oct, likely 4 Oct to 11 Oct. 1 of 2 are there already.", Visit(fleet).LevelingSummary(Now, TimeZoneInfo.Utc));
+        Assert.EndsWith(" 1 of 2 are there already. That counts 1 submarine still to be built.",
+            Visit(fleet with { NewSubmarines = [new(4, Now, Now.AddDays(30), 9)] }).LevelingSummary(Now, TimeZoneInfo.Utc));
         Assert.Equal("No date for rank 90 yet. 1 of 2 are there already.", Visit(fleet with { CompletionP50AtUtc = null }).LevelingSummary(Now, TimeZoneInfo.Utc));
         Assert.Equal("Rank 90 reached.", Visit(fleet with { Submarines = [Leveler(1, 90), Leveler(2, 95), fleet.Submarines[2]] }).LevelingSummary(Now, TimeZoneInfo.Utc));
         Assert.Null(Visit(fleet with { RoleSummary = new(0, 3, 0) }).LevelingSummary(Now, TimeZoneInfo.Utc));

@@ -78,5 +78,17 @@ public sealed class VoyageStretchTests
         var mate = Forecast([], Milestone(1, 7) with { SubmarineId = 2 }) with { SubmarineId = 2, SubmarineName = "Sub 2" };
         var fleet = new EtaResult([1], "Test", Start, 90, SimulationMode.Fleet, [Forecast([plan]), mate], Start, 1, [], [.. mate.UnlockMilestones, Milestone(1, 4), Milestone(2, 5)], [], CalculationStatus.Complete, null);
         Assert.Equal(["Needs Sub 2 to unlock Point 7 first.", "Not open yet: Point 8.", "Needs earlier unlocks: Point 4, Point 5."], step.Needs(fleet, Name));
+        // A submarine that is still to be built has no results of its own, but it can be the one that opens a sector.
+        var later = fleet with { UnlockMilestones = [Milestone(1, 7) with { SubmarineId = -4 }], NewSubmarines = [new(4, Start, Start.AddDays(9), 3)] };
+        Assert.Equal("Needs submarine 4, once it is built, to unlock Point 7 first.", step.Needs(later, Name).First());
+    }
+
+    [Fact]
+    public void AVoyageOverTheLimitSaysWhy()
+    {
+        var plan = Plan(1, [1, 2], objective: Sector);
+        string Reason(VoyagePlan item) => Assert.Single(VoyageStretch.Create(Forecast([item]), "SSUW")).Reason(Name);
+        Assert.DoesNotContain("limit", Reason(plan));
+        Assert.Equal(Reason(plan) + " It takes longer than your limit, because no voyage within the limit gets there.", Reason(plan with { LongerThanLimit = true }));
     }
 }

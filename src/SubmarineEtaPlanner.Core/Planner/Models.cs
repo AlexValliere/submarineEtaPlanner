@@ -44,6 +44,9 @@ public enum FcStrategyPreset
 public sealed record EtaSimulationScope(
     IReadOnlySet<long> TargetSubmarineIds)
 {
+    /// <summary>How many more submarines the FC is going to build. Each joins on the visit that finds its slot open.</summary>
+    public int NewSubmarines { get; init; }
+
     public static EtaSimulationScope CreateDefault(FcState fc, int effectiveTargetRank)
         => new(fc.Submarines
             .Where(submarine => submarine.Rank < effectiveTargetRank)
@@ -95,6 +98,18 @@ public sealed record PlannerCalculationRequest(
             StringComparer.OrdinalIgnoreCase);
     }
 
+    /// <summary>How many submarines an FC is meant to have in the end, as planned in Parts.</summary>
+    public IReadOnlyDictionary<string, int> PlannedFleetSizes { get; init; }
+        = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The same for an FC that Parts has not seen yet.</summary>
+    public int PlannedFleetSizeOfNewFcs { get; init; }
+
+    /// <summary>What an FC still has to build. An FC without any submarine has no forecast to add them to.</summary>
+    internal int NewSubmarines(FcState fc)
+        => !fc.UnlockDataKnown || fc.Submarines.Count == 0 ? 0 : Math.Max(0,
+            Math.Min(FcState.MaximumSubmarines, PlannedFleetSizes.GetValueOrDefault(fc.FcIdKey, PlannedFleetSizeOfNewFcs)) - fc.Submarines.Count);
+
     public static PlannerCalculationRequest FromGlobalSettings(EtaSettings settings)
         => new(settings, new Dictionary<string, FcSimulationOverride>(StringComparer.OrdinalIgnoreCase));
 }
@@ -128,6 +143,8 @@ public sealed record FcState(
     IReadOnlySet<uint> ExploredPoints,
     IReadOnlyList<SubmarineState> Submarines)
 {
+    public const int MaximumSubmarines = 4;
+
     public string DisplayName => string.IsNullOrWhiteSpace(World) ? FreeCompanyTag : $"{FreeCompanyTag} - {World}";
 
     public string FcIdKey => Convert.ToHexString(FcId);
@@ -384,6 +401,18 @@ public sealed record VoyagePlan(
     public IReadOnlyList<uint> RequiredProjectedUnlocks { get; init; } = [];
 
     public UnlockObjective? UnlockObjective { get; init; }
+
+    /// <summary>Longer than the limit in Settings, because no voyage within it reaches the sector it is sent to.</summary>
+    public bool LongerThanLimit { get; init; }
+}
+
+/// <summary>A submarine the FC plans to have and has not built yet.</summary>
+/// <param name="Number">Its place in the FC: 4 for the fourth submarine.</param>
+/// <param name="BuiltAtUtc">The visit that finds its slot open.</param>
+/// <param name="ReadyAtUtc">When it reaches the target rank. Null when the forecast does not get that far.</param>
+public sealed record NewSubmarineForecast(int Number, DateTimeOffset BuiltAtUtc, DateTimeOffset? ReadyAtUtc, int VoyageCount)
+{
+    public string? IncompleteReason { get; init; }
 }
 
 public sealed record PerSubEtaResult(
@@ -446,6 +475,12 @@ public sealed record EtaResult(
 
     /// <summary>True when the calculation deadline cut this forecast short.</summary>
     public bool TimedOut { get; init; }
+
+    /// <summary>Submarines still to be built that the completion date waits for. They are not among the results of the real ones.</summary>
+    public IReadOnlyList<NewSubmarineForecast> NewSubmarines { get; init; } = [];
+
+    /// <summary>Planned submarines the date leaves out, because the forecast does not open a slot for them.</summary>
+    public int NewSubmarinesWithoutSlot { get; init; }
 }
 
 public sealed record EtaSettings
@@ -469,6 +504,12 @@ public sealed record EtaSettings
     public EtaModel EtaModel { get; set; } = EtaModel.PracticalLeveling;
 
     public int PracticalMaxVoyageHours { get; set; } = 0;
+
+    /// <summary>
+    /// Lets a voyage that unlocks something take longer than the limit when no voyage within it reaches the sector.
+    /// Otherwise that sector stays closed, and everything behind it.
+    /// </summary>
+    public bool AllowLongerUnlockVoyages { get; set; } = true;
 
     public TimeoutResultBehavior TimeoutResultBehavior { get; set; } = TimeoutResultBehavior.KeepLastComplete;
 
@@ -521,6 +562,7 @@ public sealed record EtaSettings
         DurationLimitHours = DurationLimitHours,
         EtaModel = EtaModel,
         PracticalMaxVoyageHours = PracticalMaxVoyageHours,
+        AllowLongerUnlockVoyages = AllowLongerUnlockVoyages,
         TimeoutResultBehavior = TimeoutResultBehavior,
         ShowRouteDiagnostics = ShowRouteDiagnostics,
         OptimizeExpPerHour = OptimizeExpPerHour,

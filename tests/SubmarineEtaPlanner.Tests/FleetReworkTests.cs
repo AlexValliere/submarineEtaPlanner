@@ -193,6 +193,20 @@ public sealed class FleetReworkTests
         Assert.Contains("middle 80%", explanation);
         Assert.DoesNotContain("P10", explanation);
         Assert.DoesNotContain("P90", explanation);
+        Assert.DoesNotContain("build", explanation);
+        Assert.Null(ForecastExplanation.ToBuild(projection));
+        Assert.StartsWith("The date counts 1 submarine you still have to build. ",
+            ForecastExplanation.Of(projection with { NewSubmarines = [new(4, now, now.AddDays(4), 9)] }));
+        // Simulations without the new submarines are not in the range.
+        Assert.EndsWith("middle 80% of simulated completion dates.", explanation);
+        Assert.EndsWith("middle 80% of those that build it.", ForecastExplanation.Of(projection with { NewSubmarines = [new(4, now, null, 9)] }));
+        Assert.EndsWith("middle 80% of those that build them.", ForecastExplanation.Of(projection with { NewSubmarines = [new(3, now, null, 9), new(4, now, null, 9)] }));
+        Assert.Equal("The date counts 2 submarines you still have to build. 1 planned submarine is left out, because this forecast does not open a slot for it.",
+            ForecastExplanation.ToBuild(projection with { NewSubmarines = [new(2, now, null, 9), new(3, now, null, 9)], NewSubmarinesWithoutSlot = 1 }));
+        Assert.Equal("The forecast counts 1 submarine you still have to build.",
+            ForecastExplanation.ToBuild(projection with { CompletionP50AtUtc = null, NewSubmarines = [new(4, now, null, 9)] }));
+        Assert.Equal("2 planned submarines are left out, because this forecast does not open a slot for them.",
+            ForecastExplanation.ToBuild(projection with { NewSubmarinesWithoutSlot = 2 }));
     }
 
     [Fact]

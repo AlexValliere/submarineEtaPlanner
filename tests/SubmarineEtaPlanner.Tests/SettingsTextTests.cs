@@ -42,6 +42,27 @@ public sealed class SettingsTextTests
     }
 
     [Fact]
+    public void VoyagesThatUnlockHaveAChoiceOnlyWhileThereIsALimit()
+    {
+        var limited = Standard with { PracticalMaxVoyageHours = 24, DurationLimitHours = 24 };
+        Assert.True(Standard.AllowLongerUnlockVoyages);
+        Assert.False(SettingsText.UsesUnlockVoyages(Standard));
+        Assert.True(SettingsText.UsesUnlockVoyages(limited));
+        // An FC with a strategy of its own can still unlock something, and has no other place for this choice.
+        Assert.True(SettingsText.UsesUnlockVoyages(limited with { EtaModel = EtaModel.ExactRouteSearch, RouteGoal = RouteGoal.FastestLevelingOnly }));
+
+        Assert.Equal(["voyages that unlock may take longer → keep the limit"], Changes(draft => draft.AllowLongerUnlockVoyages = false, limited));
+        Assert.Empty(Changes(draft => draft.AllowLongerUnlockVoyages = false));
+    }
+
+    [Fact]
+    public void SettingsSavedByAnEarlierVersionLetVoyagesThatUnlockTakeLonger()
+    {
+        Assert.True(System.Text.Json.JsonSerializer.Deserialize<EtaSettings>("""{"PracticalMaxVoyageHours":24}""")!.AllowLongerUnlockVoyages);
+        Assert.False((Standard with { AllowLongerUnlockVoyages = false }).DeepClone().AllowLongerUnlockVoyages);
+    }
+
+    [Fact]
     public void ALimitFromAnEarlierVersionDoesNotChangeUnseen()
     {
         var old = Standard with { DurationLimitHours = 48 };
@@ -123,6 +144,21 @@ public sealed class SettingsTextTests
         Assert.True(Needs(draft => draft.SubmarineTrackerDatabasePathOverride = @"D:\a.db"));
         // Hidden under Recommended, but an FC with its own strategy uses it.
         Assert.True(Needs(draft => { draft.ExpMode = ExpMode.Guaranteed; draft.ShowRouteDiagnostics = false; }));
+    }
+
+    [Theory]
+    [InlineData(EtaModel.PracticalLeveling, 0, 24)]
+    [InlineData(EtaModel.ExactRouteSearch, 24, 0)]
+    public void AnFcOnTheOtherStrategyIsCalculatedAgainForItsLimit(EtaModel model, int recommended, int custom)
+    {
+        // Saved by an older version: the general strategy has no limit, the one an FC chose for itself has 24 hours.
+        var old = Standard with { EtaModel = model, PracticalMaxVoyageHours = recommended, DurationLimitHours = custom };
+        Assert.True(SettingsText.NeedsForecast(old, old with { AllowLongerUnlockVoyages = false }));
+        Assert.True(SettingsText.NeedsForecast(old, old with { PracticalMaxVoyageHours = 0, DurationLimitHours = 0 }));
+        var both = old with { PracticalMaxVoyageHours = 24, DurationLimitHours = 24 };
+        Assert.True(SettingsText.NeedsForecast(both, recommended == 0 ? both with { DurationLimitHours = 48 } : both with { PracticalMaxVoyageHours = 48 }));
+        Assert.False(SettingsText.NeedsForecast(old, old.DeepClone()));
+        Assert.False(SettingsText.NeedsForecast(Standard, Standard with { AllowLongerUnlockVoyages = false }));
     }
 
     [Fact]

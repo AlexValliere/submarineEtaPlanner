@@ -128,6 +128,8 @@ public sealed record RouteCandidate(
     bool AdvancesUnlockObjective = false)
 {
     public UnlockObjective? UnlockObjective { get; init; }
+
+    public bool LongerThanLimit { get; init; }
 }
 
 public sealed record UnlockRule(

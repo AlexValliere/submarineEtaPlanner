@@ -93,6 +93,25 @@ public sealed partial class PlannerWindow
         change(list);
         this.partPlans = null;
     }
+
+    /// <summary>As if the number planned was changed in Parts, with the calculation that follows.</summary>
+    internal void PreviewFleetSize(string tag, int size)
+    {
+        PreviewPlans(list => list.Watch(list.Companies.First(company => company.Label == tag), size));
+        SaveWatchlist();
+    }
+
+    /// <summary>As if the forecast did not open a slot for the planned submarines.</summary>
+    internal void PreviewNoSlot(string tag, int count)
+    {
+        PreviewKeepSnapshot();
+        this.snapshot = this.snapshot! with
+        {
+            Results = this.snapshot.Results.Select(result => Convert.ToHexString(result.FcId) != PreviewFc(tag) ? result
+                : result with { NewSubmarines = result.NewSubmarines.SkipLast(count).ToArray(), NewSubmarinesWithoutSlot = count }).ToArray(),
+        };
+    }
+
     internal void PreviewVoyages(string tag, string name, bool all = false)
     {
         var fc = this.snapshot!.FreeCompanies.First(fc => fc.FreeCompanyTag == tag);

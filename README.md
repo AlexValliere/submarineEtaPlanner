@@ -1,7 +1,7 @@
 # Submarine ETA Planner
 
 [![Build](https://github.com/AlexValliere/submarineEtaPlanner/actions/workflows/build.yml/badge.svg)](https://github.com/AlexValliere/submarineEtaPlanner/actions/workflows/build.yml)
-[![Version: 1.3.1](https://img.shields.io/badge/version-1.3.1-teal.svg)](CHANGELOG.md)
+[![Version: 1.3.2](https://img.shields.io/badge/version-1.3.2-teal.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-teal.svg)](LICENSE)
 
 Plan your Free Company submarine fleets from one place. See what is ready to collect, what returns next, when leveling fleets should reach their target, how much your current farmers could earn, and how long your farming fuel will last.
@@ -111,13 +111,13 @@ See the [user guide](docs/USER_GUIDE.md) for detailed filters and save behavior,
 
 ## Data and support
 
-The planner reads Submarine Tracker's database from the standard XIVLauncher configuration path:
+The planner reads Submarine Tracker's database from the folder next to its own, where Dalamud keeps the files of every plugin:
 
 ```text
 pluginConfigs\SubmarineTracker\submarine-sqlite.db
 ```
 
-You can override the database path in **Settings → Advanced**.
+This is the same on Windows, Linux, Steam Deck and Mac, and with a launcher folder of your choice. You can enter another path in **Settings → Advanced**.
 
 Report bugs or request features through [GitHub Issues](https://github.com/AlexValliere/submarineEtaPlanner/issues). Include the plugin version, any warning shown by the planner, and whether Submarine Tracker is installed and enabled.
 
@@ -125,7 +125,7 @@ Report bugs or request features through [GitHub Issues](https://github.com/AlexV
 
 Submarine ETA Planner uses data and calculation concepts adapted from [Submarine Tracker](https://github.com/Infiziert90/SubmarineTracker). Thank you to the players who use the planner and help improve it through feedback and in-game validation.
 
-The project uses the [MIT License](LICENSE). See [Third Party Notices](THIRD_PARTY_NOTICES.md) and [Route Data Provenance](docs/ROUTE_DATA_PROVENANCE.md) for attribution, the complete SubmarineTracker MIT notice, and bundled-data provenance.
+The project uses the [MIT License](LICENSE). See [Third Party Notices](THIRD_PARTY_NOTICES.md) and [Route Data Provenance](docs/ROUTE_DATA_PROVENANCE.md) for attribution, the licenses of SubmarineTracker and the bundled libraries, and bundled-data provenance. The download includes the license texts.
 
 Development used substantial AI assistance under human direction and in-game validation. The installer icon was generated with AI image tooling. See [AI Usage Disclosure](AI_USAGE.md) for the complete declaration.
 
@@ -148,6 +148,6 @@ For core-only validation with the .NET 10 SDK:
 dotnet test tests/SubmarineEtaPlanner.Tests/SubmarineEtaPlanner.Tests.csproj --configuration Release
 ```
 
-See the [Public Release Checklist](docs/PUBLIC_RELEASE_CHECKLIST.md) for release preparation and the [D17 Submission Template](docs/D17_SUBMISSION.md) for official Dalamud submissions. This release is named **1.3.1**, with **1.3.1.0** used in the plugin's four-part assembly and repository version fields.
+See the [Public Release Checklist](docs/PUBLIC_RELEASE_CHECKLIST.md) for release preparation and the [D17 Submission Template](docs/D17_SUBMISSION.md) for official Dalamud submissions. This release is named **1.3.2**, with **1.3.2.0** used in the plugin's four-part assembly and repository version fields.
 
 See the [Changelog](CHANGELOG.md) for release history.

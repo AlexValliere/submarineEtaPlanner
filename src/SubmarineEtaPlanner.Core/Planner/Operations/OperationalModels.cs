@@ -96,6 +96,12 @@ public sealed record FcOperationalProjection(
 
     internal ForecastNotice? Notice { get; init; }
 
+    /// <summary>Submarines still to be built that the completion date waits for.</summary>
+    public IReadOnlyList<NewSubmarineForecast> NewSubmarines { get; init; } = [];
+
+    /// <summary>Planned submarines the date leaves out, because no slot opens for them.</summary>
+    public int NewSubmarinesWithoutSlot { get; init; }
+
     public int ReadyCount => Submarines.Count(submarine => submarine.Rank >= EffectiveTargetRank);
     public DateTimeOffset? EarliestFutureReturnAtUtc => Submarines
         .Where(submarine => submarine.State is OperationalState.Underway or OperationalState.Syncing)
