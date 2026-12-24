@@ -42,6 +42,23 @@ public sealed class LevelingFleetTests
     }
 
     [Fact]
+    public void SubmarinesStillToBeBuiltCountAndCanBeTheLast()
+    {
+        var fleet = Forecast(1, "FOAM", 20, Leveler(1, 71, 6), Leveler(2, 66, 9)) with
+        {
+            NewSubmarines = [new(3, Now, Now.AddDays(18), 30), new(4, Now.AddDays(2), Now.AddDays(20), 31)],
+        };
+        var level = Level(fleet);
+        Assert.Equal([3, 4], level.ToBuild.Select(item => item.Number));
+        Assert.Equal([2L, 1L], level.Leveling.Select(slot => slot.Submarine.SubmarineId));
+        Assert.Equal(71, level.VoyagesLeft);
+        Assert.Equal("71 voyages left, and Submarine 4 (not built yet) gets there last.", level.Summary());
+        // Without a date for everybody nobody can be called the last.
+        Assert.Equal("71 voyages left.",
+            Level(fleet with { NewSubmarines = [.. fleet.NewSubmarines.Select(item => item with { ReadyAtUtc = null })] }).Summary());
+    }
+
+    [Fact]
     public void AnFcWithoutLevelingSubmarinesIsNotListed()
     {
         Assert.Null(LevelingFleet.Create(Visit(Forecast(1, "TIDE", null, Sub(1, OperationalState.Underway), Sub(2, OperationalState.Idle, EffectiveSubmarineRole.Paused)))));
@@ -78,6 +95,12 @@ public sealed class LevelingFleetTests
         // Nobody is last when both arrive together.
         Assert.Equal("10 voyages left.", Level(Forecast(1, "A", 3, Leveler(1, 80, 3), Leveler(2, 81, 3))).Summary());
         Assert.Equal("5 voyages left. 1 of 2 reached rank 90.", Level(Forecast(1, "A", 3, Leveler(1, 80, 3), Leveler(2, 90, null, 0))).Summary());
+        Assert.Equal("10 voyages left, and Sub 2 gets there last. 1 of 3 reached rank 90.",
+            Level(Forecast(1, "A", 9, Leveler(1, 90, null, 0), Leveler(2, 70, 9), Leveler(3, 71, 8))).Summary());
+        // The date of one that is there already does not stand in for a missing one.
+        Assert.Equal("5 voyages left. 1 of 2 reached rank 90.", Level(Forecast(1, "A", 9, Leveler(1, 90, 1, 0), Leveler(2, 70, 9))).Summary());
+        Assert.Equal("10 voyages left. 1 of 3 reached rank 90.",
+            Level(Forecast(1, "A", 9, Leveler(1, 90, 1, 0), Leveler(2, 70, 9), Leveler(3, 71, null))).Summary());
         Assert.Equal("Rank 90 reached. This submarine can start farming.", Level(Forecast(1, "A", null, Leveler(1, 90, null, 0))).Summary());
         var undated = Forecast(1, "A", null, Leveler(1, 80, null));
         Assert.Equal("No date for rank 90 yet.", Level(undated with { Result = null }).Summary());

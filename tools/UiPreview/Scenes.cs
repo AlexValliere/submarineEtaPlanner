@@ -97,6 +97,14 @@ internal static class Scenes
         ("a08-advanced-standard", host => host.Window.PreviewSettings("Advanced", draft => draft.SubmarineTrackerDatabasePathOverride = null)),
         ("a09-forecast-pointing", host => { host.Window.PreviewSettings("Forecast"); host.Settle(TimeSpan.FromSeconds(5)); host.MoveMouse(new Vector2(1205, 295)); }),
         ("a10-save-bar-pointing", host => { host.Window.PreviewSettings("Forecast", draft => { draft.TargetRank = 100; draft.CollectionDelayMinutes = 240; draft.ShowRouteDiagnostics = false; draft.CalculationTimeLimitSeconds = 60; draft.UnlockSuccessProbability = .4; draft.BuildProfile = [new(1, 999, "SSSS")]; }); host.Settle(TimeSpan.FromSeconds(5)); host.MoveMouse(new Vector2(500, 1008)); }),
+        ("a11-forecast-limit", host => host.Window.PreviewSettings("Forecast", draft => draft.DurationLimitHours = draft.PracticalMaxVoyageHours = 24)),
+        ("a13-forecast-limit-tooltip", host =>
+        {
+            host.Window.PreviewSettings("Forecast", draft => draft.DurationLimitHours = draft.PracticalMaxVoyageHours = 24);
+            host.Settle(TimeSpan.FromSeconds(1));
+            host.MoveMouse(new Vector2(700, 620));
+        }),
+        ("a12-forecast-limit-kept", host => host.Window.PreviewSettings("Forecast", draft => { draft.DurationLimitHours = draft.PracticalMaxVoyageHours = 24; draft.AllowLongerUnlockVoyages = false; })),
         ("s02-low-fuel", host => { Fleet(host); host.Window.PreviewFilter("LowFuel"); host.Window.PreviewExpand("fleet", "ABYS"); host.Window.PreviewExpand("fleet", "MIST"); }),
         ("s03-recount-setup", host => { Fleet(host); host.Window.PreviewSearch("a"); foreach (var tag in new[] { "NAUT", "ANCR", "BRNE", "REEF" }) host.Window.PreviewExpand("fleet", tag); }),
         ("s04-no-match", host => { Fleet(host); host.Window.PreviewSearch("zzz"); }),
@@ -146,6 +154,10 @@ internal static class Scenes
         ("w11-leveling-dots-tooltip", host => { Leveling(host); host.Settle(TimeSpan.FromSeconds(1)); host.MoveMouse(new Vector2(1033, 198)); }),
         ("w12-leveling-date-tooltip", host => { Leveling(host); host.Settle(TimeSpan.FromSeconds(1)); host.MoveMouse(new Vector2(1270, 355)); }),
         ("w13-leveling-all-top", host => { Leveling(host); host.Window.PreviewLevelingSearch("wave"); host.Window.PreviewVoyages("WAVE", "Submersible-1", true); }),
+        ("w14-leveling-to-build", host => { Leveling(host); foreach (var tag in new[] { "FOAM", "DRFT" }) host.Window.PreviewExpand("leveling", tag); }),
+        ("w15-leveling-to-build-tooltip", host => { Leveling(host); host.Settle(TimeSpan.FromSeconds(1)); host.MoveMouse(new Vector2(543, 354)); }),
+        ("w16-leveling-fewer-planned", host => { Leveling(host); host.Settle(TimeSpan.FromSeconds(30)); host.Window.PreviewFleetSize("FOAM", 0); host.Window.PreviewExpand("leveling", "FOAM"); }),
+        ("w17-leveling-no-slot", host => { Leveling(host); host.Settle(TimeSpan.FromSeconds(30)); host.Window.PreviewNoSlot("DRFT", 2); host.Window.PreviewExpand("leveling", "DRFT"); }),
         ("t01-setup-route-missing", host => Setup(host, "BRNE")),
         ("t02-setup-no-character", host => Setup(host, "ANCR")),
         ("t03-setup-recount", host => { Setup(host, "NAUT"); host.Window.PreviewSetupFuelFocus(); }),

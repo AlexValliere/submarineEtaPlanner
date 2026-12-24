@@ -70,13 +70,14 @@ internal sealed record VoyageStretch(IReadOnlyList<VoyagePlan> Plans, bool Chang
     {
         if (First.UnlockObjective is not { } objective) return "The best EXP per hour among the routes available by then.";
         var (visit, target) = (pointName(objective.RequiredPoint), pointName(objective.TargetPoint));
+        var longer = First.LongerThanLimit ? " It takes longer than your limit, because no voyage within the limit gets there." : "";
         return objective.Kind switch
         {
             UnlockObjectiveKind.ExploreSubmarineSlot when objective.RequiredPoint == objective.TargetPoint => $"Visit {target} to get the next submarine slot.",
             UnlockObjectiveKind.ExploreSubmarineSlot => $"Visit {visit} for a chance to discover {target}, on the way to the next submarine slot.",
             UnlockObjectiveKind.MainProgression => $"Visit {visit} for a chance to discover {target}, the next step across the map.",
             _ => $"Visit {visit} for a chance to discover {target}.",
-        };
+        } + longer;
     }
 
     /// <summary>What has to be unlocked before this route can be sent, a sentence for each submarine expected to do it.</summary>
@@ -87,7 +88,8 @@ internal sealed record VoyageStretch(IReadOnlyList<VoyagePlan> Plans, bool Chang
             {
                 var sectors = string.Join(", ", group.Select(pointName));
                 if (group.Key == First.SubmarineId) return $"Needs earlier unlocks: {sectors}.";
-                return fleet.PerSubResults.FirstOrDefault(sub => sub.SubmarineId == group.Key) is { } mate
-                    ? $"Needs {mate.SubmarineName} to unlock {sectors} first." : $"Not open yet: {sectors}.";
+                var mate = fleet.PerSubResults.FirstOrDefault(sub => sub.SubmarineId == group.Key)?.SubmarineName ??
+                    fleet.NewSubmarines.Where(item => -item.Number == group.Key).Select(item => $"submarine {item.Number}, once it is built,").FirstOrDefault();
+                return mate is not null ? $"Needs {mate} to unlock {sectors} first." : $"Not open yet: {sectors}.";
             }).ToArray();
 }

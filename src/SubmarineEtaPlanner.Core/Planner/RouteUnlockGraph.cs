@@ -19,6 +19,32 @@ public sealed class RouteUnlockGraph(ISubmarineCatalog catalog)
         return path.ToArray();
     }
 
+    /// <summary>How many submarines the FC may have. The first slot is always there, the others open on the first visit to their sector.</summary>
+    public int CountOpenSlots(IReadOnlySet<uint> exploredPoints)
+        => 1 + catalog.UnlockRules.Count(rule => rule.UnlocksSubSlot && exploredPoints.Contains(rule.UnlocksPoint));
+
+    /// <summary>
+    /// Every sector somebody has to visit for what these settings unlock until the target rank, in map order.
+    /// A slot opens on a visit to its own sector, everything else is found from the sector before it.
+    /// </summary>
+    public IReadOnlyList<uint> GetSectorsToVisit(EtaSettings settings)
+    {
+        var goal = settings.GetEffectiveRouteGoal();
+        if (goal == RouteGoal.FastestLevelingOnly) return [];
+        var visits = new SortedSet<uint>();
+        foreach (var rule in catalog.UnlockRules)
+        {
+            var useful = rule.TargetRequiredRank <= settings.TargetRank;
+            if (useful && rule.UnlocksSubSlot && (goal == RouteGoal.UnlockSubSlotsThenLevel || settings.PrioritizeSubSlots)) visits.UnionWith(GetUnlockPath(rule.UnlocksPoint));
+            // Everything also means sectors that are only of use later, as long as somebody who still levels can find them.
+            else if (goal == RouteGoal.UnlockEverythingThenLevel ? rule.SourceRequiredRank < settings.TargetRank
+                     : useful && goal == RouteGoal.UnlockLevelingRoutesThenLevel && rule.IsMainProgression)
+                visits.UnionWith(GetUnlockPath(rule.UnlocksPoint).SkipLast(1));
+        }
+        // Whoever has the target rank stops leveling, so nobody is sent to a sector that needs it.
+        return [.. visits.Where(point => catalog.GetPointRequiredRank(point) < settings.TargetRank)];
+    }
+
     public UnlockObjective? GetNextObjective(
         UnlockState state,
         EtaSettings settings,

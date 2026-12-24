@@ -36,17 +36,17 @@ internal static class ForecastSnapshotPolicy
     internal static EtaPlannerSnapshot ForSettings(
         EtaPlannerSnapshot snapshot, PlannerCalculationRequest request, int maximumRank)
     {
-        var invalidated = new HashSet<string>();
-        foreach (var result in snapshot.Results)
-        {
-            var id = Convert.ToHexString(result.FcId);
-            var overrides = request.FreeCompanyOverrides.GetValueOrDefault(id) ?? new FcSimulationOverride();
-            var settings = EffectiveEtaSettingsResolver.Resolve(request.GlobalSettings, overrides, maximumRank);
-            if (!snapshot.FcCalculationSettingsFingerprints.TryGetValue(id, out var fingerprint) ||
-                fingerprint != CalculationSettingsFingerprint.Create(settings, overrides.SubmarineAssignments))
-                invalidated.Add(id);
-        }
+        var outdated = Outdated(snapshot, request, maximumRank);
+        if (outdated.Count == 0) return snapshot;
 
+        // What these FCs were calculated from no longer applies. If it stayed, changing a setting back before the new
+        // calculation gets to them would look as if nothing had changed.
+        snapshot = snapshot with
+        {
+            FcCalculationSettingsFingerprints = snapshot.FcCalculationSettingsFingerprints.Where(item => !outdated.Contains(item.Key))
+                .ToDictionary(item => item.Key, item => item.Value),
+        };
+        var invalidated = snapshot.Results.Select(result => Convert.ToHexString(result.FcId)).Where(outdated.Contains).ToHashSet();
         if (invalidated.Count == 0) return snapshot;
 
         const string message = "Settings changed. Refresh to calculate updated estimates.";
@@ -59,6 +59,26 @@ internal static class ForecastSnapshotPolicy
             Status = CalculationStatus.Partial,
             IncompleteReason = message,
         };
+    }
+
+    /// <summary>False when an FC in this snapshot was calculated, or is about to be, from something else than this request.</summary>
+    internal static bool Matches(EtaPlannerSnapshot snapshot, PlannerCalculationRequest request, int maximumRank)
+        => Outdated(snapshot, request, maximumRank).Count == 0;
+
+    private static HashSet<string> Outdated(EtaPlannerSnapshot snapshot, PlannerCalculationRequest request, int maximumRank)
+    {
+        var outdated = new HashSet<string>();
+        foreach (var fc in snapshot.FreeCompanies)
+        {
+            var id = fc.FcIdKey;
+            if (request.HiddenFreeCompanyIds.Contains(id)) continue;
+            var overrides = request.FreeCompanyOverrides.GetValueOrDefault(id) ?? new FcSimulationOverride();
+            var settings = EffectiveEtaSettingsResolver.Resolve(request.GlobalSettings, overrides, maximumRank);
+            if (!snapshot.FcCalculationSettingsFingerprints.TryGetValue(id, out var fingerprint) ||
+                fingerprint != CalculationSettingsFingerprint.Create(settings, overrides.SubmarineAssignments, request.NewSubmarines(fc)))
+                outdated.Add(id);
+        }
+        return outdated;
     }
 
     internal static EtaPlannerSnapshot Merge(

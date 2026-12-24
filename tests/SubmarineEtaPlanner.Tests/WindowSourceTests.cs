@@ -22,6 +22,15 @@ public sealed class WindowSourceTests
         Assert.DoesNotContain("PopID", popup[open..begin]);
     }
 
+    // The window and the plugin only run in game, and a forecast without one of these looks fine but is wrong.
+    [Theory]
+    [InlineData("../Plugin.cs", "SubmarineTrackerStateReader.DatabaseBeside(PluginInterface.GetPluginConfigDirectory())")]
+    [InlineData("PlannerWindow.cs", "PlannedFleetSizes = this.configuration.PartWatchlist.PlannedFleetSizes()")]
+    [InlineData("PlannerWindow.cs", "PlannedFleetSizeOfNewFcs = this.configuration.PartWatchlist.FleetSizeOfNewFcs")]
+    [InlineData("PlannerWindow.PartsPlanned.cs", "RefreshForSavedSettings(ForecastRefreshMode.Incremental)")]
+    [InlineData("PlannerWindow.SettingsForecast.cs", "draft.AllowLongerUnlockVoyages = unlocking == 0;")]
+    public void ForecastsGetWhatTheyDependOn(string file, string code) => Assert.Contains(code, File.ReadAllText(Path.Combine(Ui, file)));
+
     [Fact]
     public void IncomeUiUsesPlainMetricNames()
     {

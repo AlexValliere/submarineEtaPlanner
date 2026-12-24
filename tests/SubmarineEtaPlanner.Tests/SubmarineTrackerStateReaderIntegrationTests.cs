@@ -39,6 +39,44 @@ public sealed class SubmarineTrackerStateReaderIntegrationTests
         finally { directory.Delete(recursive: true); }
     }
 
+    [Fact]
+    public void TheDatabaseIsFoundNextToThePluginsOwnFolder()
+    {
+        // Dalamud gives every plugin a folder side by side, wherever the launcher keeps them.
+        var root = Directory.CreateTempSubdirectory("seta-tracker-beside-");
+        try
+        {
+            var own = Path.Combine(root.FullName, "pluginConfigs", "SubmarineEtaPlanner");
+            var tracker = Path.Combine(root.FullName, "pluginConfigs", "SubmarineTracker", "submarine-sqlite.db");
+            Assert.Equal(tracker, SubmarineTrackerStateReader.DatabaseBeside(own));
+            Assert.Equal(tracker, SubmarineTrackerStateReader.DatabaseBeside(own + Path.DirectorySeparatorChar));
+
+            Directory.CreateDirectory(Path.GetDirectoryName(tracker)!);
+            CreateDatabase(tracker);
+            var reader = new SubmarineTrackerStateReader(standardDatabasePath: SubmarineTrackerStateReader.DatabaseBeside(own));
+            var standard = EtaSettings.CreateDefault();
+            Assert.Equal(tracker, reader.ResolveDatabasePath(standard));
+            Assert.Single(reader.Read(standard, new List<string>()));
+
+            // A path of one's own still comes first, and an empty one counts as none.
+            var other = Path.Combine(root.FullName, "copy.db");
+            Assert.Equal(other, reader.ResolveDatabasePath(standard with { SubmarineTrackerDatabasePathOverride = other }));
+            Assert.Equal(tracker, reader.ResolveDatabasePath(standard with { SubmarineTrackerDatabasePathOverride = " " }));
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [Theory]
+    [InlineData(@"C:\Users\Player\AppData\Roaming\XIVLauncher\pluginConfigs\SubmarineEtaPlanner", @"C:\Users\Player\AppData\Roaming\XIVLauncher\pluginConfigs\SubmarineTracker\submarine-sqlite.db")]
+    [InlineData(@"Z:\home\deck\.xlcore\pluginConfigs\SubmarineEtaPlanner", @"Z:\home\deck\.xlcore\pluginConfigs\SubmarineTracker\submarine-sqlite.db")]
+    [InlineData(@"D:\Games\Launcher\pluginConfigs\SubmarineEtaPlannerDev\", @"D:\Games\Launcher\pluginConfigs\SubmarineTracker\submarine-sqlite.db")]
+    public void TheDatabaseIsFoundOnWindowsLinuxAndInAFolderOfOnesOwn(string own, string tracker)
+    {
+        // The game always runs as a Windows program, so the paths look like this on every system.
+        if (!OperatingSystem.IsWindows()) return;
+        Assert.Equal(tracker, SubmarineTrackerStateReader.DatabaseBeside(own));
+    }
+
     private sealed class CancelOnWarning(CancellationTokenSource cancellation) : System.Collections.ObjectModel.Collection<string>
     {
         protected override void InsertItem(int index, string item)

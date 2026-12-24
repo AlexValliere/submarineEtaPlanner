@@ -133,7 +133,8 @@ internal sealed record FleetVisit(FcOperationalProjection Fleet, FleetFuelPresen
         if (Fleet.CompletionP50AtUtc is not { } expected) return $"No date for rank {Fleet.EffectiveTargetRank} yet.{there}";
         var range = Fleet is { CompletionP10AtUtc: { } early, CompletionP90AtUtc: { } late } &&
             PlannerTime.Range(early, late, now, zone) is { } span ? $", likely {span}" : "";
-        return $"Rank {Fleet.EffectiveTargetRank} around {PlannerTime.When(expected, now, zone)}{range}.{there}";
+        var build = Fleet.NewSubmarines.Count is > 0 and var count ? $" That counts {(count == 1 ? "1 submarine" : $"{count} submarines")} still to be built." : "";
+        return $"Rank {Fleet.EffectiveTargetRank} around {PlannerTime.When(expected, now, zone)}{range}.{there}{build}";
     }
 
     private static IEnumerable<DateTimeOffset?> Underway(IReadOnlyList<VisitSlot> slots)

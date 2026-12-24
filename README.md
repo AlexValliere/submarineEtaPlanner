@@ -111,13 +111,13 @@ See the [user guide](docs/USER_GUIDE.md) for detailed filters and save behavior,
 
 ## Data and support
 
-The planner reads Submarine Tracker's database from the standard XIVLauncher configuration path:
+The planner reads Submarine Tracker's database from the folder next to its own, where Dalamud keeps the files of every plugin:
 
 ```text
 pluginConfigs\SubmarineTracker\submarine-sqlite.db
 ```
 
-You can override the database path in **Settings → Advanced**.
+This is the same on Windows, Linux, Steam Deck and Mac, and with a launcher folder of your choice. You can enter another path in **Settings → Advanced**.
 
 Report bugs or request features through [GitHub Issues](https://github.com/AlexValliere/submarineEtaPlanner/issues). Include the plugin version, any warning shown by the planner, and whether Submarine Tracker is installed and enabled.
 
@@ -125,7 +125,7 @@ Report bugs or request features through [GitHub Issues](https://github.com/AlexV
 
 Submarine ETA Planner uses data and calculation concepts adapted from [Submarine Tracker](https://github.com/Infiziert90/SubmarineTracker). Thank you to the players who use the planner and help improve it through feedback and in-game validation.
 
-The project uses the [MIT License](LICENSE). See [Third Party Notices](THIRD_PARTY_NOTICES.md) and [Route Data Provenance](docs/ROUTE_DATA_PROVENANCE.md) for attribution, the complete SubmarineTracker MIT notice, and bundled-data provenance.
+The project uses the [MIT License](LICENSE). See [Third Party Notices](THIRD_PARTY_NOTICES.md) and [Route Data Provenance](docs/ROUTE_DATA_PROVENANCE.md) for attribution, the licenses of SubmarineTracker and the bundled libraries, and bundled-data provenance. The download includes the license texts.
 
 Development used substantial AI assistance under human direction and in-game validation. The installer icon was generated with AI image tooling. See [AI Usage Disclosure](AI_USAGE.md) for the complete declaration.
 

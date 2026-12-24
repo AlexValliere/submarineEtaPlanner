@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Ready to farm** counts the submarines an FC still has to build. With fewer than four, the date used to be for the ones you have, often weeks too early. **Leveling** shows each missing submarine, when its slot opens and when it gets there. The number comes from **Parts → Planned FCs**, which is four unless you changed it. If you keep an FC at three, plan three there.
+- With a limit under **Longest voyage**, a voyage that unlocks something may now take longer when no voyage within the limit gets there. A 24-hour limit kept fleets on the first map, about 240 days from rank 1 to 90 instead of 145. Choose **Keep the limit** in **Settings → Forecast** for the old way. Without a limit nothing changes, and farming routes never had one.
+- The settings page says how many sectors are too far for your limit when they open, and until which rank. Point at the line for the list.
+- SubmarineTracker's records are found on Linux, Steam Deck and Mac, and when the launcher keeps its files in a folder of your choice. A path you entered in **Settings → Advanced** still comes first.
+- The download includes the license texts of the plugin and of the libraries it uses.
+
 ## 1.3.1
 
 - Tanks you enter yourself now go down with every send that SubmarineTracker records. **FC setup** shows how many are left, and asks for a new count when it cannot follow them. A number entered in an earlier version has no date, so enter it once more.

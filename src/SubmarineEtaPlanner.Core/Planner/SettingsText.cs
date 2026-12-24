@@ -17,6 +17,7 @@ internal static class SettingsText
     public static readonly string[] Simulations = ["Together", "Each on its own"];
     public static readonly string[] Rankings = ["EXP per hour", "EXP per voyage"];
     public static readonly string[] Slots = ["Unlock first", "No priority"];
+    public static readonly string[] UnlockVoyages = ["May take longer", "Keep the limit"];
 
     /// <summary>In the order they are shown, from nothing to everything.</summary>
     public static readonly (RouteGoal Goal, string Label)[] Goals =
@@ -56,6 +57,11 @@ internal static class SettingsText
         => settings.GetEffectiveRouteGoal() is RouteGoal.UnlockLevelingRoutesThenLevel or RouteGoal.UnlockEverythingThenLevel;
 
     /// <summary>
+    /// Only a limit can be kept or passed. The strategy does not matter: an FC can have one of its own, and this is the only place to choose for it.
+    /// </summary>
+    public static bool UsesUnlockVoyages(EtaSettings settings) => settings.PracticalMaxVoyageHours > 0 || settings.DurationLimitHours > 0;
+
+    /// <summary>
     /// Every setting that would differ, in the order of the page. Settings that the chosen strategy does not show are left out:
     /// they would be a change nobody can find.
     /// </summary>
@@ -79,6 +85,7 @@ internal static class SettingsText
             Add("longest voyage of FCs on a custom strategy", Voyage(from.DurationLimitHours), Voyage(to.DurationLimitHours));
             Add("longest voyage of FCs on the recommended strategy", Voyage(from.PracticalMaxVoyageHours), Voyage(to.PracticalMaxVoyageHours));
         }
+        if (UsesUnlockVoyages(to)) Add("voyages that unlock", Unlocking(from.AllowLongerUnlockVoyages), Unlocking(to.AllowLongerUnlockVoyages));
         Add("resend after", Delay(from.CollectionDelayMinutes), Delay(to.CollectionDelayMinutes));
         Add("unlock chance", Percent(from.UnlockSuccessProbability), Percent(to.UnlockSuccessProbability));
         if (!BuildSteps.Same(from.BuildProfile, to.BuildProfile))
@@ -104,6 +111,7 @@ internal static class SettingsText
         static string Exp(ExpMode mode) => InSentence(ExpEstimates[mode == ExpMode.Average ? 0 : 1]);
         static string Ranking(bool perHour) => Rankings[perHour ? 0 : 1];
         static string Slot(bool first) => InSentence(Slots[first ? 0 : 1]);
+        static string Unlocking(bool longer) => InSentence(UnlockVoyages[longer ? 0 : 1]);
         static string Shown(bool shown) => shown ? "shown" : "hidden";
         static string Unknown(EtaSettings settings) => InSentence(UnknownVoyages[UnknownVoyage(settings.UnknownCurrentVoyagePolicy)]);
         static string Path(EtaSettings settings) => settings.SubmarineTrackerDatabasePathOverride?.Trim() ?? "";
@@ -115,7 +123,12 @@ internal static class SettingsText
     /// <summary>False when only the way results are shown differs, so a save does not calculate anything.</summary>
     public static bool NeedsForecast(EtaSettings from, EtaSettings to)
         => CalculationSettingsFingerprint.Create(from) != CalculationSettingsFingerprint.Create(to) ||
+            // An FC with its own strategy can follow the limit that the general one does not use.
+            Limits(from) != Limits(to) ||
             (from.SubmarineTrackerDatabasePathOverride ?? "") != (to.SubmarineTrackerDatabasePathOverride ?? "");
+
+    private static (int, int, bool) Limits(EtaSettings settings)
+        => (settings.DurationLimitHours, settings.PracticalMaxVoyageHours, UsesUnlockVoyages(settings) && settings.AllowLongerUnlockVoyages);
 
     /// <summary>The same changes with less and less detail, for a bar that has to fit on one line.</summary>
     public static IEnumerable<string> Summaries(IReadOnlyList<SettingsChange> changes)

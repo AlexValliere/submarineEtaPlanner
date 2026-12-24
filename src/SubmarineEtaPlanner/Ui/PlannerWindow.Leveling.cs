@@ -184,15 +184,16 @@ public sealed partial class PlannerWindow
     /// <summary>A dot for each submarine, moving right. The bar is solid up to the slowest one, which decides when the FC is ready.</summary>
     private void DrawRankLane(LevelingFleet fleet, IReadOnlyList<VisitSlot> slots, LevelingLayout layout, float y, Vector4 surface, bool labels)
     {
+        var toBuild = labels ? fleet.ToBuild : [];
         var s = Kit.S;
         var track = 2.5f * s;
         var target = layout.X(fleet.TargetRank);
         var ring = surface with { W = 1 };
         Kit.Fill(new Vector2(layout.Start, y - track), new Vector2(target, y + track), PlannerTheme.WithAlpha(PlannerTheme.Muted, .16f), 2.5f);
         Kit.Fill(new Vector2(layout.Start, y - track), new Vector2(Math.Max(layout.Start + track * 2, layout.X(slots[0].Submarine.Rank)), y + track), PlannerTheme.WithAlpha(PlannerTheme.Muted, .6f), 2.5f);
-        Kit.Draw.AddCircleFilled(new Vector2(target, y), 7f * s, Kit.U(ring), 20);
-        Kit.Draw.AddCircle(new Vector2(target, y), 4.6f * s, Kit.U(PlannerTheme.Muted), 20, 1.5f * s);
+        DrawTargetMark(new Vector2(target, y), ring);
         // What can be done now is drawn last, so a neighbour on the same rank never hides it.
+        if (toBuild.Count > 0) DrawToBuildMark(new Vector2(layout.X(1), y), ring);
         foreach (var slot in slots.OrderBy(slot => slot.CanAct))
         {
             var center = new Vector2(layout.X(slot.Submarine.Rank), y);
@@ -217,9 +218,44 @@ public sealed partial class PlannerWindow
             if (count == 1) DrawSubmarineTooltip(fleet.Visit, slots[index]);
             else DrawRankTooltip(slots.Skip(index).Take(count));
         }
+        if (toBuild.Count > 0)
+        {
+            const string next = "new";
+            var start = layout.X(1);
+            // A submarine that is still at a low rank has its label there already.
+            if (positions[0] - start > Kit.W(next) + 8f * s) Kit.TextCenter(start, top, next, PlannerTheme.Part);
+            if (Kit.Pointed(new Vector2(start - 9f * s, top), new Vector2(Math.Min(start, positions[0] - 18f * s) + 9f * s, y + 9f * s))) DrawToBuildTooltip(fleet);
+        }
         // The axis names the highest target. An FC with a lower one says so itself.
         if (free) Kit.TextCenter(target, top, fleet.TargetRank.ToString(), Kit.Faint);
     }
+
+    private static void DrawTargetMark(Vector2 center, Vector4 ring)
+    {
+        Kit.Draw.AddCircleFilled(center, 7f * Kit.S, Kit.U(ring), 20);
+        Kit.Draw.AddCircle(center, 4.6f * Kit.S, Kit.U(PlannerTheme.Muted), 20, 1.5f * Kit.S);
+    }
+
+    /// <summary>A place without a submarine is an outline here, as it is in Parts.</summary>
+    private static void DrawToBuildMark(Vector2 center, Vector4 ring)
+    {
+        Kit.Draw.AddCircleFilled(center, 6.8f * Kit.S, Kit.U(ring), 20);
+        Kit.Draw.AddCircle(center, 4.4f * Kit.S, Kit.U(PlannerTheme.Part), 20, 1.6f * Kit.S);
+    }
+
+    private void DrawToBuildTooltip(LevelingFleet fleet)
+    {
+        PlannerUi.BeginTooltip(300f * Kit.S);
+        foreach (var item in fleet.ToBuild)
+        {
+            PlannerUi.WrappedText($"Submarine {item.Number}, not built yet");
+            PlannerUi.WrappedText($"{SlotOpens(item)}.{(item.ReadyAtUtc is { } ready ? $" Rank {fleet.TargetRank} around {PlannerTime.When(ready, this.fleetNow)}." : "")}", PlannerTheme.Muted);
+        }
+        PlannerUi.EndTooltip();
+    }
+
+    private string SlotOpens(NewSubmarineForecast item)
+        => item.BuiltAtUtc <= this.fleetNow ? "You can build it on your next visit" : $"Its slot opens around {PlannerTime.When(item.BuiltAtUtc, this.fleetNow)}";
 
     private void DrawRankTooltip(IEnumerable<VisitSlot> slots)
     {
@@ -260,6 +296,8 @@ public sealed partial class PlannerWindow
         y += 9f * s;
 
         foreach (var slot in fleet.Leveling) y = DrawLevelingSubmarine(fleet, slot, layout, y);
+        foreach (var item in fleet.ToBuild) y = DrawSubmarineToBuild(fleet, item, layout, y);
+        if (ForecastExplanation.ToBuild(fleet.Fleet) is { } planned) y = DrawPlannedNumber(fleet, planned, layout, right, y);
         if (fleet.Others.Count > 0)
         {
             Kit.Rule(layout.Name, right, y, .8f);
@@ -284,6 +322,42 @@ public sealed partial class PlannerWindow
         if (preferences.TargetRankOverride is not null) parts.Add($"target rank {fleet.TargetRank}");
         if (preferences.StrategyOverride is { } strategy) parts.Add($"strategy \"{FcStrategyLabels[(int)strategy].Replace("Advanced · ", "")}\"");
         return parts.Count == 0 ? null : $"This FC has its own {string.Join(" and ", parts)}.";
+    }
+
+    private float DrawSubmarineToBuild(LevelingFleet fleet, NewSubmarineForecast item, LevelingLayout layout, float top)
+    {
+        var s = Kit.S;
+        var bottom = top + 48f * s;
+        if (!ImGui.IsRectVisible(new Vector2(layout.Left, top), new Vector2(layout.Right, bottom))) return bottom;
+        Kit.Rule(layout.Name, layout.Right - 14f * s, top, .8f);
+        var first = top + 6f * s;
+        var second = first + Kit.Line + 4f * s;
+        Kit.Text(layout.Name, first, $"Submarine {item.Number}", PlannerTheme.Muted);
+        Kit.Text(layout.Name, second, "Not built yet", PlannerTheme.Part);
+        var lane = first + Kit.Line / 2;
+        Kit.Fill(new Vector2(layout.Start, lane - 2.5f * s), new Vector2(layout.X(fleet.TargetRank), lane + 2.5f * s), PlannerTheme.WithAlpha(PlannerTheme.Muted, .16f), 2.5f);
+        DrawTargetMark(new Vector2(layout.X(fleet.TargetRank), lane), PlannerTheme.Panel with { W = 1 });
+        DrawToBuildMark(new Vector2(layout.X(1), lane), PlannerTheme.Panel with { W = 1 });
+        Kit.Text(layout.Start, second, Kit.Fit($"{SlotOpens(item)}. It starts at rank 1.", layout.Date - 14f * s - layout.Start), PlannerTheme.Muted);
+        DrawTargetDate(item.ReadyAtUtc, "No date yet", layout, first);
+        if (item.VoyageCount > 0) Kit.Text(layout.Date, second, $"{Kit.Count(item.VoyageCount, "voyage")} left", Kit.Faint);
+        return bottom;
+    }
+
+    /// <summary>Says that the date depends on the number planned, next to the way to change it.</summary>
+    private float DrawPlannedNumber(LevelingFleet fleet, string text, LevelingLayout layout, float right, float y)
+    {
+        var s = Kit.S;
+        const string change = "Change how many are planned";
+        Kit.Rule(layout.Name, right, y, .8f);
+        var link = right - Kit.W(change);
+        ImGui.SetCursorScreenPos(new Vector2(link, y + 7f * s));
+        if (Kit.Link($"planned-{fleet.Visit.Id}", change))
+        {
+            OpenPartsWatchlist();
+            ShowPlannedCompany(fleet.Visit.Id);
+        }
+        return Kit.Wrapped(layout.Name, y + 9f * s, link - layout.Name - 20f * s, text, PlannerTheme.Muted) + 9f * s;
     }
 
     private float DrawLevelingSubmarine(LevelingFleet fleet, VisitSlot slot, LevelingLayout layout, float top)

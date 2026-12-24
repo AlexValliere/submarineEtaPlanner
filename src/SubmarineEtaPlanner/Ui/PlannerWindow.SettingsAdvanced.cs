@@ -21,7 +21,7 @@ public sealed partial class PlannerWindow
 
         ImGui.Dummy(new Vector2(0, 4f * s));
         SetupSection("Simulation");
-        if (DrawChoice("simulation", "Submarines", "Together, the submarines of one FC share what they discover, as they do in game. Each on its own is quicker to calculate and usually too optimistic.",
+        if (DrawChoice("simulation", "Submarines", "Together, the submarines of one FC share what they discover, as they do in game. Each on its own has to find everything itself, so dates are usually later.",
                 draft.SimulationMode == SimulationMode.Fleet ? 0 : 1, SettingsText.Simulations) is { } simulation)
             Set(() => draft.SimulationMode = simulation == 0 ? SimulationMode.Fleet : SimulationMode.OptimisticPerSub);
         if (DrawChoice("unknown", "Unknown voyage", "For a submarine that is out while Submarine Tracker does not know its route. It can be forecast from its return on, without the EXP of this voyage, or left without a date.",
@@ -103,7 +103,7 @@ public sealed partial class PlannerWindow
                 return;
             }
         }
-        var asked = SubmarineTrackerStateReader.ResolveDatabasePath(draft);
+        var asked = this.plannerService.ResolveDatabasePath(draft);
         if (!own)
         {
             var roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);

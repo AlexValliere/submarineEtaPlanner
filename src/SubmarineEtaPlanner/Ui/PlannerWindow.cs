@@ -273,11 +273,16 @@ public sealed partial class PlannerWindow : Window
     private void RefreshForSavedSettings(ForecastRefreshMode mode)
     {
         if (this.snapshot is not null)
-            this.snapshot = ForecastSnapshotPolicy.ForSettings(this.snapshot,
-                new PlannerCalculationRequest(this.configuration.Settings, this.configuration.GetSimulationOverrides()),
-                this.catalog.MaximumRank);
+            this.snapshot = ForecastSnapshotPolicy.ForSettings(this.snapshot, CreateCalculationRequest(this.configuration.Settings), this.catalog.MaximumRank);
         QueueRefresh(mode);
     }
+
+    private PlannerCalculationRequest CreateCalculationRequest(EtaSettings settings) => new(settings, this.configuration.GetSimulationOverrides())
+    {
+        HiddenFreeCompanyIds = this.configuration.GetHiddenFreeCompanyIds(),
+        PlannedFleetSizes = this.configuration.PartWatchlist.PlannedFleetSizes(),
+        PlannedFleetSizeOfNewFcs = this.configuration.PartWatchlist.FleetSizeOfNewFcs,
+    };
 
     private void QueueRefresh(ForecastRefreshMode mode = ForecastRefreshMode.Full)
     {
@@ -320,10 +325,7 @@ public sealed partial class PlannerWindow : Window
         {
         }
         var settings = this.configuration.Settings.DeepClone();
-        var calculationRequest = new PlannerCalculationRequest(settings, this.configuration.GetSimulationOverrides())
-        {
-            HiddenFreeCompanyIds = this.configuration.GetHiddenFreeCompanyIds(),
-        };
+        var calculationRequest = CreateCalculationRequest(settings);
         this.refreshDataFingerprint = this.plannerService.GetDataFingerprint(settings);
         var now = DateTimeOffset.UtcNow;
         Plugin.Log.Information("Starting submarine ETA calculation.");

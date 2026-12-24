@@ -46,6 +46,8 @@ public static class FleetPresentationBuilder
             forecast?.P90AtUtc)
         {
             RoleSummary = roleSummary,
+            NewSubmarines = hasTarget ? result?.NewSubmarines ?? [] : [],
+            NewSubmarinesWithoutSlot = hasTarget ? result?.NewSubmarinesWithoutSlot ?? 0 : 0,
         };
     }
 
