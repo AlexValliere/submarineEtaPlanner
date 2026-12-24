@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.2
 
 - **Ready to farm** counts the submarines an FC still has to build. With fewer than four, the date used to be for the ones you have, often weeks too early. **Leveling** shows each missing submarine, when its slot opens and when it gets there. The number comes from **Parts → Planned FCs**, which is four unless you changed it. If you keep an FC at three, plan three there.
 - With a limit under **Longest voyage**, a voyage that unlocks something may now take longer when no voyage within the limit gets there. A 24-hour limit kept fleets on the first map, about 240 days from rank 1 to 90 instead of 145. Choose **Keep the limit** in **Settings → Forecast** for the old way. Without a limit nothing changes, and farming routes never had one.
