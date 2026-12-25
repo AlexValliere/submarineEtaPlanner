@@ -10,7 +10,7 @@ repository = "https://github.com/AlexValliere/submarineEtaPlanner.git"
 commit = "<exact-public-release-commit>"
 owners = ["AlexValliere"]
 project_path = "src/SubmarineEtaPlanner"
-changelog = "Version 1.3.2 counts submarines you still have to build. Ready to farm now waits for all four, so dates of smaller FCs move. If you keep an FC at three, plan three in Parts, under Planned FCs. Voyages that unlock something may go over your longest voyage, so a 24-hour limit no longer keeps fleets on the first map. SubmarineTracker's records are now found on Linux, Steam Deck and Mac, and the download includes the license texts."
+changelog = "Version 1.3.3 helps you get started. While the planner has no FC, its pages show the steps to add one: turn on Submarine Tracker, log in on a character of the FC, then open Submersible Management in its workshop. Missing an FC? at the end of the lists in Fleet and FC setup shows the same steps. Log in as now names the character Submarine Tracker last saw with the submarines when it is not known who carries the fuel."
 ```
 
 Copy `images/icon.png` to the D17 submission's `images/icon.png`. The current icon is 512×512 and AI-generated; either replace it with a genuinely human-created icon or keep the disclosure below.
