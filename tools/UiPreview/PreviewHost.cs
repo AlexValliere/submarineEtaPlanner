@@ -18,6 +18,9 @@ internal sealed unsafe class PreviewHost : IDisposable
     private readonly SoftwareRasterizer rasterizer = new();
     private readonly List<GCHandle> pinned = [];
     private readonly PlannerTypography typography;
+    private readonly DemoData.PartReader partReader = new();
+    private readonly PartObservationCoordinator parts;
+    private DateTimeOffset partsClock = DateTimeOffset.UtcNow;
     private bool resize = true;
 
     internal PreviewHost(string sqpack, string workDirectory, float scale, Vector2 logicalSize, bool verbose)
@@ -57,17 +60,25 @@ internal sealed unsafe class PreviewHost : IDisposable
             {
                 Characters = Data.Balances.Characters.Where(item => item.CharacterId != id).ToArray(),
             },
-            new PartObservationCoordinator(new DemoData.NoPartReader(), new DemoData.PartStore(Data), new List<string>()),
-            () => new SubmarineTrackerDependencyState(true, TrackerEnabled), _ => { });
+            this.parts = new PartObservationCoordinator(this.partReader, new DemoData.PartStore(Data), new List<string>(), _ => DemoData.NewcomerTag),
+            () => new SubmarineTrackerDependencyState(TrackerInstalled, TrackerInstalled && TrackerEnabled), _ => { });
     }
 
     internal DemoData Data { get; }
     internal PlannerWindow Window { get; }
     internal bool TrackerEnabled { get; set; } = true;
+    internal bool TrackerInstalled { get; set; } = true;
     internal float Scale { get; }
     internal Vector2 LogicalSize { get; private set; }
     internal int Width => (int)(LogicalSize.X * Scale + Margin * 2);
     internal int Height => (int)(LogicalSize.Y * Scale + Margin * 2);
+
+    /// <summary>Logs a character in, or out again. Its FC stays known, as it would in game.</summary>
+    internal void Play(PartObservation? character)
+    {
+        this.partReader.Playing = character;
+        this.parts.Tick(this.partsClock += TimeSpan.FromSeconds(1));
+    }
 
     internal void Resize(Vector2 logicalSize)
     {

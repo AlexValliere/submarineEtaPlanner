@@ -5,7 +5,16 @@ namespace SubmarineEtaPlanner.Ui;
 /// <summary>Preview-only access to the window's view state.</summary>
 public sealed partial class PlannerWindow
 {
-    internal bool PreviewBusy => this.snapshot is null || this.refreshTask is not null || this.snapshot.IsRunning;
+    private bool previewNeverRead;
+
+    internal bool PreviewBusy => (this.snapshot is null && !this.previewNeverRead) || this.refreshTask is not null || this.snapshot is { IsRunning: true };
+
+    /// <summary>As if characters had only been seen in these FCs.</summary>
+    internal void PreviewSeenOnly(params string[] labels)
+    {
+        PreviewPlans(list => list.Companies.Clear());
+        this.recordedCompanies = this.recordedCompanies.Where(company => labels.Contains(company.Label)).ToArray();
+    }
 
     internal void PreviewReset()
     {
@@ -333,10 +342,20 @@ public sealed partial class PlannerWindow
         this.snapshot = this.snapshot! with { FreeCompanies = this.snapshot.FreeCompanies.Select(item => item.FreeCompanyTag == tag ? item with { UnlockDataKnown = false } : item).ToArray() };
     }
 
+    /// <summary>As if SubmarineTracker had not recorded anything yet, or as if nothing was ever read from it.</summary>
+    internal void PreviewNoFleets(bool neverRead = false)
+    {
+        PreviewKeepSnapshot();
+        this.snapshot = neverRead ? null : new EtaPlannerSnapshot(DateTimeOffset.UtcNow, [], [], [], CalculationStatus.Complete, null);
+        this.previewNeverRead = neverRead;
+        this.previewUndo.Add(() => this.previewNeverRead = false);
+    }
+
     private void PreviewKeepSnapshot()
     {
         var before = this.snapshot;
-        this.previewUndo.Add(() => this.snapshot = before);
+        var recorded = this.recordedCompanies;
+        this.previewUndo.Add(() => (this.snapshot, this.recordedCompanies) = (before, recorded));
     }
 
     internal void PreviewUnlockMore() => this.showAllNextUnlocks = true;

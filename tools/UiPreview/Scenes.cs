@@ -158,6 +158,18 @@ internal static class Scenes
         ("w15-leveling-to-build-tooltip", host => { Leveling(host); host.Settle(TimeSpan.FromSeconds(1)); host.MoveMouse(new Vector2(543, 354)); }),
         ("w16-leveling-fewer-planned", host => { Leveling(host); host.Settle(TimeSpan.FromSeconds(30)); host.Window.PreviewFleetSize("FOAM", 0); host.Window.PreviewExpand("leveling", "FOAM"); }),
         ("w17-leveling-no-slot", host => { Leveling(host); host.Settle(TimeSpan.FromSeconds(30)); host.Window.PreviewNoSlot("DRFT", 2); host.Window.PreviewExpand("leveling", "DRFT"); }),
+        ("f01-first-steps", host => { Fleet(host); Newcomer(host); NoFleets(host); host.Window.PreviewSeenOnly(); }),
+        ("f02-first-steps-playing", host => { Newcomer(host, stay: true); Fleet(host); NoFleets(host); host.Window.PreviewSeenOnly("PEAK", "WAVE"); }),
+        ("f03-first-steps-several", host => { Leveling(host); NoFleets(host); }),
+        ("f04-fleet-tracker-off", host => { Fleet(host); NoFleets(host, neverRead: true); host.TrackerEnabled = false; }),
+        ("f04b-first-steps-turn-on", host => { host.Window.PreviewPage("Unlocks"); NoFleets(host, neverRead: true); host.TrackerEnabled = false; host.Window.PreviewSeenOnly("SEAL"); }),
+        ("f05-first-steps-no-tracker", host => { host.Window.PreviewPage("FcSetup"); NoFleets(host, neverRead: true); host.TrackerInstalled = false; host.Window.PreviewSeenOnly("SEAL"); }),
+        ("f06-first-steps-balances", host => { Income(host, IncomeDisplayMode.Balances); NoFleets(host); host.TrackerEnabled = false; }),
+        ("f06b-balances-tracker-off", host => { Income(host, IncomeDisplayMode.Balances); NoFleets(host, neverRead: true); host.TrackerEnabled = false; }),
+        ("f07-character-tooltip", host => { Fleet(host); host.Window.PreviewSearch("malboro"); host.Settle(TimeSpan.FromSeconds(1)); host.MoveMouse(new Vector2(1130, 266)); }),
+        ("f08-no-match", host => { Fleet(host); host.Window.PreviewSearch("peak"); host.Settle(TimeSpan.FromSeconds(1)); host.Click(new Vector2(495, 246)); host.HideMouse(); }),
+        ("f09-missing-fleet", host => { Fleet(host); Newcomer(host); host.Window.PreviewHide("ABYS", true); host.Settle(TimeSpan.FromSeconds(1)); host.Wheel(new Vector2(900, 800), -40); host.Click(new Vector2(387, 1010)); host.HideMouse(); }),
+        ("f10-missing-setup", host => { Setup(host, "TIDE"); Newcomer(host, stay: true); host.Settle(TimeSpan.FromSeconds(1)); host.Wheel(new Vector2(420, 700), -40); host.Click(new Vector2(387, 1005)); host.HideMouse(); }),
         ("t01-setup-route-missing", host => Setup(host, "BRNE")),
         ("t02-setup-no-character", host => Setup(host, "ANCR")),
         ("t03-setup-recount", host => { Setup(host, "NAUT"); host.Window.PreviewSetupFuelFocus(); }),
@@ -194,6 +206,15 @@ internal static class Scenes
     ];
 
     private static void Fleet(PreviewHost host) => host.Window.PreviewPage("Operations");
+    private static void NoFleets(PreviewHost host, bool neverRead = false) { host.Settle(TimeSpan.FromSeconds(30)); host.Window.PreviewNoFleets(neverRead); }
+
+    /// <summary>Logs in a character of an FC that the tracker has not seen. The planner remembers it after that.</summary>
+    private static void Newcomer(PreviewHost host, bool stay = false)
+    {
+        host.Play(DemoData.Newcomer);
+        if (!stay) host.Play(null);
+        host.Frame();
+    }
     private static void Timeline(PreviewHost host) { Fleet(host); host.Window.PreviewOperations("Timeline"); }
     private static void Unlocks(PreviewHost host, string tag)
     {
@@ -236,7 +257,8 @@ internal static class Scenes
     {
         if (host.PopupOpen) host.Keys(ImGuiKey.Escape);
         host.Window.PreviewReset();
-        host.TrackerEnabled = true;
+        host.TrackerEnabled = host.TrackerInstalled = true;
+        host.Play(null);
         host.Data.Configuration.OperationsView = OperationsView.AllFleets;
         host.Window.PreviewHideAll(false);
         host.Data.Configuration.OperationsReturnWindowHours = 4;

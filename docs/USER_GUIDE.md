@@ -14,7 +14,11 @@ The sidebar opens every page and shows what needs you: the FCs ready for a visit
 
 The bottom of the sidebar shows how recent the forecasts are, with a button to recalculate or stop. Hover it for the full explanation. The installed version is below it, or in that tooltip when only icons are shown. Include this version in bug reports.
 
-Until SubmarineTracker has recorded at least one FC's submarines, fleet pages show **No submarines tracked yet** with any database warning. You can still [plan parts](#planning-a-new-fleet). If SubmarineTracker already lists your submarines, check **Settings → Advanced**. It shows the file the planner reads: the one in SubmarineTracker's folder, next to the planner's own, on Windows, Linux, Steam Deck and Mac alike.
+SubmarineTracker records an FC's submarines while you look at them in the workshop. For each FC, log in on one of its characters and open **Submersible Management** at the Voyage Control Panel once. The FC then appears in the planner by itself, within a minute if the window is open. Characters on SubmarineTracker's **Ignored Characters** list are never recorded.
+
+Until there is a first FC, fleet pages show **No submarines yet** with these steps and tick off the ones you have done. After that, **Missing an FC?** at the end of the lists in **Fleet** and **FC setup** gives the same steps. It names FCs you have a character in that SubmarineTracker has no submarines for. In **Fleet** it also says when FCs are hidden, with a link to show them again.
+
+You can [plan parts](#planning-a-new-fleet) before SubmarineTracker knows an FC. If SubmarineTracker lists submarines that are missing here, check **Settings → Advanced**. It shows the file the planner reads: the one in SubmarineTracker's folder, next to the planner's own, on Windows, Linux, Steam Deck and Mac alike.
 
 The amount beside **Income** combines selected character wallets and FC chests across visible FCs with any unassigned wallets you include. A **+** means some amounts are missing. Hidden FCs stay excluded. Searches and filters leave this total unchanged. Click the amount to open **Income → Balances**, or hover it for separate wallet and chest amounts and the oldest count. It appears once something has been recorded and is hidden in the narrow sidebar. Recalculating forecasts does not make an offline wallet or closed chest current.
 
@@ -29,7 +33,7 @@ Each row is one FC, so one visit to one character. The rows are grouped by what 
 
 Inside a group, favorites come first, then the FCs with the most submarines ready, then the earliest return. A favorite never leaves its group, so it cannot hide an FC that is ready.
 
-A row shows its submarines with work first, then in return order. **All back** is when the last one returns, the best time to visit if you want them all at once. **Log in as** names the character carrying the FC's fuel. Without one, it names the character last seen in that FC, or shows a dash if there is none. The narrow window leaves this column out; the name is still in the expanded row.
+A row shows its submarines with work first, then in return order. **All back** is when the last one returns, the best time to visit if you want them all at once. **Log in as** names the character carrying the FC's fuel. If that is not known, it names the character SubmarineTracker last saw with the submarines, then the one last seen in that FC, or shows a dash if there is none. Point at the name to see which of these it is. SubmarineTracker's name is shown as recorded, even if you chose to hide names in SubmarineTracker itself. A character the planner has seen in another FC since, or in none, is left out. The narrow window leaves this column out; the name is still in the expanded row.
 
 | Submarine | Meaning |
 | --- | --- |

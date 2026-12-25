@@ -138,7 +138,9 @@ public sealed class SubmarineTrackerStateReader(ISalvageValueCatalog? salvageVal
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "SELECT FreeCompanyId, FreeCompanyTag, World, UnlockedSectors, ExploredSectors FROM freecompany";
+        // The name is only shown, so a database without it still gives every submarine.
+        var name = ColumnExists(connection, transaction, "freecompany", "CharacterName") ? "CharacterName" : "NULL";
+        command.CommandText = $"SELECT FreeCompanyId, FreeCompanyTag, World, UnlockedSectors, ExploredSectors, {name} FROM freecompany";
 
         using var reader = command.ExecuteReader();
         var fcs = new List<FcState>();
@@ -162,6 +164,7 @@ public sealed class SubmarineTrackerStateReader(ISalvageValueCatalog? salvageVal
                 [])
             {
                 GameFreeCompanyId = FreeCompanyIdDecoder.TryDecode(fcId),
+                LastCharacterName = reader.GetValue(5) is string seen && !string.IsNullOrWhiteSpace(seen) ? seen.Trim() : null,
                 UnlockDataKnown = unlockDataKnown,
             });
         }
@@ -361,6 +364,16 @@ public sealed class SubmarineTrackerStateReader(ISalvageValueCatalog? salvageVal
         {
             Voyages = voyages,
         };
+    }
+
+    private static bool ColumnExists(SQLiteConnection connection, SQLiteTransaction transaction, string table, string column)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT EXISTS(SELECT 1 FROM pragma_table_info(@table) WHERE name = @column COLLATE NOCASE)";
+        command.Parameters.AddWithValue("@table", table);
+        command.Parameters.AddWithValue("@column", column);
+        return Convert.ToInt64(command.ExecuteScalar()) != 0;
     }
 
     private static bool TableExists(SQLiteConnection connection, SQLiteTransaction transaction, string tableName)

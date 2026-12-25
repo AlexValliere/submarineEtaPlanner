@@ -58,6 +58,7 @@ Requires **XIVLauncher with Dalamud**. Install and enable **Submarine Tracker** 
 5. Type `/xlplugins`, search for **Submarine ETA Planner**, and select **Install**.
 6. Install and enable **Submarine Tracker** from the plugin installer if needed.
 7. Type `/seta` to open the planner.
+8. In each FC's workshop, open **Submersible Management** at the Voyage Control Panel once. Submarine Tracker only records submarines it has seen there, so an FC appears in the planner after that.
 
 ```text
 https://alexvalliere.github.io/submarineEtaPlanner/repo.json

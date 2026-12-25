@@ -55,7 +55,7 @@ public sealed class FleetVisitTests
     [Fact]
     public void InstructionNamesTheCharacterAndEveryStepInOrder()
     {
-        var mira = new FleetCharacter("Mira Saltmere", true);
+        var mira = new FleetCharacter("Mira Saltmere", FleetCharacterSource.FuelHolder);
         var fleet = Fleet([Sub(1, OperationalState.ReadyToCollect), Sub(2, OperationalState.ReadyToCollect), Sub(3, OperationalState.Underway)],
             [Now.AddHours(-1), Now.AddMinutes(-1), Now.AddHours(2).AddMinutes(11)]);
         Assert.Equal("Log in as Mira Saltmere: collect and resend 2. The next one is back in 2h 11m.",
@@ -91,7 +91,7 @@ public sealed class FleetVisitTests
     }
 
     [Fact]
-    public void CharacterIsTheFuelHolderThenTheMostRecentlySeen()
+    public void CharacterIsTheFuelHolderThenTheOneWithTheSubmarinesThenTheMostRecentlySeen()
     {
         CharacterFuelObservation Tanks(string name, ulong fc, int hour) => new(1, fc, name, "World", 100, Now.AddHours(hour), false);
         CharacterGilObservation Wallet(string name, ulong fc, int hour) => new(1, fc, name, "World", 100, Now.AddHours(hour), false);
@@ -99,13 +99,60 @@ public sealed class FleetVisitTests
         CharacterGilObservation[] wallets = [Wallet("Wallet", 7, 0), Wallet("Only wallet", 9, -5)];
         var holder = Stock() with { CharacterName = "Holder" };
 
-        Assert.Equal(new FleetCharacter("Holder", true), FleetCharacter.Resolve(7, holder, tanks, wallets));
-        Assert.Equal(new FleetCharacter("Recent", false), FleetCharacter.Resolve(7, Stock(), tanks, wallets));
-        Assert.Equal(new FleetCharacter("Only wallet", false), FleetCharacter.Resolve(9, Stock(), tanks, wallets));
-        Assert.Null(FleetCharacter.Resolve(10, Stock(), tanks, wallets));
-        // An FC the tracker has not matched to the game must not borrow a character without an FC.
-        Assert.Null(FleetCharacter.Resolve(null, Stock(), tanks, wallets));
-        Assert.Null(FleetCharacter.Resolve(0, Stock(), tanks, wallets));
+        FcState Fc(ulong? id, string? seen = null) => new([1], "TEST", "World", new HashSet<uint>(), new HashSet<uint>(), []) { GameFreeCompanyId = id, LastCharacterName = seen };
+        Assert.Equal(new FleetCharacter("Holder", FleetCharacterSource.FuelHolder), FleetCharacter.Resolve(Fc(7, "Tracked"), holder, tanks, wallets));
+        Assert.Equal(new FleetCharacter("Tracked", FleetCharacterSource.SubmarineTracker), FleetCharacter.Resolve(Fc(7, "Tracked"), Stock(), tanks, wallets));
+        Assert.Equal(new FleetCharacter("Recent", FleetCharacterSource.LastSeen), FleetCharacter.Resolve(Fc(7), Stock(), tanks, wallets));
+        Assert.Equal(new FleetCharacter("Only wallet", FleetCharacterSource.LastSeen), FleetCharacter.Resolve(Fc(9), Stock(), tanks, wallets));
+        Assert.Null(FleetCharacter.Resolve(Fc(10), Stock(), tanks, wallets));
+        // An FC the tracker has not matched to the game must not borrow a character without an FC. Its own name is fine.
+        Assert.Null(FleetCharacter.Resolve(Fc(null), Stock(), tanks, wallets));
+        Assert.Null(FleetCharacter.Resolve(Fc(0), Stock(), tanks, wallets));
+        Assert.Equal("Recent", FleetCharacter.Resolve(Fc(null, "Recent"), Stock(), tanks, wallets)?.Name);
+    }
+
+    [Fact]
+    public void TrackerNameOfSomeoneWhoLeftIsNotUsed()
+    {
+        var fc = new FcState([1], "TEST", "Cactuar", new HashSet<uint>(), new HashSet<uint>(), []) { GameFreeCompanyId = 7, LastCharacterName = "Mira Saltmere" };
+        CharacterFuelObservation Tanks(ulong seenIn, int hour, string world = "Cactuar", string name = "Mira Saltmere") => new(1, seenIn, name, world, 100, Now.AddHours(hour), false);
+        CharacterGilObservation Wallet(ulong? seenIn, int hour, string world = "Cactuar") => new(1, seenIn, "Mira Saltmere", world, 100, Now.AddHours(hour), false);
+        string? Name(CharacterFuelObservation[] tanks, params CharacterGilObservation[] wallets) => FleetCharacter.FromTracker(fc, tanks, wallets);
+
+        Assert.Equal("Mira Saltmere", Name([]));
+        Assert.Equal("Mira Saltmere", Name([Tanks(7, -1)]));
+        Assert.Null(Name([Tanks(8, -1)]));
+        Assert.Null(Name([], Wallet(8, -1)));
+        // A wallet with 0 was seen without any FC. Tanks are not recorded then, so theirs still name the old one.
+        Assert.Null(Name([], Wallet(0, -1)));
+        Assert.Null(Name([Tanks(7, -5)], Wallet(0, -1)));
+        Assert.Equal("Mira Saltmere", Name([Tanks(7, -1)], Wallet(0, -5)));
+        // The latest record decides, from whichever of the two.
+        Assert.Equal("Mira Saltmere", Name([Tanks(8, -5)], Wallet(7, -1)));
+        Assert.Null(Name([Tanks(7, -5)], Wallet(8, -1)));
+        Assert.Equal("Mira Saltmere", Name([Tanks(7, -1)], Wallet(8, -5)));
+        // Without an FC in the record, or with a namesake on another world, nothing says that they left.
+        Assert.Equal("Mira Saltmere", Name([], Wallet(null, -1)));
+        Assert.Equal("Mira Saltmere", Name([Tanks(8, -1, world: "Siren")], Wallet(8, -1, world: "Siren")));
+        Assert.Equal("Mira Saltmere", Name([Tanks(8, -1, name: "Otto Brinefoot")]));
+
+        // Then the next best guess takes over.
+        Assert.Equal(new FleetCharacter("Otto Brinefoot", FleetCharacterSource.LastSeen),
+            FleetCharacter.Resolve(fc, Stock(), [Tanks(8, -1), Tanks(7, -9, name: "Otto Brinefoot")], []));
+        // An older tank record does not bring the name back, whichever way it was found.
+        var otto = Tanks(7, -9, name: "Otto Brinefoot") with { CharacterId = 2 };
+        Assert.Equal(new FleetCharacter("Otto Brinefoot", FleetCharacterSource.LastSeen), FleetCharacter.Resolve(fc, Stock(), [Tanks(7, -5), otto], [Wallet(0, -1)]));
+        Assert.Null(FleetCharacter.Resolve(fc, Stock(), [Tanks(7, -5)], [Wallet(0, -1)]));
+        Assert.Equal("Mira Saltmere", FleetCharacter.Resolve(fc, Stock(), [Tanks(7, -5)], [Wallet(null, -1)])?.Name);
+    }
+
+    [Fact]
+    public void EveryCharacterSaysWhereItsNameComesFrom()
+    {
+        var reasons = Enum.GetValues<FleetCharacterSource>().Select(source => new FleetCharacter("Mira", source).Reason).ToArray();
+        Assert.Equal(3, reasons.Distinct().Count());
+        Assert.All(reasons, reason => Assert.Contains("Mira", reason));
+        Assert.Equal("Submarine Tracker last saw Mira with these submarines", reasons[(int)FleetCharacterSource.SubmarineTracker]);
     }
 
     [Fact]

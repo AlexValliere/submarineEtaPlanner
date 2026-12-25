@@ -73,7 +73,7 @@ internal sealed class DemoData
         using var transaction = connection.BeginTransaction();
         Run(connection, """
             CREATE TABLE freecompany (FreeCompanyId BLOB NOT NULL, FreeCompanyTag TEXT NOT NULL, World TEXT NOT NULL,
-                UnlockedSectors BLOB NOT NULL, ExploredSectors BLOB NOT NULL);
+                CharacterName TEXT NOT NULL, UnlockedSectors BLOB NOT NULL, ExploredSectors BLOB NOT NULL);
             CREATE TABLE submarine (FreeCompanyId BLOB NOT NULL, SubmarineId INTEGER NOT NULL, Return INTEGER NOT NULL,
                 Name TEXT NOT NULL, Rank INTEGER NOT NULL, Route BLOB NOT NULL, Hull INTEGER NOT NULL, Stern INTEGER NOT NULL,
                 Bow INTEGER NOT NULL, Bridge INTEGER NOT NULL, CExp INTEGER NOT NULL, NExp INTEGER NOT NULL);
@@ -91,7 +91,8 @@ internal sealed class DemoData
             var id = MessagePackSerializer.Serialize(gameId);
             var unlocked = Unlocked(catalog, fleet.UnlockedTo);
             var explored = fleet.UnlockedTo >= 200 ? unlocked : unlocked.Order().Take(Math.Max(1, unlocked.Count - 3)).ToHashSet();
-            Run(connection, "INSERT INTO freecompany VALUES (@a, @b, @c, @d, @e)", id, fleet.Tag, fleet.World,
+            // One FC was only ever visited before the planner was installed.
+            Run(connection, "INSERT INTO freecompany VALUES (@a, @b, @c, @d, @e, @f)", id, fleet.Tag, fleet.World, fleet.Holder.Length > 0 ? fleet.Holder : "Tamsin Reed",
                 MessagePackSerializer.Serialize(unlocked.ToDictionary(point => point, _ => true)),
                 MessagePackSerializer.Serialize(explored.ToDictionary(point => point, _ => true)));
 
@@ -238,8 +239,14 @@ internal sealed class DemoData
         public bool Save(IReadOnlyList<PartObservation> observations, ICollection<string> warnings) => true;
     }
 
-    internal sealed class NoPartReader : IPartInventoryReader
+    internal sealed class PartReader : IPartInventoryReader
     {
-        public IReadOnlyList<PartObservation> Read(DateTimeOffset now, ICollection<string> warnings) => [];
+        /// <summary>The character that is logged in. Nobody is, unless a scene says so.</summary>
+        internal PartObservation? Playing { get; set; }
+        public IReadOnlyList<PartObservation> Read(DateTimeOffset now, ICollection<string> warnings) => Playing is null ? [] : [Playing with { ObservedAtUtc = now }];
     }
+
+    /// <summary>A character in an FC that the tracker has not seen.</summary>
+    internal static PartObservation Newcomer { get; } = new(9_100_000_099, 0, 8_300_000_000, "Tobin Larke", "Ultros", 0, "", new Dictionary<int, int>(), default);
+    internal const string NewcomerTag = "PEAK";
 }

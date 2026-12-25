@@ -38,7 +38,7 @@ public sealed partial class PlannerWindow
             this.fleetVisits = CreateProjections(current, now).Select(fc =>
             {
                 var fuel = GetFuelPresentation(fc, now);
-                return FleetVisit.Create(fc, fuel, FleetCharacter.Resolve(fc.State.GameFreeCompanyId, fuel.Stock, tanks, wallets), now);
+                return FleetVisit.Create(fc, fuel, FleetCharacter.Resolve(fc.State, fuel.Stock, tanks, wallets), now);
             }).ToArray();
         }
         this.fleetVisitSource = this.snapshot;
@@ -143,7 +143,13 @@ public sealed partial class PlannerWindow
     {
         ImGui.Dummy(new Vector2(0, 16f * Kit.S));
         ImGui.TextColored(PlannerTheme.Muted, "No FC matches this search and these filters.");
-        if (!Kit.Link("fleet-clear", "Show every FC", PlannerTheme.Teal)) return;
+        var clear = Kit.Link("fleet-clear", "Show every FC", PlannerTheme.Teal);
+        if (!string.IsNullOrWhiteSpace(this.fcSearch))
+        {
+            ImGui.SameLine(0, 18f * Kit.S);
+            DrawMissingFc(countHidden: true);
+        }
+        if (!clear) return;
         this.attentionFilter = OperationsAttentionFilter.None;
         this.fcSearch = string.Empty;
         SaveFleetRole(OperationsView.AllFleets);
@@ -220,6 +226,13 @@ public sealed partial class PlannerWindow
                 foreach (var visit in members) DrawFleetRow(visit, columns);
             }
             ImGui.Dummy(new Vector2(1, 8f * s));
+            // With a search or filter on, FCs are left out on purpose.
+            if (this.attentionFilter == OperationsAttentionFilter.None && FleetRole is null && string.IsNullOrWhiteSpace(this.fcSearch))
+            {
+                ImGui.SetCursorScreenPos(new Vector2(columns.Name, ImGui.GetCursorScreenPos().Y));
+                DrawMissingFc(countHidden: true);
+                ImGui.Dummy(new Vector2(1, 8f * s));
+            }
         }
         ImGui.EndChild();
         ImGui.PopStyleVar();
@@ -280,8 +293,7 @@ public sealed partial class PlannerWindow
         if (columns.WhoWidth > 0)
         {
             Kit.Text(columns.Who, y, visit.Character is { } who ? Kit.Fit(who.Name, columns.WhoWidth) : "–", visit.Character is null ? Kit.Faint : PlannerTheme.Muted);
-            RowTooltip(columns.Who, columns.WhoWidth, visit.Character is not { } known ? "No character seen in this FC yet. Log in on one to record it."
-                : known.CarriesFuel ? $"{known.Name} carries this FC's fuel" : $"{known.Name} was last seen in this FC. Choose the fuel holder in FC setup if someone else runs the submarines.");
+            RowTooltip(columns.Who, columns.WhoWidth, visit.Character?.Reason ?? "No character seen in this FC yet. Log in on one to record it.");
         }
         DrawVisitFuel(visit.Fuel, columns, origin.Y, height);
         if (visit.Fuel.HasFarming)

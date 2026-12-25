@@ -378,7 +378,9 @@ public sealed partial class PlannerWindow
         }
         if (characters.Count == 0)
         {
-            SetupNote("No character has been seen in this FC yet. Log in once as the one carrying the tanks, or enter the count.", missing);
+            SetupNote(FleetCharacter.FromTracker(selected, this.getFuelObservations(), this.getGilBalances().Characters) is { } name
+                ? $"Log in once as the character carrying the tanks, or enter the count. Submarine Tracker last saw {name} with these submarines."
+                : "No character has been seen in this FC yet. Log in once as the one carrying the tanks, or enter the count.", missing);
             return;
         }
         if (!stock.IsAvailable)

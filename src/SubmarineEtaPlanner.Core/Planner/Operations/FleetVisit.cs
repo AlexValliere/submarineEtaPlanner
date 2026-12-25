@@ -34,19 +34,51 @@ internal readonly record struct VisitSlot(OperationsReturn Return, VisitSlotKind
 
 internal enum FleetVisitGroup { ReadyNow, Soon, Later, NothingUnderway }
 
+internal enum FleetCharacterSource { FuelHolder, SubmarineTracker, LastSeen }
+
 /// <summary>The character to log in with. A best guess unless it is the one that carries the fuel.</summary>
-internal sealed record FleetCharacter(string Name, bool CarriesFuel)
+internal sealed record FleetCharacter(string Name, FleetCharacterSource Source)
 {
-    public static FleetCharacter? Resolve(ulong? freeCompanyId, ResolvedFuelStock stock,
+    /// <summary>Why this one, for whoever points at the name.</summary>
+    public string Reason => Source switch
+    {
+        FleetCharacterSource.FuelHolder => $"{Name} carries this FC's fuel",
+        FleetCharacterSource.SubmarineTracker => $"Submarine Tracker last saw {Name} with these submarines",
+        _ => $"{Name} was last seen in this FC. Choose the fuel holder in FC setup if someone else runs the submarines.",
+    };
+
+    public static FleetCharacter? Resolve(FcState fleet, ResolvedFuelStock stock,
         IReadOnlyList<CharacterFuelObservation> fuel, IReadOnlyList<CharacterGilObservation> wallets)
     {
-        if (!string.IsNullOrWhiteSpace(stock.CharacterName)) return new(stock.CharacterName, true);
-        if (freeCompanyId is not > 0) return null;
-        var name = fuel.Where(item => item.FreeCompanyId == freeCompanyId && !string.IsNullOrWhiteSpace(item.CharacterName))
+        if (!string.IsNullOrWhiteSpace(stock.CharacterName)) return new(stock.CharacterName, FleetCharacterSource.FuelHolder);
+        // Whoever was with the submarines is a better guess than whoever logged in last, maybe only to read mail.
+        if (FromTracker(fleet, fuel, wallets) is { } tracked) return new(tracked, FleetCharacterSource.SubmarineTracker);
+        if (fleet.GameFreeCompanyId is not > 0) return null;
+        var name = fuel.Where(item => item.FreeCompanyId == fleet.GameFreeCompanyId && !string.IsNullOrWhiteSpace(item.CharacterName) && !HasLeft(item))
                 .MaxBy(item => item.ObservedAtUtc)?.CharacterName
-            ?? wallets.Where(item => item.FreeCompanyId == freeCompanyId && !string.IsNullOrWhiteSpace(item.CharacterName))
+            ?? wallets.Where(item => item.FreeCompanyId == fleet.GameFreeCompanyId && !string.IsNullOrWhiteSpace(item.CharacterName))
                 .MaxBy(item => item.ObservedAtUtc)?.CharacterName;
-        return name is null ? null : new(name, false);
+        return name is null ? null : new(name, FleetCharacterSource.LastSeen);
+
+        // Tanks are only recorded inside an FC, so the wallet is the first to tell that someone is in none.
+        bool HasLeft(CharacterFuelObservation tanks) => wallets.Any(item => item.CharacterId == tanks.CharacterId &&
+            item.ObservedAtUtc > tanks.ObservedAtUtc && item.FreeCompanyId is { } now && now != tanks.FreeCompanyId);
+    }
+
+    /// <summary>SubmarineTracker keeps a name until someone else is with the submarines, so it can be of someone who left.</summary>
+    /// <returns>Null without a name, or when this plugin has seen the character in another FC since, or in none.</returns>
+    public static string? FromTracker(FcState fleet, IReadOnlyList<CharacterFuelObservation> fuel, IReadOnlyList<CharacterGilObservation> wallets)
+    {
+        if (fleet.LastCharacterName is not { } name) return null;
+        if (fleet.GameFreeCompanyId is not > 0) return name;
+        var tanks = fuel.Where(item => item.FreeCompanyId > 0 && Same(item.CharacterName, item.World)).MaxBy(item => item.ObservedAtUtc);
+        // A wallet says 0 for a character that is in no FC, and nothing at all while that is unknown.
+        var wallet = wallets.Where(item => item.FreeCompanyId is not null && Same(item.CharacterName, item.World)).MaxBy(item => item.ObservedAtUtc);
+        var seenIn = wallet is null || tanks?.ObservedAtUtc >= wallet.ObservedAtUtc ? tanks?.FreeCompanyId : wallet.FreeCompanyId;
+        return seenIn is { } other && other != fleet.GameFreeCompanyId ? null : name;
+
+        bool Same(string character, string world) => string.Equals(character, name, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(world, fleet.World, StringComparison.OrdinalIgnoreCase);
     }
 }
 

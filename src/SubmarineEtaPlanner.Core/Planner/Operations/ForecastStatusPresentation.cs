@@ -18,7 +18,7 @@ internal sealed record ForecastStatusPresentation(string Label, string Detail, b
             return new("Updates paused", $"{error.TrimEnd(' ', '.')}. Refresh to resume automatic updates.", true);
         if (snapshot is null) return new("Loading…", "Loading fleet data.");
         if (trackerDataChanged) return new("Updating soon", "SubmarineTracker recorded something new. The affected forecasts update in a few seconds.");
-        if (snapshot.FreeCompanies.Count == 0) return new("No submarines yet", "SubmarineTracker has not recorded any submarines.");
+        if (snapshot.FreeCompanies.Count == 0) return new("No submarines yet", "SubmarineTracker has not recorded any submarines. In each FC's workshop, open Submersible Management once.");
         if (snapshot.FcProgress.Count == 0) return new("No visible FCs", "Every FC is hidden. Choose which ones to show in FC setup.");
         var age = PlannerTime.Ago(now - snapshot.GeneratedAtUtc);
         var waiting = snapshot.FcProgress.Count(fc => fc.Status == FcCalculationStatus.AwaitingTrackerUpdate);
