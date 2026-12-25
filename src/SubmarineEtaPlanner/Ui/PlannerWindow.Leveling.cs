@@ -29,6 +29,7 @@ public sealed partial class PlannerWindow
         var found = fleets.Where(fleet => FleetPresentationFiltering.MatchesSearch(fleet.Fleet.State, this.levelingSearch)).ToArray();
         if (found.Length > 0)
         {
+            if (DrawResendHint("leveling", GetResendRhythm().Leveling, "Dates count", "Your leveling submarines", ImGui.GetContentRegionAvail().X - 8f * Kit.S)) ImGui.Dummy(new Vector2(1, 4f * Kit.S));
             DrawLevelingList(fleets, found);
             return;
         }

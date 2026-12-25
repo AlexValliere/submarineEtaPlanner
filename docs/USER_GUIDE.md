@@ -165,6 +165,24 @@ Each block above the target rank line is one submarine at its rank. Drag the lin
 
 **Recommended** suits most fleets. **Custom** adds what to unlock first, whether the best route is the one with the most EXP per hour or per voyage, and whether to count the usual bonus EXP. Its forecasts use the builds you set in **Builds**, while Recommended ones keep to SSSS, SSUS from rank 15 and SSUW from rank 25.
 
+### How soon you resend
+
+**Resend after** is how long a submarine waits for you between two voyages. Dates, fuel and projected income all count it. When Submarine Tracker has recorded enough returns, the line below says how long you usually take, for example **You usually resend after 6h 30m**. **Use 6h 30m** fills it in, and as with any setting, nothing changes until you save. Point at the line for what it rests on and for the time in each FC, or in the ones that differ the most if you have many.
+
+It is the average time from one return you collected to the next, without the voyage itself. Nights are part of it, because submarines wait through them too. So are the days you skip every week. It looks at the last 4 weeks of an FC, or at 12 if its submarines often wait for more than two days or 4 weeks hold too little. It says nothing before there are 10 returns over at least a week. If a new FC has a long wait in its first 4 weeks, it says nothing until those are over, because it cannot tell yet whether you will be away like that every week. The same goes for an FC with new parts. Left out are:
+
+- Long breaks such as holidays: a wait of more than two days, unless the FC had three or more of at least half that length in the last 16 weeks.
+- Voyages made when the submarine had parts with other stats than today's.
+- Voyages a farmer made before it reached the target rank. Those were other routes.
+- Farmers with their own delay in **FC setup**, because the setting does not apply to them.
+- Paused submarines and hidden FCs.
+
+A return you collect while Submarine Tracker is off is missing from its records. The wait before the next one then looks a whole voyage longer than it was.
+
+If your leveling submarines and your farmers wait very different times, the settings page has a line for each. Leveling always uses this setting, so choose the one for leveling and give the farmers their own delay in **FC setup**. If FCs differ a lot, the line says from what to what, because the average may fit none of them.
+
+**Leveling** shows a line while the setting is far from what your leveling submarines wait, and **Income → Forecast** while it is far from what your farmers do. Far means at least an hour, and at least a quarter of the longer time. Click the line to get to the setting.
+
 ### Builds by rank
 
 The line shows which build applies at each rank, with your submarines above it. Below, each change says from which rank it starts and which parts to fit. The filled letters are the parts that differ from the build before.
@@ -246,7 +264,7 @@ Prices are read from the installed game's item data, with the table above used a
 
 ## What to expect
 
-**Income → Forecast** estimates what your farmers bring in at their current pace, for a day, 30 days and a year. The sentence below compares it with what the same submarines really earned a day over the last 90 days. If the two are far apart, look at the time under **Resend after** in **FC setup**: it decides how often a submarine sails.
+**Income → Forecast** estimates what your farmers bring in at their current pace, for a day, 30 days and a year. The sentence below compares it with what the same submarines really earned a day over the last 90 days. If the two are far apart, look at **Resend after** in **Settings → Forecast**: it decides how often a submarine sails, and says [how soon you usually resend](#how-soon-you-resend). A farmer with its own delay in **FC setup** goes by that one.
 
 Only submarines whose effective role is **Farming** contribute. Mixed FCs include their farmers; leveling and paused submarines are excluded. The planner uses each farmer's pinned route, or the last route you sent it on, with its current build. The full cycle includes voyage duration plus the saved submarine collection delay, falling back to the global delay.
 
@@ -382,7 +400,7 @@ A plan by name keeps its farming build when linked, unless the FC already has it
 
 Farmers use their pinned farming route or, without a pin, the last route you sent. Collecting a farmer does not change that: it shows **Next, same as last time** until you send it again. A pin applies to future departures. The planner checks it against the current build, rank, range and FC unlocks. **Review pin** means the route is invalid or cannot be verified. The current paid voyage stays visible. Until you fix the problem, the planner withholds the resend recommendation, the FC's purchase estimate and that submarine's income projection. Click the route in **FC setup** to change or unpin it, or refresh missing unlock data.
 
-To change the wait after a future farming return, open **FC setup → Submarines** and click the time under **Resend after**. Choose **Own delay**, enter the minutes (zero means at once), then **Save**. Choose **Global** to follow the global delay again. The override affects fuel schedules and projected income only. Leveling always uses the global delay.
+To change the wait after a future farming return, open **FC setup → Submarines** and click the time under **Resend after**. Choose **Own delay**, enter the minutes (zero means at once), then **Save**. With enough recorded returns, a line below says how long this submarine usually waits, or its FC if it has too few of its own, with a link to use that. Choose **Global** to follow the global delay again. The override affects fuel schedules and projected income only. Leveling always uses the global delay.
 
 **Tank count** has three choices. **Automatic** uses the character you are playing in that FC, or the only one seen there before. If several have been seen, pick **One character**, or **Enter it** yourself. **Safety stock** is what the forecast never uses: **One full send** keeps enough to send every farming and leveling submarine once more, and **Fixed amount** keeps the number you set. Fleet estimates remaining full-fleet trips, time above safety stock and the refill deadline.
 

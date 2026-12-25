@@ -158,6 +158,18 @@ internal static class Scenes
         ("w15-leveling-to-build-tooltip", host => { Leveling(host); host.Settle(TimeSpan.FromSeconds(1)); host.MoveMouse(new Vector2(543, 354)); }),
         ("w16-leveling-fewer-planned", host => { Leveling(host); host.Settle(TimeSpan.FromSeconds(30)); host.Window.PreviewFleetSize("FOAM", 0); host.Window.PreviewExpand("leveling", "FOAM"); }),
         ("w17-leveling-no-slot", host => { Leveling(host); host.Settle(TimeSpan.FromSeconds(30)); host.Window.PreviewNoSlot("DRFT", 2); host.Window.PreviewExpand("leveling", "DRFT"); }),
+        ("r01-usual-settings", host => { Slower(host); host.Window.PreviewSettings("Forecast"); }),
+        ("r02-usual-tooltip", host => { Slower(host); host.Window.PreviewSettings("Forecast"); host.Settle(TimeSpan.FromSeconds(5)); host.MoveMouse(new Vector2(560, 672)); }),
+        ("r03-usual-used", host => { Slower(host); host.Window.PreviewSettings("Forecast"); host.Settle(TimeSpan.FromSeconds(5)); host.Click(new Vector2(845, 676)); host.HideMouse(); }),
+        ("r04-usual-matches", host => { OwnValues(host); host.Window.PreviewSettings("Forecast", draft => draft.CollectionDelayMinutes = 150); }),
+        ("r05-usual-leveling", host => { Slower(host); Leveling(host); }),
+        ("r06-usual-income", host => { Slower(host); Income(host, IncomeDisplayMode.Projection); }),
+        ("r07-usual-setup", host => { Setup(host, "TIDE"); host.Settle(TimeSpan.FromSeconds(1)); host.Click(new Vector2(1386, 207)); host.HideMouse(); }),
+        ("r08-usual-setup-own", host => { Setup(host, "TIDE"); host.Window.PreviewSetupOwnValues(); host.Settle(TimeSpan.FromSeconds(1)); host.Click(new Vector2(1386, 207)); host.HideMouse(); }),
+        ("r09-usual-split", host => { host.Settle(TimeSpan.FromSeconds(30)); host.Window.PreviewSlower(2, 14); host.Window.PreviewSettings("Forecast"); }),
+        ("r10-usual-range", host => { host.Settle(TimeSpan.FromSeconds(30)); host.Window.PreviewSlower(1, 2, "LEVI"); host.Window.PreviewSettings("Forecast"); host.Settle(TimeSpan.FromSeconds(5)); host.MoveMouse(new Vector2(1115, 712)); }),
+        ("r11-usual-hint-clicked", host => { Slower(host); Leveling(host); host.Window.PreviewSettings("Forecast", draft => { draft.EtaModel = EtaModel.ExactRouteSearch; draft.DurationLimitHours = draft.PracticalMaxVoyageHours = 24; }); Leveling(host); host.Settle(TimeSpan.FromSeconds(5)); host.Click(new Vector2(350, 121)); host.HideMouse(); }),
+        ("r12-usual-setup-same", host => { Setup(host, "TIDE"); host.Window.PreviewSetupOwnValues(); host.Settle(TimeSpan.FromSeconds(1)); host.Click(new Vector2(1386, 313)); host.HideMouse(); }),
         ("f01-first-steps", host => { Fleet(host); Newcomer(host); NoFleets(host); host.Window.PreviewSeenOnly(); }),
         ("f02-first-steps-playing", host => { Newcomer(host, stay: true); Fleet(host); NoFleets(host); host.Window.PreviewSeenOnly("PEAK", "WAVE"); }),
         ("f03-first-steps-several", host => { Leveling(host); NoFleets(host); }),
@@ -250,6 +262,7 @@ internal static class Scenes
         host.Window.PreviewOwn("TIDE", delay: 60, build: "S+S+S+C+");
     }
 
+    private static void Slower(PreviewHost host) { host.Settle(TimeSpan.FromSeconds(30)); host.Window.PreviewSlower(3); }
     private static void Setup(PreviewHost host, string tag) { host.Window.PreviewPage("FcSetup"); host.Window.PreviewSetupFc(tag); }
     private static void Farming(PreviewHost host) => host.Data.Configuration.OperationsView = OperationsView.Farming;
 
