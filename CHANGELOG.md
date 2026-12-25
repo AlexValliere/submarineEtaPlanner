@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.4
 
 - **Resend after** in **Settings → Forecast** now says how long you really take to send a submarine again, for example **You usually resend after 6h 30m**. It comes from the returns Submarine Tracker recorded. Days you skip every week count, rare long breaks such as holidays do not. A link fills the time in. Nothing changes until you save, because every date moves with it.
 - When leveling submarines and farmers wait very different times, the settings page shows both. **Leveling** and **Income → Forecast** have a line when the setting is far from what the submarines on that page do.
