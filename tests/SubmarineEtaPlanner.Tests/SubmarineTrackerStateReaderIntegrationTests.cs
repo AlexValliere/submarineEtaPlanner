@@ -211,6 +211,44 @@ public sealed class SubmarineTrackerStateReaderIntegrationTests
         }
     }
 
+    // Someone else at the submarines changes a name on the page, not a forecast. A tracker without names still has the submarines.
+    [Fact]
+    public void ReadsWhoWasLastWithTheSubmarines()
+    {
+        var directory = Directory.CreateTempSubdirectory("seta-tracker-character-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, "tracker.db");
+            CreateDatabase(path);
+            var settings = EtaSettings.CreateDefault() with { SubmarineTrackerDatabasePathOverride = path };
+            FcState Read()
+            {
+                var warnings = new List<string>();
+                var fc = Assert.Single(new SubmarineTrackerStateReader().Read(settings, warnings));
+                Assert.Empty(warnings);
+                Assert.Single(fc.Submarines);
+                return fc;
+            }
+
+            var first = Read();
+            Assert.Equal("Mira Saltmere", first.LastCharacterName);
+            Execute(path, "UPDATE freecompany SET CharacterName = 'Otto Brinefoot'");
+            var second = Read();
+            Assert.Equal("Otto Brinefoot", second.LastCharacterName);
+            Assert.Equal(first.DataFingerprint, second.DataFingerprint);
+            Execute(path, "UPDATE freecompany SET CharacterName = ' '");
+            Assert.Null(Read().LastCharacterName);
+            Execute(path, "ALTER TABLE freecompany DROP COLUMN CharacterName");
+            var without = Read();
+            Assert.Null(without.LastCharacterName);
+            Assert.Equal(first.DataFingerprint, without.DataFingerprint);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public void SimultaneousReturnsStaySeparateAcrossSubmarinesAndFreeCompanies()
     {
@@ -222,7 +260,7 @@ public sealed class SubmarineTrackerStateReaderIntegrationTests
             // Both new sectors sort between FC 1 submarine 42's sectors 2 and 7.
             Execute(path, """
                 INSERT INTO freecompany
-                    SELECT X'02', 'OTHER', World, UnlockedSectors, ExploredSectors FROM freecompany;
+                    SELECT X'02', 'OTHER', World, UnlockedSectors, ExploredSectors, '' FROM freecompany;
                 INSERT INTO submarine VALUES
                     (X'01', 43, 0, 'Second submarine', 73, X'90', 1, 2, 3, 4, 0, 100),
                     (X'02', 42, 0, 'Shared ID', 73, X'90', 1, 2, 3, 4, 0, 100);
@@ -603,7 +641,8 @@ public sealed class SubmarineTrackerStateReaderIntegrationTests
                     FreeCompanyTag TEXT NOT NULL,
                     World TEXT NOT NULL,
                     UnlockedSectors BLOB NOT NULL,
-                    ExploredSectors BLOB NOT NULL
+                    ExploredSectors BLOB NOT NULL,
+                    CharacterName TEXT NOT NULL
                 );
                 CREATE TABLE submarine (
                     FreeCompanyId BLOB NOT NULL,
@@ -642,8 +681,8 @@ public sealed class SubmarineTrackerStateReaderIntegrationTests
         using (var command = connection.CreateCommand())
         {
             command.CommandText = """
-                INSERT INTO freecompany (FreeCompanyId, FreeCompanyTag, World, UnlockedSectors, ExploredSectors)
-                VALUES (@fc, 'TEST', 'Cerberus', @unlocked, @explored)
+                INSERT INTO freecompany (FreeCompanyId, FreeCompanyTag, World, UnlockedSectors, ExploredSectors, CharacterName)
+                VALUES (@fc, 'TEST', 'Cerberus', @unlocked, @explored, 'Mira Saltmere')
                 """;
             command.Parameters.AddWithValue("@fc", fcId);
             command.Parameters.AddWithValue(

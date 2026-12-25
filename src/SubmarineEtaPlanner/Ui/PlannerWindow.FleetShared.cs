@@ -13,13 +13,21 @@ public sealed partial class PlannerWindow
         var dependency = this.getSubmarineTrackerState();
         if (!dependency.IsAvailable)
         {
+            // Submarines from an earlier session are only out of reach, so that player needs no first steps.
+            var remembered = !TrackingHelp.WasRead(this.snapshot) && TrackingHelp.HadSubmarines(this.configuration.PartWatchlist);
+            if (!remembered)
+            {
+                // Without any FC the page says how to get one, and Submarine Tracker is the first step there.
+                if (this.snapshot is null) DrawFirstSteps([]);
+                if (this.snapshot is null || this.snapshot.FreeCompanies.Count == 0 && !ShowsBalances) return this.snapshot;
+            }
             PlannerUi.Callout("fleet-dependency", FontAwesomeIcon.ExclamationTriangle,
                 dependency.IsInstalled ? "Submarine Tracker is disabled" : "Submarine Tracker is required",
-                "Install or enable Submarine Tracker to refresh fleet data. Existing results remain visible.", PlannerUi.Amber);
+                remembered ? $"The planner reads your submarines from it. {(dependency.IsInstalled ? "Turn it on" : "Install it")} to see them again."
+                    : "Install or enable Submarine Tracker to refresh fleet data. Existing results remain visible.", PlannerUi.Amber);
             if (ImGui.Button(dependency.IsInstalled ? "Open installed plugins" : "Find Submarine Tracker"))
                 this.openSubmarineTrackerInstaller(dependency.IsInstalled);
-            if (this.currentPage is PlannerPage.Operations or PlannerPage.FcSetup && this.snapshot is null) DrawWatchlistShortcut();
-            return this.snapshot;
+            return remembered && !ShowsBalances ? null : this.snapshot;
         }
         if (this.snapshot is { Status: CalculationStatus.Failed } failed && this.refreshTask is null)
         {
@@ -105,25 +113,16 @@ public sealed partial class PlannerWindow
         return true;
     }
 
-    // First-run state: SubmarineTracker is available but has no FC submarines recorded yet.
     private bool DrawNoTrackedFreeCompanies(EtaPlannerSnapshot currentSnapshot)
     {
         if (currentSnapshot.FreeCompanies.Count > 0)
             return false;
-
-        PlannerUi.Callout(
-            "no-tracked-fcs",
-            FontAwesomeIcon.Ship,
-            "No submarines tracked yet",
-            "SubmarineTracker has not recorded any free company submarines. Once it does, they appear here automatically while this window is open.",
-            PlannerUi.Muted);
-        foreach (var warning in currentSnapshot.Warnings.Distinct())
-            PlannerUi.WrappedText(warning, PlannerUi.Amber);
-        if (this.currentPage != PlannerPage.Parts) DrawWatchlistShortcut();
-        PlannerUi.WrappedText("If SubmarineTracker already lists your submarines, check the database location in Settings.", PlannerUi.Muted);
-        DrawDataSourceShortcut();
+        DrawFirstSteps(currentSnapshot.Warnings.Distinct());
         return true;
     }
+
+    // Wallets are recorded without SubmarineTracker, so this view has something to show before the first FC.
+    private bool ShowsBalances => this.currentPage == PlannerPage.Income && this.configuration.IncomeDisplayMode == IncomeDisplayMode.Balances;
 
     private void DrawDataSourceShortcut()
     {

@@ -111,7 +111,7 @@ public sealed partial class PlannerWindow
         }
         if (FindDatabase(asked) is not { } found) SettingsNote("Looking for the file…", PlannerTheme.Muted);
         else if (!found.Database.Exists)
-            SettingsNote(own ? "There is no file at this place." : "There is no file here yet. Submarine Tracker creates it when it first sees your submarines.", PlannerTheme.Amber);
+            SettingsNote(own ? "There is no file at this place." : "There is no file here yet. Submarine Tracker creates it as soon as it runs.", PlannerTheme.Amber);
         else
         {
             var written = new DateTime(Math.Max(found.Database.LastWriteUtcTicks, found.WriteAheadLog.LastWriteUtcTicks), DateTimeKind.Utc);

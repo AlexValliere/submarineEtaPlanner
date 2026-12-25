@@ -151,6 +151,9 @@ public sealed record FcState(
 
     public ulong? GameFreeCompanyId { get; init; }
 
+    /// <summary>The character SubmarineTracker last saw with these submarines. Null when it has no name.</summary>
+    public string? LastCharacterName { get; init; }
+
     public bool UnlockDataKnown { get; init; } = true;
 
     internal IncomeHistoryReadState IncomeHistory { get; init; } = IncomeHistoryReadState.Unknown;

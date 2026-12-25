@@ -1,7 +1,7 @@
 # Submarine ETA Planner
 
 [![Build](https://github.com/AlexValliere/submarineEtaPlanner/actions/workflows/build.yml/badge.svg)](https://github.com/AlexValliere/submarineEtaPlanner/actions/workflows/build.yml)
-[![Version: 1.3.2](https://img.shields.io/badge/version-1.3.2-teal.svg)](CHANGELOG.md)
+[![Version: 1.3.3](https://img.shields.io/badge/version-1.3.3-teal.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-teal.svg)](LICENSE)
 
 Plan your Free Company submarine fleets from one place. See what is ready to collect, what returns next, when leveling fleets should reach their target, how much your current farmers could earn, and how long your farming fuel will last.
@@ -58,6 +58,7 @@ Requires **XIVLauncher with Dalamud**. Install and enable **Submarine Tracker** 
 5. Type `/xlplugins`, search for **Submarine ETA Planner**, and select **Install**.
 6. Install and enable **Submarine Tracker** from the plugin installer if needed.
 7. Type `/seta` to open the planner.
+8. In each FC's workshop, open **Submersible Management** at the Voyage Control Panel once. Submarine Tracker only records submarines it has seen there, so an FC appears in the planner after that.
 
 ```text
 https://alexvalliere.github.io/submarineEtaPlanner/repo.json
@@ -148,6 +149,6 @@ For core-only validation with the .NET 10 SDK:
 dotnet test tests/SubmarineEtaPlanner.Tests/SubmarineEtaPlanner.Tests.csproj --configuration Release
 ```
 
-See the [Public Release Checklist](docs/PUBLIC_RELEASE_CHECKLIST.md) for release preparation and the [D17 Submission Template](docs/D17_SUBMISSION.md) for official Dalamud submissions. This release is named **1.3.2**, with **1.3.2.0** used in the plugin's four-part assembly and repository version fields.
+See the [Public Release Checklist](docs/PUBLIC_RELEASE_CHECKLIST.md) for release preparation and the [D17 Submission Template](docs/D17_SUBMISSION.md) for official Dalamud submissions. This release is named **1.3.3**, with **1.3.3.0** used in the plugin's four-part assembly and repository version fields.
 
 See the [Changelog](CHANGELOG.md) for release history.

@@ -134,6 +134,14 @@ public sealed partial class PlannerWindow
             }
             if (!any) PlannerUi.WrappedText("No FC matches.", PlannerTheme.Muted);
             this.revealSetupFc = false;
+            if (!this.setupListUnfinished)
+            {
+                ImGui.Dummy(new Vector2(1, 8f * s));
+                ImGui.SetCursorPosX(any ? 28f * s : 0);
+                // The hidden ones are on this list, with a closed eye.
+                DrawMissingFc(countHidden: false);
+                ImGui.Dummy(new Vector2(1, 8f * s));
+            }
         }
         ImGui.EndChild();
         ImGui.PopStyleVar();

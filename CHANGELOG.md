@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.3
+
+- Before the first FC, every fleet page now says how to get one: turn on Submarine Tracker, log in on a character of the FC, then open **Submersible Management** in its workshop. Steps you have done are ticked off.
+- **Missing an FC?** below the lists in **Fleet** and **FC setup** gives the same steps. It also names FCs you have a character in that Submarine Tracker does not know. In **Fleet** it says when FCs are hidden, with a link to show them.
+- **Log in as** no longer starts empty. When it is not known who carries the tanks, it names the character Submarine Tracker last saw with the submarines, also if you hide names there. Point at a name to see where it comes from.
+
 ## 1.3.2
 
 - **Ready to farm** counts the submarines an FC still has to build. With fewer than four, the date used to be for the ones you have, often weeks too early. **Leveling** shows each missing submarine, when its slot opens and when it gets there. The number comes from **Parts → Planned FCs**, which is four unless you changed it. If you keep an FC at three, plan three there.

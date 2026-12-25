@@ -244,7 +244,7 @@ public sealed partial class PlannerWindow
         var start = after.Y;
         var y = BeginFcDetail(fleet.FcIdKey, layout, company.Unlinked ? "A plan by name. Link it once the FC exists, so its storage and submarines are counted."
             : company.FromTracker ? $"SubmarineTracker {(company.LastTrackedCount == 0 ? "has no submarines" : $"has {Kit.Count(company.LastTrackedCount, "submarine")}")} for this FC."
-            : "SubmarineTracker does not know this FC yet. Its storage is counted already.", PlannerTheme.Text);
+            : "SubmarineTracker does not know this FC yet. Once it has a submarine, open Submersible Management in its workshop. Its storage is counted already.", PlannerTheme.Text);
         var left = layout.Name;
         var edge = layout.Right - 14f * s;
         if (!visible)
