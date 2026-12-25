@@ -19,14 +19,23 @@ public sealed partial class PlannerWindow
         DrawStrategySettings(draft, reach);
 
         ImGui.Dummy(new Vector2(0, 4f * s));
+        // A line on another page led here. In a small window the section starts below the edge.
+        if (this.revealResendDelay) ImGui.SetScrollHereY(0);
+        this.revealResendDelay = false;
         SetupSection("What forecasts assume");
-        SettingsField("Resend after", "How long a submarine usually waits for you before you send it again. Leveling dates, fuel and projected income all count it.");
+        SettingsField("Resend after", "How long a submarine usually waits for you before you send it again. Leveling dates, fuel and projected income all count it. " +
+            "After a week or two of returns, this also shows how long you really take.");
         var delay = draft.CollectionDelayMinutes;
         if (DrawPreset("delay", ref delay, DelayPresets, DelayPresetLabels, 30, 0, int.MaxValue, "minutes")) SetDelay(delay);
         if (DrawDefaultLink("delay", SettingsText.Delay(StandardSettings.CollectionDelayMinutes), draft.CollectionDelayMinutes != StandardSettings.CollectionDelayMinutes))
         {
             this.ownValues.Remove("delay");
             SetDelay(StandardSettings.CollectionDelayMinutes);
+        }
+        if (DrawUsualResend(draft.CollectionDelayMinutes) is { } usual)
+        {
+            this.ownValues.Remove("delay");
+            SetDelay(usual);
         }
         DrawOwnSettings("delay", reach.Delays, "delay for fuel and income");
 

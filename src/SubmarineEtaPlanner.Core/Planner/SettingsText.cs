@@ -33,6 +33,9 @@ internal static class SettingsText
     public static string Delay(int minutes)
         => minutes == 0 ? "at once" : minutes % 60 == 0 ? $"{minutes / 60}h" : minutes < 60 ? $"{minutes} min" : $"{minutes / 60}h {minutes % 60:00}m";
 
+    /// <summary>A link that fills a time in. "Use at once" would read as an order to hurry.</summary>
+    public static string Use(int minutes) => $"Use {(minutes == 0 ? "0h" : Delay(minutes))}";
+
     public static string Voyage(int hours) => hours <= 0 ? "any length" : $"{hours}h";
     public static string Limit(int seconds) => seconds <= 0 ? "no limit" : $"{seconds}s";
     public static string Percent(double chance) => $"{Math.Round(chance * 100):0}%";

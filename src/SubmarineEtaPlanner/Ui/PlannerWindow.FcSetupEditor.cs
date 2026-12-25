@@ -236,6 +236,20 @@ public sealed partial class PlannerWindow
                 if (ImGui.InputInt($"minutes after it is back##{popup}", ref minutes))
                     EditSubmarine(id, draft with { CollectionDelayMinutes = Math.Max(0, minutes) });
             }
+            if (GetUsualResend(selected.FcIdKey, id, draft.Assignment == SubmarineAssignment.Farming ? 1 : target) is { } usual)
+            {
+                var time = SettingsText.Delay(usual.Habit.Minutes);
+                ImGui.TextColored(PlannerTheme.Muted, usual.Habit.Minutes == 0
+                    ? $"{(usual.Own ? "It is" : "This FC's submarines are")} usually sent again at once."
+                    : $"{(usual.Own ? "It usually waits" : "This FC's submarines usually wait")} {time}.");
+                PlannerUi.Tooltip(usual.Habit.Evidence);
+                if (!usual.Habit.Matches(draft.CollectionDelayMinutes ?? global))
+                {
+                    ImGui.SameLine(0, 10f * s);
+                    ImGui.SetCursorPosY(ImGui.GetCursorPosY() - 2f * s);
+                    if (Kit.Link($"setup-delay-usual-{id}", SettingsText.Use(usual.Habit.Minutes), PlannerTheme.Teal)) EditSubmarine(id, draft with { CollectionDelayMinutes = usual.Habit.Minutes });
+                }
+            }
             ImGui.EndPopup();
         }
     }

@@ -113,7 +113,7 @@ internal sealed class DemoData
                     MessagePackSerializer.Serialize(boat.RouteKnown && boat.Kind != "idle" ? route : []),
                     (int)parts.Hull, (int)parts.Stern, (int)parts.Bow, (int)parts.Bridge, (long)(next * random.NextDouble() * .9), (long)next);
                 if (farming) AddHistory(connection, random, id, submarineId, boat, build, fleet.HistoryDays, now,
-                    catalog.CalculateDuration(route, build).TotalHours + settings.CollectionDelayMinutes / 60d);
+                    catalog.CalculateDuration(route, build).TotalHours + settings.CollectionDelayMinutes / 60d + (index % 3 - 1) * .7);
             }
 
             if (fleet.Holder.Length == 0) continue;
@@ -202,7 +202,7 @@ internal sealed class DemoData
         command.CommandText = "INSERT INTO loot VALUES (@fc, @sub, @at, @sector, @rank, @surv, @ret, @fav, @item, @count, 0, 0, 1)";
         var names = new[] { "@fc", "@sub", "@at", "@sector", "@rank", "@surv", "@ret", "@fav", "@item", "@count" };
         foreach (var name in names) command.Parameters.Add(new SQLiteParameter(name));
-        // The voyage and the usual wait from FC setup, so what was earned and the forecast describe the same fleet.
+        // The voyage and about the wait that forecasts count, so what was earned and the forecast describe the same fleet.
         var at = now.AddHours(boat.ReturnsInHours - cycleHours - random.NextDouble() * 3);
         for (var day = 0; day < days; day++)
         {
@@ -219,7 +219,7 @@ internal sealed class DemoData
                 command.ExecuteNonQuery();
             }
             // Collection is not perfectly regular: some evenings are skipped.
-            at = at.AddHours(-(cycleHours + random.NextDouble() * 4 - 2 + (random.NextDouble() < .06 ? 24 : 0)));
+            at = at.AddHours(-(cycleHours + random.NextDouble() * 4 - 2 + (random.NextDouble() < .015 ? 24 : 0)));
         }
     }
 

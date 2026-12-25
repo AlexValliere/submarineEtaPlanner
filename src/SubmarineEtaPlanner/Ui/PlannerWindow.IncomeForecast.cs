@@ -8,14 +8,14 @@ namespace SubmarineEtaPlanner.Ui;
 public sealed partial class PlannerWindow
 {
     private const string ForecastHelp = "For each farming submarine: its average return on its route over the last 90 days, and how often it sails. " +
-        "That is the voyage plus the time until you usually send it again, from FC setup. Later ranks and fuel are not part of it.";
+        "That is the voyage plus the time under Resend after in Settings, or the submarine's own in FC setup. Later ranks and fuel are not part of it.";
     private readonly IncomeProjectionCache incomeProjectionCache = new();
     private readonly IncomeHistoryCache recentIncomeCache = new();
     private (DateTimeOffset At, string Search, bool PreviousRank) forecastKey;
     private ForecastView? forecastView;
 
     private sealed record ForecastView(IReadOnlyList<IncomeFcProjection> Fleets, IncomeProjectionTotals Totals, IReadOnlyDictionary<string, FcState> States,
-        IReadOnlyDictionary<string, IncomeFcMetrics> Recent, decimal? RecentPerDay, IReadOnlyList<string> NotFarming, decimal Highest);
+        IReadOnlyDictionary<string, IncomeFcMetrics> Recent, decimal? RecentPerDay, IReadOnlyList<string> NotFarming, decimal Highest, bool FollowsSetting);
 
     private ForecastView GetForecastView(EtaPlannerSnapshot current)
     {
@@ -33,7 +33,9 @@ public sealed partial class PlannerWindow
         this.forecastKey = key;
         return this.forecastView = new(fleets, IncomeProjectionPresentation.Summarize(fleets), states, recent, amounts.Length == 0 ? null : amounts.Sum(),
             states.Values.Where(fc => !farming.Contains(fc.FcIdKey)).Select(fc => fc.FreeCompanyTag).ToArray(),
-            fleets.Max(fc => fc.Totals.GilPerDay) ?? 1);
+            fleets.Max(fc => fc.Totals.GilPerDay) ?? 1,
+            fleets.Any(fc => fc.Submarines.Any(sub => sub.IsAvailable &&
+                this.configuration.FreeCompanyPreferences.GetValueOrDefault(fc.FcIdKey)?.Submarines.GetValueOrDefault(sub.SubmarineId)?.CollectionDelayMinutes is null)));
     }
 
     private void DrawForecast(EtaPlannerSnapshot current)
@@ -68,6 +70,9 @@ public sealed partial class PlannerWindow
         var y = DrawAnswer(rate is { } gil ? $"{IncomeText.About(gil)} gil" : "No estimate yet", rate is null ? "" : "expected each day", ForecastHelp);
         y = Kit.Wrapped(origin.X, y, right - origin.X, IncomeText.Expected(view.Totals, view.RecentPerDay), PlannerTheme.Muted);
         if (IncomeText.NotEstimated(view.Totals) is { } missing) y = Kit.Wrapped(origin.X, y + 2f * s, right - origin.X, missing, PlannerTheme.Amber);
+        ImGui.SetCursorScreenPos(new Vector2(origin.X, y + 2f * s));
+        // The setting says nothing about farmers that all have a delay of their own.
+        if (view.FollowsSetting && DrawResendHint("income", GetResendRhythm().Farming, "The forecast counts", "Your farmers", right - origin.X)) y = ImGui.GetItemRectMax().Y;
         ImGui.SetCursorScreenPos(new Vector2(origin.X, y + 12f * s));
         ImGui.Dummy(new Vector2(1, 0));
 

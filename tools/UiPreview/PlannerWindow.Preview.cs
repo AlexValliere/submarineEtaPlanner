@@ -288,6 +288,23 @@ public sealed partial class PlannerWindow
         this.openBuild = open;
         SettingsEdited();
     }
+
+    /// <summary>As if the player took this many times as long to send submarines again.</summary>
+    /// <param name="leveling">How many hours leveling submarines waited. The demo has no returns of theirs.</param>
+    /// <param name="rare">An FC that is visited about once a week.</param>
+    internal void PreviewSlower(double times, double leveling = 6, string? rare = null)
+    {
+        var known = GetResendWaits();
+        var now = DateTimeOffset.UtcNow;
+        var seldom = rare is null ? null : PreviewFc(rare);
+        ResendWait[] waits = [.. known.Select(wait => wait with { Length = wait.Length * (wait.FcIdKey == seldom ? 40 : times) }),
+            .. from fc in this.snapshot!.FreeCompanies from sub in fc.Submarines
+               where sub.Rank < this.configuration.Settings.TargetRank from day in Enumerable.Range(1, 28)
+               select new ResendWait(fc.FcIdKey, sub.SubmarineId, sub.Rank, now.AddDays(-day), TimeSpan.FromHours(leveling))];
+        this.resendWaits = this.resendWaits!.Value with { Waits = waits };
+        this.previewUndo.Add(() => this.resendWaits = null);
+    }
+
     internal void PreviewIncome(IncomeDisplayMode mode, IncomePeriod period = IncomePeriod.Days30, string search = "")
     {
         this.configuration.IncomeDisplayMode = mode;
